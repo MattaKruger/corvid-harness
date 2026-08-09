@@ -70,10 +70,9 @@ async def test_state_repo_folds_events_into_payload():
     assert payload.notes == ["first"]
     assert payload.facts == {"env": "dev"}
     assert payload.summary == "rolling"
-    assert bb.state.last_offset == 2
 
 
-async def test_state_repo_rebuild_replays_log():
+async def test_event_bus_replays_log_into_state_repo():
     store, bus, bb = await _blackboard()
     await bb.state.append("notes", "a")
     await bb.state.append("notes", "b")

@@ -1,8 +1,8 @@
 """SQL-backed :class:`EventStore` — the durable source of truth.
 
 Dialect-portable: runs against SQLite (tests, via ``aiosqlite``) and Postgres
-(prod, via ``asyncpg`` + docker). Implements
-:class:`~deverino_v2.blackboard.EventStoreProtocol` over the ``events`` table.
+(prod, via ``asyncpg`` + docker). Implements the same async append/read interface
+as :class:`~deverino_v2.events.EventStore` over the ``events`` table.
 
 Offset allocation atomically increments the singleton ``event_log_position``
 row in the event insert transaction. PostgreSQL's row lock serializes concurrent

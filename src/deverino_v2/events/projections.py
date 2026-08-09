@@ -11,7 +11,6 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from .base import AssistantResponded, EventEnvelope, SessionStarted, ToolCalled
-from .store import EventStore
 
 
 @dataclass
@@ -34,16 +33,5 @@ class SessionState:
         elif isinstance(event, AssistantResponded):
             self.last_output = event.output
         self.last_offset = envelope.offset
-
-    async def rebuild_from(self, store: EventStore) -> None:
-        """Reset and rederive from the log."""
-        self.session_id = None
-        self.started_at = None
-        self.tool_calls = 0
-        self.last_output = None
-        self.last_offset = -1
-        for envelope in await store.read():
-            await self.apply(envelope)
-
 
 __all__ = ["SessionState"]

@@ -17,7 +17,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import StrEnum
 
-from ..events import EventEnvelope, EventStore, ToolReturned
+from ..events import EventEnvelope, ToolReturned
 
 
 class PauseReason(StrEnum):
@@ -56,12 +56,10 @@ class RunControl:
     Subscribes to the bus; increments on ``ToolReturned(failed=True)`` and resets on a
     successful ``ToolReturned(failed=False)``. The circuit-breaker hook reads
     :attr:`consecutive_failures` and raises :class:`RunPaused` when it exceeds ``max_retries``.
-    Tracks ``last_offset`` like every replayable projection.
     """
 
     max_retries: int = 3
     consecutive_failures: int = 0
-    last_offset: int = -1
 
     async def apply(self, envelope: EventEnvelope) -> None:
         event = envelope.event
@@ -70,14 +68,6 @@ class RunControl:
                 self.consecutive_failures += 1
             else:
                 self.consecutive_failures = 0
-        self.last_offset = envelope.offset
-
-    async def rebuild_from(self, store: EventStore) -> None:
-        """Reset and rederive from the log."""
-        self.consecutive_failures = 0
-        self.last_offset = -1
-        for envelope in await store.read():
-            await self.apply(envelope)
 
 
 __all__ = ["PauseReason", "RunPaused", "RunControl"]

@@ -17,7 +17,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from ..events import EventStore, MemoryWritten
+from ..events import MemoryWritten
 from ..events.base import EventEnvelope
 
 if TYPE_CHECKING:
@@ -37,7 +37,6 @@ class MemoryRepo:
     bus: EventBus
     session_id: str = ""
     _values: dict[str, dict[str, str]] = field(default_factory=dict)
-    last_offset: int = -1
     _can_write: bool = True
 
     # --- Writer ---------------------------------------------------------------
@@ -65,16 +64,4 @@ class MemoryRepo:
         event = envelope.event
         if isinstance(event, MemoryWritten):
             self._values.setdefault(event.session_id, {})[event.key] = event.payload
-        self.last_offset = envelope.offset
-
-    async def rebuild_from(self, store: EventStore) -> None:
-        self._values.clear()
-        self.last_offset = -1
-        for envelope in await store.read():
-            await self.apply(envelope)
-
-# A thin alias expressing the projection role of the same object.
-MemoryProjection = MemoryRepo
-
-
-__all__ = ["MemoryRepo", "MemoryProjection"]
+__all__ = ["MemoryRepo"]

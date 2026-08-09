@@ -230,16 +230,3 @@ async def test_session_state_derives_from_log_and_tracks_offset():
     await bus.publish(AssistantResponded(session_id="s1", output="done"))
     assert state.last_output == "done"
     assert state.last_offset == 3
-
-
-async def test_session_state_rebuild_replays_log():
-    store = EventStore()
-    bus = EventBus(store)
-    for i in range(3):
-        await bus.publish(ToolCalled(session_id="s", tool_name=f"t{i}"))
-
-    # A fresh projection rebuilt from the same log rederives the same state.
-    fresh = SessionState()
-    await fresh.rebuild_from(store)
-    assert fresh.tool_calls == 3
-    assert fresh.last_offset == 2

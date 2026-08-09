@@ -7,7 +7,6 @@ in-place mutation, no ``version++``/``dirty``). Multi-session internally (keyed
 by ``session_id`` on ``apply``); ``read``/``write`` use the *current* session
 (the conversation id, set by the blackboard — not the per-run ``ctx.run_id``).
 The ``Writer`` methods publish events via the bus; the projection derives.
-Snapshotted at ``last_offset``.
 """
 
 from __future__ import annotations
@@ -15,7 +14,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from ..events import EventStore, FactSet, StateAppended, SummarySet
+from ..events import FactSet, StateAppended, SummarySet
 from ..events.base import EventEnvelope
 from .state import StatePayload
 
@@ -30,7 +29,6 @@ class StateRepo:
     bus: EventBus
     session_id: str = ""
     _payloads: dict[str, StatePayload] = field(default_factory=dict)
-    last_offset: int = -1
     _can_write: bool = True
 
     @property
@@ -82,12 +80,4 @@ class StateRepo:
         elif isinstance(event, SummarySet):
             cur = self._payloads.get(event.session_id, StatePayload.empty())
             self._payloads[event.session_id] = cur.set_summary(event.summary)
-        self.last_offset = envelope.offset
-
-    async def rebuild_from(self, store: EventStore) -> None:
-        self._payloads.clear()
-        self.last_offset = -1
-        for envelope in await store.read():
-            await self.apply(envelope)
-
 __all__ = ["StateRepo"]

@@ -35,7 +35,7 @@ _VALID: frozenset[str] = frozenset({"none", "read", "read_write"})
 # Repos a manifest may grant. ``docs``/``context_map`` are 2b/Feature 3 — accepted
 # now so the parser does not reject a forward-looking manifest, but they resolve
 # to ``none`` until the repos exist on the facade.
-_KNOWN_REPOS: frozenset[str] = frozenset({"memory", "state", "session", "docs", "context_map"})
+_KNOWN_REPOS: frozenset[str] = frozenset({"memory", "state", "docs", "context_map"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -48,7 +48,6 @@ class SkillPermissions:
 
     memory: RepoPermission = "none"
     state: RepoPermission = "none"
-    session: RepoPermission = "none"
     docs: RepoPermission = "none"
     context_map: RepoPermission = "none"
 
@@ -101,10 +100,5 @@ class SkillBlackboard:
     @property
     def state(self):
         return self._view("state", "state")
-
-    @property
-    def session(self):
-        return self._view("session", "session")
-
 
 __all__ = ["RepoPermission", "SkillPermissions", "SkillBlackboard"]

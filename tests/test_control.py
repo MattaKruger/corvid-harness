@@ -28,7 +28,7 @@ from deverino_v2.control import (
     stop_signal_hooks,
 )
 from deverino_v2.deps import make_deps
-from deverino_v2.events import EventStore, ToolReturned
+from deverino_v2.events import EventBus, EventStore, ToolReturned
 from deverino_v2.prompts import StaticBlock
 
 
@@ -41,15 +41,14 @@ async def test_run_control_counts_consecutive_failures_from_log():
     control = RunControl(max_retries=3)
     for failed in (True, True, False, True, True, True):
         await store.append(ToolReturned(session_id="s", tool_name="t", failed=failed))
-    await control.rebuild_from(store)
+    bus = EventBus(store)
+    bus.subscribe(control.apply)
+    await bus.replay()
     assert control.consecutive_failures == 3  # the trailing run of 3 failures
-    assert control.last_offset == 5
 
 
 async def test_run_control_resets_on_success():
     control = RunControl(max_retries=3)
-    from deverino_v2.events import EventBus
-
     bus = EventBus(EventStore())
     bus.subscribe(control.apply)
     await bus.publish(ToolReturned(session_id="s", tool_name="t", failed=True))
