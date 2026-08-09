@@ -33,7 +33,7 @@ class StateRepo:
 
     @property
     def _payload(self) -> StatePayload:
-        return self._payloads.get(self.session_id, StatePayload.empty())
+        return self._payloads.get(self.session_id, StatePayload())
 
     @property
     def current_payload(self) -> StatePayload:
@@ -72,12 +72,12 @@ class StateRepo:
     async def apply(self, envelope: EventEnvelope) -> None:
         event = envelope.event
         if isinstance(event, StateAppended):
-            cur = self._payloads.get(event.session_id, StatePayload.empty())
+            cur = self._payloads.get(event.session_id, StatePayload())
             self._payloads[event.session_id] = cur.append(event.section, event.text)  # type: ignore[arg-type]
         elif isinstance(event, FactSet):
-            cur = self._payloads.get(event.session_id, StatePayload.empty())
+            cur = self._payloads.get(event.session_id, StatePayload())
             self._payloads[event.session_id] = cur.set_fact(event.key, event.value)
         elif isinstance(event, SummarySet):
-            cur = self._payloads.get(event.session_id, StatePayload.empty())
+            cur = self._payloads.get(event.session_id, StatePayload())
             self._payloads[event.session_id] = cur.set_summary(event.summary)
 __all__ = ["StateRepo"]

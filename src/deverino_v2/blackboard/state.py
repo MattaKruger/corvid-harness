@@ -15,9 +15,8 @@ from the event log on restart.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
-from dataclasses import dataclass, field
-from typing import Any, Literal
+from dataclasses import dataclass, field, replace
+from typing import Literal
 
 StateSection = Literal[
     "notes",
@@ -56,70 +55,18 @@ class StatePayload:
     changelog: list[str] = field(default_factory=list)
     facts: dict[str, str] = field(default_factory=dict)
 
-    @classmethod
-    def empty(cls) -> StatePayload:
-        return cls()
-
-    @classmethod
-    def from_dict(cls, payload: dict[str, Any] | None) -> StatePayload:
-        if not payload:
-            return cls()
-        return cls(
-            summary=str(payload.get("summary") or ""),
-            notes=_str_list(payload.get("notes")),
-            decisions=_str_list(payload.get("decisions")),
-            next_actions=_str_list(payload.get("next_actions")),
-            open_questions=_str_list(payload.get("open_questions")),
-            constraints=_str_list(payload.get("constraints")),
-            changelog=_str_list(payload.get("changelog")),
-            facts=_str_dict(payload.get("facts")),
-        )
-
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "summary": self.summary,
-            "notes": list(self.notes),
-            "decisions": list(self.decisions),
-            "next_actions": list(self.next_actions),
-            "open_questions": list(self.open_questions),
-            "constraints": list(self.constraints),
-            "changelog": list(self.changelog),
-            "facts": dict(self.facts),
-        }
-
     def append(self, section: StateSection, text: str) -> StatePayload:
         """Return a new payload with ``text`` appended to ``section``."""
         if section not in _LIST_SECTIONS:
             msg = f"unknown state section: {section!r}"
             raise ValueError(msg)
-        values = self.to_dict()
-        values[section] = [*values[section], text]
-        return StatePayload.from_dict(values)
+        return replace(self, **{section: [*getattr(self, section), text]})
 
     def set_fact(self, key: str, value: str) -> StatePayload:
-        facts = {**self.facts, key: value}
-        return StatePayload(
-            summary=self.summary,
-            notes=self.notes,
-            decisions=self.decisions,
-            next_actions=self.next_actions,
-            open_questions=self.open_questions,
-            constraints=self.constraints,
-            changelog=self.changelog,
-            facts=facts,
-        )
+        return replace(self, facts={**self.facts, key: value})
 
     def set_summary(self, summary: str) -> StatePayload:
-        return StatePayload(
-            summary=summary,
-            notes=self.notes,
-            decisions=self.decisions,
-            next_actions=self.next_actions,
-            open_questions=self.open_questions,
-            constraints=self.constraints,
-            changelog=self.changelog,
-            facts=self.facts,
-        )
+        return replace(self, summary=summary)
 
     def is_empty(self) -> bool:
         return not (
@@ -153,18 +100,6 @@ class StatePayload:
             for key, value in self.facts.items():
                 lines.append(f"- {key}: {value}")
         return "\n".join(lines).strip()
-
-
-def _str_list(value: Any) -> list[str]:
-    if not isinstance(value, Iterable) or isinstance(value, (str, bytes)):
-        return []
-    return [str(v) for v in value]
-
-
-def _str_dict(value: Any) -> dict[str, str]:
-    if not isinstance(value, dict):
-        return {}
-    return {str(k): str(v) for k, v in value.items()}
 
 
 def _section_md(title: str, items: list[str]) -> list[str]:

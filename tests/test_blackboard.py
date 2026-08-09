@@ -30,28 +30,31 @@ async def _blackboard(session_id: str = "s1") -> tuple[EventStore, EventBus, Bla
 
 
 def test_state_payload_append_returns_new_value():
-    p = StatePayload.empty().append("notes", "n1").append("decisions", "d1")
+    original = StatePayload()
+    p = original.append("notes", "n1").append("decisions", "d1")
+    assert original.notes == []
     assert p.notes == ["n1"]
     assert p.decisions == ["d1"]
-    empty = StatePayload.empty()
+    assert p is not original
+    empty = StatePayload()
     assert empty.notes == []
     assert empty.is_empty()
     assert not p.is_empty()
 
 
 def test_state_payload_set_fact_and_summary():
-    p = StatePayload.empty().set_fact("env", "prod").set_summary("sum")
+    p = StatePayload().set_fact("env", "prod").set_summary("sum")
     assert p.facts == {"env": "prod"}
     assert p.summary == "sum"
 
 
 def test_state_payload_unknown_section_raises():
     with pytest.raises(ValueError):
-        StatePayload.empty().append("nope", "x")  # type: ignore[arg-type]
+        StatePayload().append("nope", "x")  # type: ignore[arg-type]
 
 
 def test_state_payload_markdown_omits_empty_sections():
-    p = StatePayload.empty().append("notes", "n1").set_fact("env", "prod")
+    p = StatePayload().append("notes", "n1").set_fact("env", "prod")
     md = p.to_markdown()
     assert "- n1" in md
     assert "- env: prod" in md
