@@ -230,7 +230,7 @@ graph TD
   `register_event`/`deserialize_event` for serialization. Concrete events: `SessionStarted`,
   `ToolCalled`, `ToolReturned`, `AssistantResponded`.
 - `EventStore` — append-only log, async `append`/`read`, monotonic offsets, `last_offset`.
-  In-memory by default; `SqlEventStore` provides PostgreSQL production persistence.
+  PostgreSQL-backed by default; tests explicitly select the in-memory store or SQLite.
 - `EventBus` — the write boundary. `publish(event)` appends (under an `asyncio.Lock`, so
   concurrent publishes can't interleave offsets or dispatch) then dispatches the
   `EventEnvelope` to sync **and** async subscribers in subscription order. No code writes

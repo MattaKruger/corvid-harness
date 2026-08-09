@@ -30,7 +30,7 @@ def _no_tool_calls_model(messages, info):
     return ModelResponse(parts=[TextPart(content="ok")])
 
 
-def test_make_deps_uses_one_in_memory_store_by_default(tmp_path, monkeypatch):
+def test_make_deps_uses_one_in_memory_store_when_explicit(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "database_url", "")
 
     deps = make_deps(tmp_path)

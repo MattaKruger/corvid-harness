@@ -4,18 +4,24 @@ from __future__ import annotations
 
 import asyncio
 import os
+from collections.abc import AsyncIterator
 from pathlib import Path
 
 import pytest
 from alembic import command
 from alembic.config import Config
+from pydantic_ai.models.function import FunctionModel
 from sqlalchemy import delete, update
 from sqlalchemy.engine import make_url
 
+from deverino_v2.agent import build_agent
+from deverino_v2.config import settings
+from deverino_v2.deps import make_deps
 from deverino_v2.events import MemoryWritten
 from deverino_v2.storage import SqlEventStore
 from deverino_v2.storage.db import make_sessionmaker
 from deverino_v2.storage.models import EventLogPositionRow, EventRow
+from deverino_v2.tui import DeverinoTUI
 
 DATABASE_URL = os.environ.get("TEST_DATABASE_URL")
 if DATABASE_URL and not (make_url(DATABASE_URL).database or "").endswith("_test"):
@@ -90,3 +96,27 @@ async def test_postgres_uuid_timezone_and_jsonb_roundtrip(sessionmaker):
     assert stored.event.event_id == original.event_id
     assert stored.event.timestamp == original.timestamp
     assert stored.event.payload == original.payload
+
+
+async def test_tui_turn_persists_events(sessionmaker, tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "database_url", DATABASE_URL)
+    deps = make_deps(tmp_path)
+
+    async def stream(messages, info) -> AsyncIterator[str]:
+        yield "persisted"
+
+    agent = build_agent(deps, model=FunctionModel(stream_function=stream))
+    app = DeverinoTUI(agent, deps, label="test")
+    try:
+        async with app.run_test(size=(80, 24)) as pilot:
+            await pilot.pause()
+            await app._execute("write this event")
+            await pilot.pause()
+
+        stored = await SqlEventStore(sessionmaker).read()
+        assert [envelope.event.type for envelope in stored] == [
+            "session_started",
+            "assistant_responded",
+        ]
+    finally:
+        await deps.bus.store._sm.kw["bind"].dispose()  # noqa: SLF001

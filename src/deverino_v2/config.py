@@ -19,14 +19,17 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", env_prefix="", extra="ignore")
+    model_config = SettingsConfigDict(
+        env_file=".env", env_prefix="", extra="ignore", env_ignore_empty=True
+    )
 
     provider: str = "azure"
 
-    # Feature 2: when set, the blackboard + event log are backed by Postgres
-    # (SQLAlchemy 2.0 async + asyncpg). When blank, the in-memory implementation
-    # is used (tests / no-DB mode).
-    database_url: str = ""
+    # Production defaults to the local PostgreSQL Compose service. Tests explicitly
+    # override this to use the in-memory event store or their SQLite/PostgreSQL fixture.
+    database_url: str = (
+        "postgresql+asyncpg://deverino:deverino@localhost:55432/deverino"
+    )
 
     azure_openai_endpoint: str = ""
     azure_openai_api_key: str = ""
