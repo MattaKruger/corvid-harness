@@ -9,7 +9,6 @@ result *without* invoking the tool handler.
 
 from __future__ import annotations
 
-from pathlib import Path
 
 from pydantic_ai import ModelResponse, TextPart
 from pydantic_ai.messages import SystemPromptPart, ToolCallPart
@@ -18,7 +17,6 @@ from pydantic_ai.models.function import FunctionModel
 from deverino_v2.agent import build_agent
 from deverino_v2.deps import make_deps
 from deverino_v2.prompts import (
-    DynamicBlock,
     StaticBlock,
     default_assembly,
     register_prompt_blocks,

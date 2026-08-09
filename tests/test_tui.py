@@ -17,8 +17,6 @@ from collections.abc import AsyncIterator
 from typing import Union
 
 import pytest
-from pydantic_ai import ModelResponse, TextPart
-from pydantic_ai.messages import ToolCallPart
 from pydantic_ai.models.function import DeltaThinkingPart, DeltaToolCall, FunctionModel
 from textual.widgets import RichLog
 

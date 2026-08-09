@@ -16,7 +16,6 @@ import json
 
 import pytest
 from pydantic_ai import ModelResponse, TextPart
-from pydantic_ai.exceptions import UsageLimitExceeded
 from pydantic_ai.messages import ToolCallPart
 from pydantic_ai.models.function import FunctionModel
 

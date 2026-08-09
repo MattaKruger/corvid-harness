@@ -39,10 +39,9 @@ from pydantic_ai import (
     PartStartEvent,
     TextPartDelta,
     ThinkingPartDelta,
-    ToolCallPartDelta,
 )
 from pydantic_ai.exceptions import UsageLimitExceeded
-from pydantic_ai.messages import ThinkingPart, TextPart, ToolCallPart
+from pydantic_ai.messages import ThinkingPart, TextPart
 from rich.text import Text
 from textual import app, on
 from textual.app import ComposeResult
