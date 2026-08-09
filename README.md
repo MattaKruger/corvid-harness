@@ -45,8 +45,8 @@ src/deverino_v2/
     base.py          # BaseEvent, EventEnvelope, concrete events, registry, (de)serialization
     store.py         # EventStore — in-memory append-only log
     bus.py           # EventBus — write boundary (publish = append + dispatch)
-    projections.py   # SessionState — example derived read model + rebuild_from(store)
-  blackboard/        # Memory, state, and session projections
+    projections.py   # SessionState — live session projection
+  blackboard/        # Memory and durable-state projections
   storage/           # SqlEventStore + SQLAlchemy/Alembic persistence
 tests/
   test_smoke.py      # harness capability wiring + end-to-end event sequence

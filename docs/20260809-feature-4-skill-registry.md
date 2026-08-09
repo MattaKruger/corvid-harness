@@ -200,15 +200,16 @@ class SkillRegistry:
 
 ## The execution seam
 
-The old `execute(ctx: SkillContext, arguments: dict) -> SkillResult` contract is kept in
-shape, but the `ctx` is now built **from** `RunContext[Deps]`, not a second context type.
+The `execute(ctx: SkillContext, arguments: dict)` shape is kept, but `ctx` is built
+**from** `RunContext[Deps]`, not a second dependency channel. Entrypoints return their
+model-visible value directly.
 
 Two options (decision pending — see [Open questions](#open-questions)):
 
 - **Option A — thin adapter:** the tool closure constructs a `SkillContext` from
   `ctx.deps` (workspace, bus, state, …) and calls `execute(skill_ctx, args)`. Existing
   `skill.py` files port with a one-line import change (`SkillContext` from `deverino_v2`).
-  Preserves the `SkillResult` return type and the `execute` signature.
+  Preserves the `execute` signature while keeping framework types out of skill modules.
 - **Option B — pass `RunContext[Deps]` directly:** `execute(ctx: RunContext[Deps],
   arguments)`. No adapter, one context type — but every `skill.py` must learn pydantic-ai's
   `RunContext` and `Deps` shape.
@@ -230,8 +231,7 @@ async def _execute(ctx: RunContext[Deps], **arguments: Any) -> str:
     # the module is registered under a unique name so same-named skill.py files don't collide.
     module = _import_skill_module(resolved.entrypoint[0], resolved.source.parent)
     fn = getattr(module, resolved.entrypoint[1])
-    result = await _maybe_await(fn(skill_ctx, arguments))   # async or sync execute
-    return result.content if isinstance(result, SkillResult) else str(result)
+    return str(await _maybe_await(fn(skill_ctx, arguments)))
 ```
 
 - `Tool.from_schema(function=_execute, name=manifest.name, description=...,
@@ -380,7 +380,7 @@ plane treats it uniformly.
 ## What we keep (from the old harness)
 
 - The `SKILL.md` frontmatter shape (fields, `type` axis, `entrypoint` convention).
-- The `execute(ctx, arguments) -> SkillResult` contract (via the thin adapter).
+- The `execute(ctx, arguments)` contract through the thin context adapter.
 - The dynamic-import execution path (`skill.py` imported from the skill's dir).
 - The 3-tier *idea* of disclosure (catalog → load → call), now expressed as one
   `defer_loading=True` capability instead of three hand-built tools.
@@ -459,26 +459,23 @@ no provider):
   `SKILL_USAGE_INSTRUCTIONS`, `tools=registry.build_tools()`) + `catalog.py`
   (`SKILL_USAGE_INSTRUCTIONS`, the shared calling convention). `Deps` gained
   `skills: SkillRegistry`; `make_deps` constructs from system (`skills/system_skills/`)
-  + `<workspace>/deverino/skills/` roots and calls `discover()` synchronously (the async
-  façade is `discover_async`; discovery is fs I/O today, the await seam returns with a
-  remote source). `build_agent` appends `SkillCatalog` **only when the registry is
+  + `<workspace>/deverino/skills/` roots and calls `discover()` synchronously.
+  `build_agent` appends `SkillCatalog` **only when the registry is
   non-empty** (an empty workspace advertises no pointless `load_capability`). Circular
-  imports broken via the existing late-import pattern (`_make_skills`, mirroring
-  `_make_tool_policy`/`_make_run_control`). Test 5 pins progressive disclosure (catalog
+  imports are contained in the `make_deps()` composition root. Test 5 pins progressive disclosure (catalog
   description in instructions, skill tool hidden until `load_capability("skills")`, then
   visible) via `info.function_tools` inspection (FunctionModel has no
   `last_model_request_parameters`).
-- **4c — Execution seam: ✅ landed.** `context.py` (`SkillContext` frozen dataclass
-  + `SkillResult`; `SkillContext.from_run(ctx, *, skill_name, arguments)` thin adapter
+- **4c — Execution seam: ✅ landed.** `context.py` (`SkillContext` frozen dataclass;
+  `SkillContext.from_run(ctx, *, skill_name, arguments)` thin adapter
   built from `Deps` — carries `workspace`/`bus`/`state`/`skills`/`run_id`/`skill_name`/
   `arguments`; NOT the old `BlackboardDatabase`/`HarnessConfig`/`SkillPermissions` which
   are unbuilt). `registry.py`'s tool closure (async) resolves the manifest, builds a
   `SkillContext`, dynamically imports `skill.py` from the manifest's dir via
   `importlib.util` (file-path import, unique module name), calls `execute(skill_ctx, args)`,
-  `await`s if needed (`_maybe_await`), and coerces a `SkillResult` to its `content` for
-  the model. The 4a/4b stub closure is replaced. **`delegate_task` ported** from the old
-  harness (`skills/system_skills/delegate_task/`) against the new `SkillContext`/
-  `SkillResult`: persona + objective + context, `DelegatedTaskOutput` structured output
+  `await`s if needed (`_maybe_await`) and stringifies the result for the model.
+  **`delegate_task` ported** from the old harness against `SkillContext`: persona +
+  objective + context, `DelegatedTaskOutput` structured output
   (`model_rebuild` for the dynamic-import namespace), persona loaded from
   `<workspace>/deverino/personas/` (default inline fallback), a minimal sub-agent
   (`Agent(output_type=..., retries={"output": 2})`, no full `build_agent`), `execute` is

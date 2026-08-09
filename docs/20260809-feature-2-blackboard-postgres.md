@@ -14,8 +14,8 @@ migration, testing, and rollout decisions live only in the redesign document.
 
 ## Purpose
 
-The blackboard is the typed, event-derived home for session metadata, durable
-state, and shared memory. It replaces the old harness's SQLModel god object,
+The blackboard is the typed, event-derived home for durable state and shared
+memory. Live session metadata remains on `Deps.state`. This replaces the old harness's SQLModel god object,
 dynamic permission proxy, parallel context-map event stream, in-place mutation,
 state proposals, and message-history snapshots.
 
@@ -27,7 +27,6 @@ state. Pydantic AI continues to own conversational message history.
 
 Feature 2a owns:
 
-- `SessionProjection` for session metadata;
 - `StateRepo` for durable typed context;
 - `MemoryRepo` for shared latest-wins memory;
 - one `Blackboard` facade exposed through `Deps`;
@@ -113,9 +112,9 @@ denial does not discard the completed delegated result.
 
 ## Dependency contract
 
-`Deps` exposes one `blackboard: Blackboard` field. The facade owns the memory,
-state, and session projections and subscribes them to the same `EventBus` used
-by `SessionState` and `RunControl`.
+`Deps` exposes one `blackboard: Blackboard` field. The facade owns the memory and
+state projections and subscribes them to the same `EventBus` used by
+`SessionState` and `RunControl`.
 
 `SkillContext` carries the permitted blackboard view derived from the selected
 skill's manifest. No skill constructs repositories or persistence adapters.

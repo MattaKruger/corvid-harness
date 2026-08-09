@@ -183,8 +183,7 @@ graph LR
     Publish -->|dispatch envelope| Subs
     Subs --> Sess
     Subs --> Ctrl
-    Sess -.->|rebuild_from(store)<br/>from last_offset+1| Log
-    Ctrl -.->|rebuild_from(store)<br/>from last_offset+1| Log
+    Log -->|startup EventBus.replay| Subs
 ```
 
 ```mermaid
@@ -294,7 +293,7 @@ graph TD
     Resolve --> Ctx["SkillContext.from_run(ctx)<br/>frozen adapter over Deps"]
     Ctx --> Import["dynamic import skill.py<br/>_import_skill_module"]
     Import --> Exec["execute(skill_ctx, arguments)"]
-    Exec --> Result["SkillResult.content → model-visible text"]
+    Exec --> Result["str(result) → model-visible text"]
 ```
 
 ```mermaid
@@ -313,8 +312,8 @@ sequenceDiagram
     Closure->>Closure: SkillContext.from_run(ctx)
     Closure->>SkillPy: dynamic import skill.py
     Closure->>SkillPy: execute(skill_ctx, arguments)
-    SkillPy-->>Closure: SkillResult (or str)
-    Closure-->>Model: content (model-visible text)
+    SkillPy-->>Closure: result value
+    Closure-->>Model: str(result)
     Note over Closure: flows through same Hooks / ToolPolicy<br/>as any tool — no skill-specific control flow
 ```
 

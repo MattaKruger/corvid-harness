@@ -21,7 +21,7 @@ tool call is shown live but only the final output is retained in the transcript
 — a deliberate scope cut for the prototype.
 
 The existing ``run_repl``/``chat``/``main`` REPL is untouched; this adds a
-parallel entry point (``deverino-tui``) and a ``run_tui``/``tui`` function.
+parallel entry point (``deverino-tui``) and a ``run_tui`` function.
 """
 
 from __future__ import annotations

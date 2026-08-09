@@ -22,8 +22,8 @@ blackboard and everything downstream. Concretely, in `src/deverino_v2/`:
   append-only log (in-memory or SQL-backed), assigning monotonic offsets.
   `EventBus` is the **only** write path: `publish()` = append (under a lock) + dispatch the
   `EventEnvelope` to sync **and** async subscribers in order (read-your-writes).
-  `SessionState` is the first projection (derives state + tracks `last_offset` for
-  snapshot/replay via `rebuild_from(store)`).
+  `SessionState` is the live session projection; `EventBus.replay()` rebuilds every
+  subscriber from the complete log at startup.
 - **One agent-construction path** (`agent.py`, `deps.py`): `Agent[Deps, str]` built via
   `build_agent(deps, *, model=None)` (wiring-factory pattern, no module globals).
   `Deps(workspace, bus)` is the single injection seam; `make_deps(workspace)` assembles
@@ -102,14 +102,12 @@ blackboard and everything downstream. Concretely, in `src/deverino_v2/`:
   `skills/registry.py`, `skills/system_skills/delegate_task/`):
   `SkillContext` (frozen dataclass) is a thin adapter built from `RunContext[Deps]`
   via `SkillContext.from_run(ctx, *, skill_name, arguments)` — carries `workspace`/`bus`/
-  `state`/`skills`/`run_id`/`skill_name`/`arguments`; NOT the old `BlackboardDatabase`/
-  `HarnessConfig`/`SkillPermissions` (unbuilt — Feature 2). `SkillResult` keeps the old
-  shape (`status`/`content`/`artifacts`). The tool closure (async) resolves the manifest,
+  `state`/`skills`/`run_id`/`skill_name`/`arguments` plus its permitted blackboard view.
+  The tool closure resolves the manifest,
   builds a `SkillContext`, dynamically imports `skill.py` from the manifest's dir
   (`importlib.util` by file path, unique module name), calls `execute(skill_ctx, args)`,
-  `await`s if needed, and coerces a `SkillResult` to its `content` for the model. The
-  stub 4a/4b closure is replaced. `delegate_task` is ported from the old harness against
-  the new `SkillContext`/`SkillResult`: persona + objective + context, `DelegatedTaskOutput`
+  `await`s if needed, and stringifies the returned value for the model. `delegate_task`
+  uses `SkillContext`: persona + objective + context, `DelegatedTaskOutput`
   structured output, persona loaded from `<workspace>/deverino/personas/`, a minimal
   sub-agent (`Agent(output_type=..., retries={"output": 2})`, no full `build_agent`),
   `execute` is **async** (`await agent.run`) — cutting the old sync-over-async `run_sync`
@@ -208,9 +206,9 @@ source of truth; the agent run publishes to it via hooks.
 ```mermaid
 graph TD
     Run["agent.run (pydantic-ai)"] -->|Hooks| Bus["EventBus — the only write path"]
-    Bus -->|append| Store["EventStore (append-only log, in-memory; Postgres later)"]
-    Bus -->|dispatch envelope| Proj["Projections e.g. SessionState"]
-    Proj -.->|rebuild_from| Store
+    Bus -->|append| Store["EventStore / SqlEventStore"]
+    Bus -->|dispatch envelope| Proj["SessionState · RunControl · Blackboard"]
+    Store -->|startup replay| Bus
     Run --> Cap1["FileSystem / Shell (harness)"]
     Run --> Prov["provider config: azure / anthropic"]
     Cap2["SubAgents / Planning / Compaction / StepPersistence / RepoContext"] -.-> Run
@@ -397,7 +395,7 @@ src/deverino_v2/
                      #   (ToolReturned.failed flag for the circuit-breaker projection)
     store.py         # EventStore — in-memory append-only log
     bus.py           # EventBus — write boundary (publish = append + dispatch)
-    projections.py   # SessionState — derived read model + rebuild_from(store)
+    projections.py   # SessionState — live session projection
   prompts/
     blocks.py        # PromptBlock (Static/Dynamic) + register_prompt_blocks + default_assembly
     enforcement.py   # ToolPolicy (per-run dedup + budget) + enforcement_hooks (wrap; publishes failed ToolReturned)

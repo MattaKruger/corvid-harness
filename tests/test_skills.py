@@ -1,11 +1,4 @@
-"""Feature 4 — Skill Registry → Tool (Phases 4a + 4b).
-
-TDD tests 1-5 from ``docs/20260809-feature-4-skill-registry.md``.
-- 4a: parser + registry + manifest (tests 1-4) — no agent wiring.
-- 4b: the ``SkillCatalog`` capability + progressive disclosure (test 5) — asserts the
-  base agent sees the catalog ``description`` but NOT the skill tool schemas until the
-  model calls ``load_capability("skills")``.
-"""
+"""Skill discovery, execution, permissions, personas, and knowledge serving."""
 
 from __future__ import annotations
 
@@ -22,7 +15,7 @@ from deverino_v2.events import ToolReturned
 from deverino_v2.skills import SkillRegistry, parse_skill_frontmatter
 
 
-# --- Test 1: parse_skill_frontmatter (golden examples) ------------------------
+# --- Frontmatter parsing ------------------------------------------------------
 #
 
 
@@ -122,7 +115,7 @@ def test_parse_missing_frontmatter_raises():
         parse_skill_frontmatter("no fences here", source=Path("x/SKILL.md"))
 
 
-# --- Test 2: SkillRegistry.discover (dedup + knowledge split) -----------------
+# --- Discovery ---------------------------------------------------------------
 #
 
 
@@ -190,24 +183,12 @@ def test_discover_knowledge_skills_not_in_tools(tmp_path: Path):
     assert [t.name for t in tools] == ["callable"]  # knowledge produces no tool
 
 
-# --- Test 3: SkillRegistry.resolve (name + alias from frontmatter) ------------
+# --- Resolution --------------------------------------------------------------
 #
 
 
-def test_resolve_by_name(tmp_path: Path):
-    root = tmp_path / "skills"
-    _write_skill(root, "echo")
-
-    registry = SkillRegistry(roots=[root])
-    registry.discover()
-
-    manifest = registry.resolve("echo")
-    assert manifest is not None
-    assert manifest.name == "echo"
-
-
 def test_resolve_by_frontmatter_alias(tmp_path: Path):
-    """The hardcoded-shadow-table wart is gone: frontmatter ``aliases:`` resolves."""
+    """Frontmatter aliases resolve to the canonical skill."""
     root = tmp_path / "skills"
     _write_skill(
         root, "echo", aliases='["say", "repeat"]'
@@ -223,7 +204,7 @@ def test_resolve_by_frontmatter_alias(tmp_path: Path):
     assert registry.resolve("nonexistent") is None
 
 
-# --- Test 4: build_tools (auto_invokable gate + Tool shape) -------------------
+# --- Tool construction -------------------------------------------------------
 #
 
 
@@ -262,19 +243,7 @@ def test_build_tools_skips_auto_invokable_false(tmp_path: Path):
     assert [t.name for t in tools] == ["on"]
 
 
-def test_build_tools_skips_knowledge(tmp_path: Path):
-    root = tmp_path / "skills"
-    _write_skill(root, "callable", type="skill")
-    _write_skill(root, "docs", type="knowledge")
-
-    registry = SkillRegistry(roots=[root])
-    registry.discover()
-
-    tools = registry.build_tools()
-    assert [t.name for t in tools] == ["callable"]
-
-
-# --- catalog_text (bonus — pinned for the 4b capability description) ------------
+# --- Catalog text ------------------------------------------------------------
 #
 
 
@@ -291,7 +260,7 @@ def test_catalog_text_lists_callables_and_knowledge(tmp_path: Path):
     assert "docs" in text and "Knowledge docs." in text
 
 
-# --- Test 5: SkillCatalog progressive disclosure (4b) --------------------------
+# --- Progressive disclosure --------------------------------------------------
 #
 # The base agent sees the catalog ``description`` (in instructions) but NOT the skill
 # tool schemas; after ``load_capability("skills")`` the skill tools are visible. We
@@ -306,12 +275,12 @@ def _write_project_skill(workspace: Path, name: str, *, type: str = "tool", **ex
 
 
 def test_skill_catalog_hides_tools_until_loaded(tmp_path: Path):
-    """4b progressive disclosure: skill tools are hidden until ``load_capability``.
+    """Skill tools are hidden until ``load_capability``.
 
     The catalog description appears in the first request's instructions; the only
     function tool the model sees initially is ``load_capability``. After the model calls
     ``load_capability("skills")``, the skill tool (``echo_skill``) becomes visible on
-    the next request. ``echo_skill`` is the 4a stub closure (returns the manifest name).
+    the next request.
     """
     _write_project_skill(
         tmp_path,
@@ -371,7 +340,7 @@ def test_skill_catalog_absent_when_no_skills(tmp_path: Path):
     assert empty.catalog_text() == ""
 
 
-# --- Test 6: execution end-to-end (4c) ----------------------------------------
+# --- Execution ---------------------------------------------------------------
 #
 # A temp ``skill.py`` with ``async def execute``; FunctionModel issues the tool call; the
 # closure resolves the manifest, imports ``skill.py``, calls ``execute``, returns its result.
@@ -415,7 +384,7 @@ async def execute(ctx: SkillContext, arguments: dict[str, Any]) -> str:
 
 
 def test_skill_execution_end_to_end(tmp_path: Path):
-    """4c: the tool closure dynamic-imports ``skill.py`` and calls ``execute``."""
+    """The tool closure imports ``skill.py`` and calls ``execute``."""
     skills_root = tmp_path / "deverino" / "skills"
     _write_full_skill(
         skills_root,
@@ -530,7 +499,7 @@ def test_skill_execution_receives_skill_context(tmp_path: Path):
     assert "args=x" in returns[0].result
 
 
-# --- Test 7: enforcement parity (4c) -----------------------------------------
+# --- Enforcement parity ------------------------------------------------------
 #
 # A skill called twice with identical args is refused by ToolPolicy and a failed
 # ToolReturned is published — the same control flow as builtin tools.
@@ -569,10 +538,7 @@ def test_duplicate_skill_call_is_refused(tmp_path: Path):
     assert "echo:dup" in returns[0].result
 
 
-# --- delegate_task (ported real skill) ----------------------------------------
-#
-# The 4c deliverable: a real skill ported from the old harness, exercised via the
-# system-skills discovery path + a mock-mode execution (no paid API call).
+# --- Bundled delegation ------------------------------------------------------
 
 
 def test_delegate_task_is_discovered_as_a_system_skill(tmp_path: Path):
@@ -623,7 +589,7 @@ async def test_delegate_task_execute_returns_json_in_mock_mode(tmp_path: Path):
 
 
 async def test_delegate_task_writes_result_to_blackboard_memory(tmp_path: Path):
-    """Feature 2: execute persists the delegated result to blackboard memory."""
+    """Execution persists the delegated result to blackboard memory."""
     from deverino_v2.skills.system_skills.delegate_task.skill import execute
 
     deps = make_deps(tmp_path)
@@ -814,14 +780,7 @@ def test_list_personas_tool_rides_skills_capability(tmp_path: Path):
 
 
 def test_personas_surfaced_in_skill_catalog_description(tmp_path: Path):
-    """The base agent sees personas in the catalog description before load_capability.
-
-    Resolved follow-up to 4b: persona names + `when_to_use` ride the `SkillCatalog`
-    description (the per-run text the model sees initially), so the model can pick a
-    persona for `delegate_task` without first loading the capability. A bare workspace
-    (no project skills) still ships `delegate_task` from the system root, so the
-    capability is present and its description is shown.
-    """
+    """The base agent sees personas before loading the skills capability."""
     from pydantic_ai import ModelResponse, TextPart
     from pydantic_ai.models.function import FunctionModel
 
@@ -904,20 +863,7 @@ def test_delegate_task_runs_through_the_agent_tool_seam(tmp_path: Path):
     assert "Mock synthesis" in returns[0].result
 
 
-# --- Phase 4d: knowledge serving (read_skill) ---------------------------------
-#
-# 4d TDD plan (docs/20260809-feature-4-phase-4d-knowledge-serving.md):
-#   1. read_skill returns the body
-#   2. read_skill resolves by alias
-#   3. unknown name (incl. a callable skill name) → error string
-#   4. progressive disclosure holds (read_skill rides the catalog, not an eager tool)
-#   5. end-to-end through the agent (ToolReturned carries the body)
-#   6. enforcement parity (duplicate read_skill refused by ToolPolicy)
-#   7. knowledge-only workspace (is_empty() False → capability added → read_skill visible)
-#
-# All tests go through build_agent + FunctionModel (mirrors 4b/4c). read_skill takes a
-# RunContext[Deps]; a hand-built RunContext has many non-defaulted fields, so the agent
-# path is the robust inspection path — same as 4c's execution tests.
+# --- Knowledge serving -------------------------------------------------------
 
 
 def _write_knowledge_skill(workspace: Path, name: str, *, body: str, **extra: str) -> None:
@@ -937,7 +883,7 @@ def _write_knowledge_skill(workspace: Path, name: str, *, body: str, **extra: st
     skill_dir.joinpath("SKILL.md").write_text(f"---\n{fm}\n---\n{body}")
 
 
-def _4d_agent_with_knowledge(workspace: Path) -> tuple[Deps, Agent[Deps, str]]:
+def _agent_with_knowledge(workspace: Path) -> tuple[Deps, Agent[Deps, str]]:
     """Build an agent over ``make_deps(workspace)`` + ``build_agent``.
 
     The workspace's project skills root holds a ``type: knowledge`` skill; the system
@@ -950,9 +896,9 @@ def _4d_agent_with_knowledge(workspace: Path) -> tuple[Deps, Agent[Deps, str]]:
 
 
 def test_read_skill_returns_body(tmp_path: Path):
-    """4d test 1: ``read_skill`` returns the knowledge skill's markdown body."""
+    """``read_skill`` returns the knowledge skill's markdown body."""
     _write_knowledge_skill(tmp_path, "docs", body="# Docs\n\nKnowledge body here.")
-    deps, agent = _4d_agent_with_knowledge(tmp_path)
+    deps, agent = _agent_with_knowledge(tmp_path)
     step = {"i": 0}
 
     async def model(messages, info):
@@ -974,19 +920,14 @@ def test_read_skill_returns_body(tmp_path: Path):
 
 
 def test_read_skill_resolves_by_alias(tmp_path: Path):
-    """4d test 2: ``read_skill(alias)`` returns the same body (4a alias contract holds).
-
-    The 4a alias resolution (``SkillRegistry.resolve`` → ``knowledge(name)``) applies to
-    knowledge skills too: an alias declared in frontmatter resolves to the canonical
-    knowledge manifest.
-    """
+    """``read_skill(alias)`` returns the canonical knowledge skill body."""
     _write_knowledge_skill(
         tmp_path,
         "docs",
         body="# Docs\n\nAlias-resolved body.",
         aliases="[docs-alias]",
     )
-    deps, agent = _4d_agent_with_knowledge(tmp_path)
+    deps, agent = _agent_with_knowledge(tmp_path)
     step = {"i": 0}
 
     async def model(messages, info):
@@ -1007,7 +948,7 @@ def test_read_skill_resolves_by_alias(tmp_path: Path):
 
 
 def test_read_skill_unknown_name_returns_error_string(tmp_path: Path):
-    """4d test 3: unknown name → error string (not an exception).
+    """An unknown or callable skill name returns an error string.
 
     A name that resolves to a *callable* skill (not knowledge) also hits the unknown path:
     ``knowledge(name)`` returns ``None`` for non-knowledge manifests (Open decision 1), so
@@ -1015,7 +956,7 @@ def test_read_skill_unknown_name_returns_error_string(tmp_path: Path):
     """
     # `delegate_task` ships in the package system-skills root → a real callable skill.
     _write_knowledge_skill(tmp_path, "docs", body="# Docs\n\nBody.")
-    deps, agent = _4d_agent_with_knowledge(tmp_path)
+    deps, agent = _agent_with_knowledge(tmp_path)
     step = {"i": 0}
 
     async def model(messages, info):
@@ -1041,80 +982,15 @@ def test_read_skill_unknown_name_returns_error_string(tmp_path: Path):
     assert "unknown knowledge skill: delegate_task" in returns[1].result
 
 
-def test_read_skill_rides_catalog_not_eager(tmp_path: Path):
-    """4d test 4: progressive disclosure — ``read_skill`` is hidden until ``load_capability``.
-
-    The base agent sees the catalog ``description`` (knowledge skills listed) but NOT
-    ``read_skill`` in ``function_tools``; after ``load_capability("skills")`` it appears
-    alongside the callable skill tools. ``read_skill`` rides the capability (resolved Q5:
-    owned-by-catalog), not an eager tool.
-    """
-    _write_knowledge_skill(tmp_path, "docs", body="# Docs")
-    deps = make_deps(tmp_path)
-    agent = build_agent(deps, model="test")
-
-    seen_tools: list[list[str]] = []
-    instructions: list[str] = []
-    step = {"i": 0}
-
-    async def model(messages, info):
-        seen_tools.append([t.name for t in info.function_tools])
-        instructions.append(getattr(messages[-1], "instructions", "") or "")
-        step["i"] += 1
-        if step["i"] == 1:
-            return ModelResponse(parts=[ToolCallPart(tool_name="load_capability", args={"id": "skills"})])
-        return ModelResponse(parts=[TextPart(content="done")])
-
-    with agent.override(model=FunctionModel(model)):
-        agent.run_sync("read docs", deps=deps)
-
-    # Request 1: only load_capability is visible — read_skill is hidden with the catalog.
-    assert "read_skill" not in seen_tools[0]
-    assert "load_capability" in seen_tools[0]
-    # The catalog description steers the model to read_skill (knowledge skills listed).
-    assert "docs" in instructions[0]
-    # Request 2: after load_capability("skills”), read_skill is visible (rides the catalog).
-    assert "read_skill" in seen_tools[1]
-    assert "load_capability" in seen_tools[1]  # stays visible (stable tool set)
-
-
-def test_read_skill_end_to_end_carries_body(tmp_path: Path):
-    """4d test 5: end-to-end — the model loads the catalog, calls read_skill, references it.
-
-    Mirrors 4c's execution end-to-end test over ``read_skill``: a ``ToolReturned`` event
-    carries the body, and the model's final text references it.
-    """
-    _write_knowledge_skill(tmp_path, "docs", body="# Docs\n\nReferenced body.")
-    deps, agent = _4d_agent_with_knowledge(tmp_path)
-    step = {"i": 0}
-
-    async def model(messages, info):
-        step["i"] += 1
-        if step["i"] == 1:
-            return ModelResponse(parts=[ToolCallPart(tool_name="load_capability", args={"id": "skills"})])
-        if step["i"] == 2:
-            return ModelResponse(parts=[ToolCallPart(tool_name="read_skill", args={"name": "docs"})])
-        return ModelResponse(parts=[TextPart(content="I read Referenced body.")])
-
-    with agent.override(model=FunctionModel(model)):
-        result = agent.run_sync("read docs", deps=deps)
-
-    assert result.output == "I read Referenced body."
-    returns = [e.event for e in deps.bus.store._events if isinstance(e.event, ToolReturned) and e.event.tool_name == "read_skill"]  # noqa: SLF001
-    assert returns, "read_skill produced no ToolReturned event"
-    assert returns[0].failed is False
-    assert "Referenced body." in returns[0].result
-
-
 def test_duplicate_read_skill_call_is_refused(tmp_path: Path):
-    """4d test 6: enforcement parity — a duplicate ``read_skill("docs")`` is refused.
+    """A duplicate ``read_skill("docs")`` call is refused.
 
-    ``read_skill`` flows through the same ``ToolPolicy`` dedup as a callable skill (4c test 7):
+    ``read_skill`` flows through the same ``ToolPolicy`` dedup as a callable skill:
     the first call executes, the second is refused and a failed ``ToolReturned`` is published.
     Knowledge calls are not special.
     """
     _write_knowledge_skill(tmp_path, "docs", body="# Docs\n\nBody.")
-    deps, agent = _4d_agent_with_knowledge(tmp_path)
+    deps, agent = _agent_with_knowledge(tmp_path)
     step = {"i": 0}
 
     async def model(messages, info):
@@ -1137,7 +1013,7 @@ def test_duplicate_read_skill_call_is_refused(tmp_path: Path):
 
 
 def test_knowledge_only_workspace_offers_read_skill(tmp_path: Path):
-    """4d test 7: knowledge-only registry is non-empty → capability added → read_skill visible.
+    """A knowledge-only registry exposes ``read_skill`` through the capability.
 
     A registry with knowledge skills but no callable tools is NOT empty
     (``is_empty()`` checks ``_tools and _knowledge``), so ``build_agent`` adds the

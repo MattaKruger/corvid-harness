@@ -1,9 +1,8 @@
 """File logging setup for the deverino agent.
 
 Configures the ``deverino_v2`` logger with a file handler at
-``<workspace>/deverino/logs/deverino.log`` and installs an uncaught-exception hook so a
-TUI/REPL crash is captured with a full traceback in the file. Textual suppresses
-stderr, so without this a crash leaves no trace — the file is the post-mortem record.
+``<workspace>/deverino/logs/deverino.log``. The REPL and TUI entry points log crashes
+with full tracebacks at their exception boundaries.
 
 Conventions:
 - The log lives under ``<workspace>/deverino/`` alongside ``personas/`` and ``skills/``
