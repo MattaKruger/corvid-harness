@@ -19,6 +19,10 @@ memory. Live session metadata remains on `Deps.state`. This replaces the old har
 dynamic permission proxy, parallel context-map event stream, in-place mutation,
 state proposals, and message-history snapshots.
 
+The production baseline is PostgreSQL 18. CI and local contract verification use
+the official `postgres:18-alpine` image so minor fixes arrive without an implicit
+major-version upgrade.
+
 The event log is the source of truth. Writers publish typed events through
 `EventBus`; repositories project those events into queryable process-local
 state. Pydantic AI continues to own conversational message history.

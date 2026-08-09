@@ -299,8 +299,10 @@ SQLite tests are fast adapter tests, not evidence of PostgreSQL compatibility.
 
 ### PostgreSQL contract tests
 
-CI provides PostgreSQL through `TEST_DATABASE_URL`; no new testcontainers
-dependency is required. The focused suite must:
+Production and CI target the current stable major, PostgreSQL 18. CI should use
+the official `postgres:18-alpine` image and provide it through
+`TEST_DATABASE_URL`; no new testcontainers dependency is required. The focused
+suite must:
 
 - apply Alembic from an empty database;
 - append concurrently through separate store/sessionmaker instances;
