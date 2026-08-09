@@ -11,7 +11,7 @@ tool calls, exercising the run loop + deps injection safely.
 
 from __future__ import annotations
 
-from pathlib import Path
+import asyncio
 
 from pydantic_ai import ModelResponse, TextPart
 from pydantic_ai.messages import ToolCallPart
@@ -19,12 +19,34 @@ from pydantic_ai.models.function import FunctionModel
 
 from deverino_v2 import run_repl
 from deverino_v2.agent import build_agent
+from deverino_v2.blackboard import Blackboard
+from deverino_v2.config import settings
 from deverino_v2.deps import make_deps
-from deverino_v2.events import ToolCalled, ToolReturned
+from deverino_v2.events import EventStore, SessionStarted, ToolCalled, ToolReturned
+from deverino_v2.storage import SqlEventStore
 
 
 def _no_tool_calls_model(messages, info):
     return ModelResponse(parts=[TextPart(content="ok")])
+
+
+def test_make_deps_uses_one_in_memory_store_by_default(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "database_url", "")
+
+    deps = make_deps(tmp_path)
+
+    assert isinstance(deps.bus.store, EventStore)
+    assert isinstance(deps.blackboard, Blackboard)
+    assert deps.blackboard.bus is deps.bus
+
+
+def test_make_deps_selects_sql_store_before_bus_construction(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "database_url", "sqlite+aiosqlite:///:memory:")
+
+    deps = make_deps(tmp_path)
+
+    assert isinstance(deps.bus.store, SqlEventStore)
+    assert deps.blackboard.bus is deps.bus
 
 
 def test_agent_constructs_with_harness_capabilities(tmp_path):
@@ -53,6 +75,21 @@ def test_agent_run_loop_returns_deps_aware_output(tmp_path):
         result = agent.run_sync("ping", deps=deps)
 
     assert result.output == "ok"
+
+
+def test_agent_replays_before_publishing_current_run(tmp_path):
+    deps = make_deps(tmp_path)
+    asyncio.run(
+        deps.bus.store.append(SessionStarted(session_id="prior", prompt="remember me"))
+    )
+    seen = []
+    deps.bus.subscribe(lambda envelope: seen.append(envelope.event.session_id))
+    agent = build_agent(deps, model="test")
+
+    with agent.override(model=FunctionModel(_no_tool_calls_model)):
+        agent.run_sync("ping", deps=deps)
+
+    assert seen[0] == "prior"
 
 
 def test_run_publishes_session_and_response_events(tmp_path):

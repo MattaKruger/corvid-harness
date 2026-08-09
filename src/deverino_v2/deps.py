@@ -47,28 +47,16 @@ def _make_skills(workspace: Path) -> SkillRegistry:
     return skills
 
 
-def _make_store_and_blackboard(bus: EventBus) -> Blackboard:
-    """Build the blackboard on ``bus``; the store stays the in-memory one unless
-    ``DATABASE_URL`` is set.
-
-    The blackboard subscribes its projections to ``bus`` here. When
-    ``DATABASE_URL`` is set, the in-memory :class:`EventStore` the bus was built
-    with is replaced by a :class:`PostgresEventStore` (the bus rebinds its store).
-    Construction is synchronous; the async startup replay runs once on the first
-    agent run via a ``before_run`` hook.
-    """
+def _make_event_store() -> EventStore | object:
+    """Select the event store before constructing the bus."""
     from .config import settings  # noqa: PLC0415
 
     if not settings.database_url:
-        from .blackboard import InMemoryBlackboard  # noqa: PLC0415
-
-        return InMemoryBlackboard(bus=bus)
-    from .storage import SqlBlackboard, SqlEventStore  # noqa: PLC0415
+        return EventStore()
+    from .storage import SqlEventStore  # noqa: PLC0415
     from .storage.db import make_sessionmaker  # noqa: PLC0415
 
-    sm = make_sessionmaker(settings.database_url)
-    bus.replace_store(SqlEventStore(sm))
-    return SqlBlackboard(bus=bus, sessionmaker=sm)
+    return SqlEventStore(make_sessionmaker(settings.database_url))
 
 
 @dataclass(frozen=True, slots=True)
@@ -80,7 +68,7 @@ class Deps:
     projection (subscribed to the bus); ``tool_policy`` is the mutable per-run guard held by
     reference so the enforcement hooks can mutate it across a run; ``run_control`` is the
     control-plane projection (consecutive-failure count, derived from the log) the circuit
-    breaker reads; ``blackboard`` is the Feature 2 facade (durable repos + snapshots).
+    breaker reads; ``blackboard`` is the Feature 2 projection facade.
     """
 
     workspace: Path
@@ -107,16 +95,16 @@ def make_deps(workspace: Path) -> Deps:
     projection subscribes to the bus so it stays in sync with the log (read-your-writes).
     The ``SkillRegistry`` is constructed from the system + project skill roots and
     discovered synchronously (fs I/O today; the async façade is
-    :meth:`SkillRegistry.discover_async`). The ``Blackboard`` (Feature 2) is the
-    in-memory implementation by default; a Postgres backed one is selected when a
-    ``DATABASE_URL`` is configured (see :mod:`deverino_v2.storage`).
+    :meth:`SkillRegistry.discover_async`). ``DATABASE_URL`` selects durable SQL event
+    storage; all projections remain in memory and rebuild from the event log at startup.
     """
-    store = EventStore()
-    bus = EventBus(store)
+    bus = EventBus(_make_event_store())
     state = SessionState()
     run_control = _make_run_control()
     skills = _make_skills(workspace)
-    blackboard = _make_store_and_blackboard(bus)
+    from .blackboard import Blackboard  # noqa: PLC0415
+
+    blackboard = Blackboard(bus)
     bus.subscribe(state.apply)
     bus.subscribe(run_control.apply)
     return Deps(

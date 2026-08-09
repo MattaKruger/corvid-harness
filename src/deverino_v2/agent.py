@@ -119,24 +119,13 @@ def default_model() -> Model:
     return azure_model()
 
 
-def _blackboard_startup_hooks() -> Hooks:
-    """Run the blackboard's startup replay once, on the first run.
-
-    ``load_or_rebuild`` restores each durable projection from its snapshot and
-    replays the event log tail. It is idempotent but only needs to run once per
-    process, so a guard skips it after the first run. (For the in-memory default
-    with a fresh store this is a no-op.)
-    """
+def _event_replay_hooks() -> Hooks:
+    """Rebuild every projection from the event log before publishing live events."""
     hooks = Hooks()
-    done = False
 
     @hooks.on.before_run
     async def startup(ctx: RunContext[Deps]) -> None:
-        nonlocal done
-        if done:
-            return
-        done = True
-        await ctx.deps.blackboard.load_or_rebuild(ctx.deps.bus.store)
+        await ctx.deps.bus.replay()
 
     return hooks
 
@@ -169,11 +158,11 @@ def build_agent(
     capabilities: list[AbstractCapability[Deps]] = [
         FileSystem(root_dir=deps.workspace),
         Shell(cwd=deps.workspace),
+        _event_replay_hooks(),
         _event_hooks(),
         enforcement_hooks(deps.tool_policy),
         stop_signal_hooks(),
         circuit_breaker_hooks(),
-        _blackboard_startup_hooks(),
     ]
     # The skill catalog is a deferred capability — skip it entirely when no skills were
     # discovered, so an empty workspace doesn't advertise a pointless ``load_capability``.

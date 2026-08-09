@@ -25,7 +25,7 @@ Subscriber = Callable[[EventEnvelope], Awaitable[None] | None]
 
 
 # The store backing the bus is duck-typed: the in-memory ``EventStore`` and the
-# Postgres adapter share the async append/read interface. Typed as ``Any`` to avoid
+# SQL adapter share the async append/read interface. Typed as ``Any`` to avoid
 # importing the Protocol from ``blackboard`` (a dependency direction we keep one
 # way: ``blackboard`` depends on ``events``, not the reverse).
 _Store = Any
@@ -83,10 +83,5 @@ class EventBus:
     @property
     def store(self) -> _Store:
         return self._store
-
-    def replace_store(self, store: _Store) -> None:
-        """Swap the backing store (the Postgres adapter replaces the in-memory one)."""
-        self._store = store
-
 
 __all__ = ["EventBus", "Subscriber"]
