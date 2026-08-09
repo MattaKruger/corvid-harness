@@ -11,7 +11,7 @@ Add `compose.yaml` with one `postgres` service:
 
 - official `postgres:18-alpine` image;
 - database, user, and password defaults of `deverino`;
-- host port `5432` mapped to PostgreSQL port `5432`;
+- host port `${POSTGRES_PORT:-55432}` mapped to PostgreSQL port `5432`;
 - named volume mounted at `/var/lib/postgresql`, the PostgreSQL 18 image's
   version-aware data root;
 - `pg_isready` health check using the configured user and database;
@@ -24,7 +24,7 @@ Developers still apply Alembic migrations explicitly before starting Deverino.
 
 ```bash
 docker compose up -d postgres
-DATABASE_URL=postgresql+asyncpg://deverino:deverino@localhost/deverino \
+DATABASE_URL=postgresql+asyncpg://deverino:deverino@localhost:55432/deverino \
   uv run alembic -c src/deverino_v2/storage/migrations/alembic.ini upgrade head
 docker compose down
 ```
