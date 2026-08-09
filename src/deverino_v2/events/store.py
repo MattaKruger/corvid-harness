@@ -3,8 +3,8 @@
 The store does one thing: append events with monotonic offsets and replay them. It has no
 notion of subscribers or projections — that's the :class:`~deverino_v2.events.bus.EventBus`.
 
-Methods are ``async`` so the same interface is satisfied by a future Postgres-backed
-adapter without touching callers (the persistence seam stays stable).
+Methods are ``async`` so the SQL-backed adapter satisfies the same interface without
+touching callers.
 """
 
 from __future__ import annotations

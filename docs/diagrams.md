@@ -162,8 +162,8 @@ sequenceDiagram
 `EventBus.publish` is the *only* code path that records an event: append to the
 store (monotonic offset) under a lock, then dispatch the envelope to subscribers
 in subscription order. Awaiting each subscriber gives read-your-writes
-consistency. Projections track `last_offset` — the snapshot/replay seam
-(`rebuild_from(store)` after a snapshot). The four concrete events:
+consistency. At startup, `EventBus.replay()` rebuilds every projection from the
+complete event log. The four concrete events:
 `SessionStarted`, `ToolCalled`, `ToolReturned` (with `failed` flag),
 `AssistantResponded`.
 

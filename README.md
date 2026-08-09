@@ -10,25 +10,25 @@ for the design and phased roadmap.
 
 ## Status
 
-The event spine is in place. No blackboard, PEEK, skill registry, or bespoke orchestration
-yet — those land feature-by-feature on top of the log.
+The event spine, blackboard projections, skill registry, control plane, and TUI are in
+place. PostgreSQL can persist the production event log; PEEK remains future work.
 
 ## Architecture (so far)
 
 ```mermaid
 graph TD
     Run["agent.run (pydantic-ai)"] -->|Hooks| Bus
-    Bus["EventBus — the only write path"] -->|append| Store["EventStore (append-only log)"]
-    Bus -->|dispatch envelope| Proj["Projections e.g. SessionState"]
-    Proj -.->|rebuild| Store
+    Bus["EventBus — the only write path"] -->|append| Store["EventStore / SqlEventStore"]
+    Bus -->|dispatch envelope| Proj["SessionState · RunControl · Blackboard"]
+    Store -->|startup replay| Bus
 ```
 
 - **One** typed `BaseEvent` hierarchy (pydantic, immutable) + one registry.
 - `EventBus.publish(event)` is the **only** write path: appends (assigning a monotonic
   offset) then dispatches the envelope to subscribers in order, under a lock. No code
   writes events bypassing the bus.
-- Projections (`SessionState`) derive read models from the log and track their
-  last-applied offset (the snapshot/replay seam).
+- Projections derive read models from the log; startup replays the complete log before
+  publishing the first event in a process.
 - The agent run is wired to the bus via `Hooks` (lifecycle interception, not hand-wrapped
   tools): `before_run` → `SessionStarted`, `before_tool_execute`/`after_tool_execute` →
   `ToolCalled`/`ToolReturned`, `after_run` → `AssistantResponded`.
@@ -43,9 +43,11 @@ src/deverino_v2/
   __init__.py        # main() / chat() / run_repl() — interactive REPL entry point
   events/
     base.py          # BaseEvent, EventEnvelope, concrete events, registry, (de)serialization
-    store.py         # EventStore — append-only log (async seam for future Postgres)
+    store.py         # EventStore — in-memory append-only log
     bus.py           # EventBus — write boundary (publish = append + dispatch)
     projections.py   # SessionState — example derived read model + rebuild_from(store)
+  blackboard/        # Memory, state, and session projections
+  storage/           # SqlEventStore + SQLAlchemy/Alembic persistence
 tests/
   test_smoke.py      # harness capability wiring + end-to-end event sequence
   test_events.py     # store, bus, registry, projection

@@ -1,6 +1,6 @@
 # SQL Blackboard redesign
 
-**Status:** Approved design
+**Status:** Implemented
 
 ## 1. Purpose
 
@@ -15,11 +15,15 @@ and session data are projections derived from that log.
 
 **Verdict: IMPLEMENTATION FIX REQUIRED.**
 
-The review compares the current tree with
+The review-time assessment compared the pre-redesign tree with
 `docs/20260809-feature-2-blackboard-postgres.md`. There is no Git history or
 deterministic changelist, so the evidence is the current source, schema, and
-test suite. `uv run pytest -q` currently reports **5 failed, 107 passed**; all
-five failures are in `tests/test_storage.py`.
+test suite. At review time, `uv run pytest -q` reported **5 failed, 107 passed**;
+all five failures were in `tests/test_storage.py`.
+
+**Implementation result:** the standard suite now reports **116 passed, 3
+skipped**; the three PostgreSQL contracts pass against the disposable test
+database when `TEST_DATABASE_URL` is configured.
 
 **Summary:** the projection domain model is reusable, but the SQL append,
 recovery, migration, and test contracts do not yet support the stated feature.

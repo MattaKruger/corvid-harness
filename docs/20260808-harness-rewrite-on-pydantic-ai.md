@@ -19,7 +19,7 @@ blackboard and everything downstream. Concretely, in `src/deverino_v2/`:
 - **Event-sourced spine** (`events/`): one typed, immutable `BaseEvent` hierarchy (pydantic,
   `frozen=True`) with a `type` discriminator + `register_event` registry; concrete events
   `SessionStarted`, `ToolCalled`, `ToolReturned`, `AssistantResponded`. `EventStore` is an
-  append-only log (async seam for a future Postgres adapter), assigning monotonic offsets.
+  append-only log (in-memory or SQL-backed), assigning monotonic offsets.
   `EventBus` is the **only** write path: `publish()` = append (under a lock) + dispatch the
   `EventEnvelope` to sync **and** async subscribers in order (read-your-writes).
   `SessionState` is the first projection (derives state + tracks `last_offset` for
@@ -232,7 +232,7 @@ graph TD
   `register_event`/`deserialize_event` for serialization. Concrete events: `SessionStarted`,
   `ToolCalled`, `ToolReturned`, `AssistantResponded`.
 - `EventStore` — append-only log, async `append`/`read`, monotonic offsets, `last_offset`.
-  In-memory now; async interface is the stable seam for a future `PostgresEventStore`.
+  In-memory by default; `SqlEventStore` provides PostgreSQL production persistence.
 - `EventBus` — the write boundary. `publish(event)` appends (under an `asyncio.Lock`, so
   concurrent publishes can't interleave offsets or dispatch) then dispatches the
   `EventEnvelope` to sync **and** async subscribers in subscription order. No code writes
@@ -240,7 +240,7 @@ graph TD
 - `EventEnvelope(offset, event)` — the log position lives on the envelope, not the event;
   events stay pure domain payload (no double-wrapping; tool args/results are `_truncate`d).
 - `SessionState` projection — derives state incrementally and tracks `last_offset`
-  (snapshot/replay seam); `rebuild_from(store)` rederives from the log.
+  and is rebuilt by the bus's complete startup replay.
 
 **Still to do:** merge a `ContextMapEvent` family into this hierarchy when PEEK lands
 (no second stream, no `ContextEventBridge`); back the store with Postgres (Feature 2).
@@ -395,7 +395,7 @@ src/deverino_v2/
   events/
     base.py          # BaseEvent, EventEnvelope, concrete events, registry, (de)serialization
                      #   (ToolReturned.failed flag for the circuit-breaker projection)
-    store.py         # EventStore — append-only log (async seam for future Postgres)
+    store.py         # EventStore — in-memory append-only log
     bus.py           # EventBus — write boundary (publish = append + dispatch)
     projections.py   # SessionState — derived read model + rebuild_from(store)
   prompts/
