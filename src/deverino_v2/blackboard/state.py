@@ -9,8 +9,8 @@ framing.
 The difference from the old harness: a :class:`StatePayload` is never mutated in
 place with ``version++``/``dirty``. It is a *projection* — the :class:`StateRepo`
 folds :class:`~deverino_v2.events.StateAppended`/:class:`~deverino_v2.events.FactSet`/
-:class:`~deverino_v2.events.SummarySet` events into this value, which is then
-snapshotted at ``last_offset``.
+:class:`~deverino_v2.events.SummarySet` events into this value and rebuilds it
+from the event log on restart.
 """
 
 from __future__ import annotations

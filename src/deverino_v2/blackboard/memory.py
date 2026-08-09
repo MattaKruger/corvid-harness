@@ -9,7 +9,7 @@ per-run ``ctx.run_id``, which changes each turn).
 
 A write publishes a :class:`~deverino_v2.events.MemoryWritten` event via the
 bus — it never mutates a table directly. The projection subscribes and
-materializes the read model, snapshotted at ``last_offset``.
+    materializes the read model for full-log replay on restart.
 """
 
 from __future__ import annotations
@@ -72,14 +72,6 @@ class MemoryRepo:
         self.last_offset = -1
         for envelope in await store.read():
             await self.apply(envelope)
-
-    def to_snapshot(self) -> dict[str, dict[str, str]]:
-        return {sid: dict(v) for sid, v in self._values.items()}
-
-    def from_snapshot(self, values: dict[str, dict[str, str]], last_offset: int) -> None:
-        self._values = {sid: dict(v) for sid, v in values.items()}
-        self.last_offset = last_offset
-
 
 # A thin alias expressing the projection role of the same object.
 MemoryProjection = MemoryRepo

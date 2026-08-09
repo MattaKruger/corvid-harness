@@ -90,12 +90,4 @@ class StateRepo:
         for envelope in await store.read():
             await self.apply(envelope)
 
-    def to_snapshot(self) -> dict[str, dict]:
-        return {sid: p.to_dict() for sid, p in self._payloads.items()}
-
-    def from_snapshot(self, snapshot: dict[str, dict], last_offset: int) -> None:
-        self._payloads = {sid: StatePayload.from_dict(p) for sid, p in snapshot.items()}
-        self.last_offset = last_offset
-
-
 __all__ = ["StateRepo"]

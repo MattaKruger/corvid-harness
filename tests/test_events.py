@@ -6,11 +6,12 @@ import asyncio
 
 import pytest
 
+from deverino_v2.blackboard import Blackboard
 from deverino_v2.events import (
     AssistantResponded,
-    BaseEvent,
     EventBus,
     EventStore,
+    MemoryWritten,
     SessionStarted,
     SessionState,
     ToolCalled,
@@ -99,6 +100,90 @@ async def test_bus_concurrent_publishes_are_serialized():
     )
     # The two publishes must not interleave their dispatch.
     assert order == ["start-0", "end-0", "start-1", "end-1"], order
+
+
+class CountingStore(EventStore):
+    def __init__(self) -> None:
+        super().__init__()
+        self.read_count = 0
+
+    async def read(self, from_offset: int = 0):
+        self.read_count += 1
+        await asyncio.sleep(0)
+        return await super().read(from_offset)
+
+
+class FlakyStore(EventStore):
+    def __init__(self) -> None:
+        super().__init__()
+        self.fail = True
+
+    async def read(self, from_offset: int = 0):
+        if self.fail:
+            self.fail = False
+            raise ConnectionError("database unavailable")
+        return await super().read(from_offset)
+
+
+async def test_bus_replays_only_once_for_concurrent_callers():
+    store = CountingStore()
+    await store.append(MemoryWritten(session_id="s1", key="k", payload="v"))
+    bus = EventBus(store)
+    bb = Blackboard(bus)
+    bb.set_session("s1")
+
+    await asyncio.gather(bus.replay(), bus.replay())
+
+    assert store.read_count == 1
+    assert await bb.memory.read("k") == "v"
+
+
+async def test_bus_retries_after_failed_replay_read():
+    store = FlakyStore()
+    await store.append(MemoryWritten(session_id="s1", key="k", payload="v"))
+    bus = EventBus(store)
+    bb = Blackboard(bus)
+    bb.set_session("s1")
+
+    with pytest.raises(ConnectionError, match="database unavailable"):
+        await bus.replay()
+    await bus.replay()
+
+    assert await bb.memory.read("k") == "v"
+
+
+async def test_bus_does_not_redispatch_after_subscriber_failure():
+    store = EventStore()
+    await store.append(MemoryWritten(session_id="s1", key="k", payload="v"))
+    bus = EventBus(store)
+    calls = 0
+
+    async def fail(_envelope):
+        nonlocal calls
+        calls += 1
+        raise ValueError("broken projection")
+
+    bus.subscribe(fail)
+    with pytest.raises(ValueError, match="broken projection"):
+        await bus.replay()
+    with pytest.raises(RuntimeError, match="previous event replay failed"):
+        await bus.replay()
+    assert calls == 1
+
+
+async def test_bus_replays_every_projection():
+    store = EventStore()
+    await store.append(MemoryWritten(session_id="s1", key="k", payload="v"))
+    bus = EventBus(store)
+    bb = Blackboard(bus)
+    state = SessionState()
+    bus.subscribe(state.apply)
+    bb.set_session("s1")
+
+    await bus.replay()
+
+    assert await bb.memory.read("k") == "v"
+    assert state.last_offset == 0
 
 
 # --- Registry / serialization -----------------------------------------------

@@ -36,6 +36,8 @@ class EventBus:
         self._store = store
         self._subscribers: list[Subscriber] = []
         self._lock = asyncio.Lock()
+        self._replayed = False
+        self._replay_error: BaseException | None = None
 
     def subscribe(self, handler: Subscriber) -> None:
         """Register an async subscriber. Called in order on every published envelope."""
@@ -49,11 +51,34 @@ class EventBus:
         """
         async with self._lock:
             envelope = await self._store.append(event)
-            for handler in self._subscribers:
-                result = handler(envelope)
-                if asyncio.iscoroutine(result):
-                    await result
+            await self._dispatch(envelope)
         return envelope
+
+    async def replay(self) -> None:
+        """Dispatch the persisted log once to every subscriber."""
+        if self._replayed:
+            return
+        if self._replay_error is not None:
+            raise RuntimeError("previous event replay failed") from self._replay_error
+        async with self._lock:
+            if self._replayed:
+                return
+            if self._replay_error is not None:
+                raise RuntimeError("previous event replay failed") from self._replay_error
+            envelopes = await self._store.read()
+            try:
+                for envelope in envelopes:
+                    await self._dispatch(envelope)
+            except BaseException as exc:
+                self._replay_error = exc
+                raise
+            self._replayed = True
+
+    async def _dispatch(self, envelope: EventEnvelope) -> None:
+        for handler in self._subscribers:
+            result = handler(envelope)
+            if asyncio.iscoroutine(result):
+                await result
 
     @property
     def store(self) -> _Store:

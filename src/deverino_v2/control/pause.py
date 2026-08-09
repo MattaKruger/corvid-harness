@@ -56,7 +56,7 @@ class RunControl:
     Subscribes to the bus; increments on ``ToolReturned(failed=True)`` and resets on a
     successful ``ToolReturned(failed=False)``. The circuit-breaker hook reads
     :attr:`consecutive_failures` and raises :class:`RunPaused` when it exceeds ``max_retries``.
-    Tracks ``last_offset`` like any projection (the snapshot/replay seam).
+    Tracks ``last_offset`` like every replayable projection.
     """
 
     max_retries: int = 3
@@ -73,7 +73,7 @@ class RunControl:
         self.last_offset = envelope.offset
 
     async def rebuild_from(self, store: EventStore) -> None:
-        """Reset and rederive from the log (the snapshot-replay path)."""
+        """Reset and rederive from the log."""
         self.consecutive_failures = 0
         self.last_offset = -1
         for envelope in await store.read():

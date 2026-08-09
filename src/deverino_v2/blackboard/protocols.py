@@ -1,12 +1,10 @@
-"""Protocol seams for the blackboard — the contracts in-memory fakes and the
-Postgres implementations both satisfy.
+"""Protocol seams for event stores and typed blackboard repositories.
 
 Kept narrow: an :class:`EventStoreProtocol` (so :class:`~deverino_v2.events.EventBus`
 accepts either the in-memory :class:`~deverino_v2.events.EventStore` or a
-:class:`~deverino_v2.storage.PostgresEventStore`), per-repo ``Reader``/``Writer``
-Protocols, a :class:`Projection` Protocol, and a :class:`SnapshotStore` for the
-batched snapshot/replay seam. No ``__getattr__`` magic — a new write method must be
-declared on the ``Writer`` Protocol, so it cannot leak through a hardcoded set.
+:class:`~deverino_v2.storage.SqlEventStore`), per-repo ``Reader``/``Writer``
+Protocols, and a :class:`Projection` Protocol. No ``__getattr__`` magic — a new
+write method must be declared on the ``Writer`` Protocol.
 """
 
 from __future__ import annotations
@@ -26,19 +24,6 @@ class EventStoreProtocol(Protocol):
 
     @property
     def last_offset(self) -> int | None: ...
-
-
-class SnapshotStore(Protocol):
-    """Generic projection snapshot persistence (the restart seam).
-
-    A projection persists ``(name, last_offset, snapshot)`` on a batch boundary;
-    on startup it loads the snapshot and replays ``store.read(last_offset + 1)``.
-    """
-
-    async def load(self, name: str) -> tuple[int, Any] | None:
-        """Return ``(last_offset, snapshot)`` or ``None`` if no snapshot exists."""
-
-    async def save(self, name: str, last_offset: int, snapshot: Any) -> None: ...
 
 
 class StateReader(Protocol):
@@ -70,8 +55,7 @@ class SessionReader(Protocol):
 
 
 class Projection(Protocol):
-    """A durable blackboard projection: subscribes to the bus, derives a read
-    model, and persists ``last_offset`` + snapshot on a batch boundary."""
+    """A projection that derives a read model from event envelopes."""
 
     async def apply(self, envelope: EventEnvelope) -> None: ...
 
@@ -84,7 +68,6 @@ from .state import StatePayload  # noqa: E402
 
 __all__ = [
     "EventStoreProtocol",
-    "SnapshotStore",
     "StateReader",
     "StateWriter",
     "MemoryReader",

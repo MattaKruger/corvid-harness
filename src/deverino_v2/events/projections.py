@@ -1,14 +1,13 @@
 """Projections — derived read models that subscribe to the event log.
 
-A projection never mutates the log; it derives state incrementally from each envelope and
-records the last offset it applied. That offset is the snapshot/replay seam: a projection
-can be rebuilt by replaying ``store.read(from_offset=last_offset + 1)`` after its last
-snapshot (rewrite doc, Feature 1: "snapshots hold the last-applied offset").
+A projection never mutates the log; it derives state incrementally from each
+envelope and records the last offset it applied. A fresh process rebuilds every
+projection by replaying the complete log through the event bus.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime
 
 from .base import AssistantResponded, EventEnvelope, SessionStarted, ToolCalled
@@ -37,7 +36,7 @@ class SessionState:
         self.last_offset = envelope.offset
 
     async def rebuild_from(self, store: EventStore) -> None:
-        """Reset and rederive from the log (the snapshot-replay path)."""
+        """Reset and rederive from the log."""
         self.session_id = None
         self.started_at = None
         self.tool_calls = 0

@@ -9,8 +9,8 @@ Design (rewrite doc, Feature 1 + Principle #2):
 - Events carry only domain payload — no double-wrapping. The log position (offset) lives
   on the :class:`EventEnvelope`, not on the event, so the same event type is reused
   regardless of where it's stored.
-- A ``type`` discriminator + :func:`register_event` registry gives stable (de)serialization
-  for the append-only table and for snapshots.
+- A ``type`` discriminator + :func:`register_event` registry gives stable
+  serialization for the append-only table and replay.
 """
 
 from __future__ import annotations
@@ -42,8 +42,8 @@ class BaseEvent(BaseModel):
 class EventEnvelope:
     """An event plus its position in the append-only log.
 
-    The store assigns ``offset`` on append; subscribers receive envelopes so projections
-    can track their last-applied offset (the snapshot/replay seam).
+    The store assigns ``offset`` on append; subscribers receive envelopes so
+    projections can track replay progress.
     """
 
     offset: int

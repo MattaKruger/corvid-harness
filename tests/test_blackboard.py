@@ -1,9 +1,8 @@
-"""Tests for the Feature 2 blackboard: in-memory repos, projections, latest-wins
-memory, batched snapshots, per-repo permissions, and the ``SkillBlackboard`` view.
+"""Tests for the Feature 2 blackboard: projections, latest-wins memory,
+per-repo permissions, and the ``SkillBlackboard`` view.
 
-These exercise the seams the Postgres backed implementation will satisfy — no
-Postgres, no SQLAlchemy. The in-memory fakes live in
-:mod:`deverino_v2.blackboard.in_memory`.
+These exercise the storage-agnostic blackboard over the in-memory event store —
+no PostgreSQL or SQLAlchemy.
 """
 
 from __future__ import annotations
@@ -11,7 +10,7 @@ from __future__ import annotations
 import pytest
 
 from deverino_v2.blackboard import (
-    InMemoryBlackboard,
+    Blackboard,
     SkillBlackboard,
     SkillPermissions,
     StatePayload,
@@ -19,10 +18,10 @@ from deverino_v2.blackboard import (
 from deverino_v2.events import EventBus, EventStore, MemoryWritten, StateAppended
 
 
-async def _blackboard(session_id: str = "s1") -> tuple[EventStore, EventBus, InMemoryBlackboard]:
+async def _blackboard(session_id: str = "s1") -> tuple[EventStore, EventBus, Blackboard]:
     store = EventStore()
     bus = EventBus(store)
-    bb = InMemoryBlackboard(bus=bus)
+    bb = Blackboard(bus=bus)
     bb.set_session(session_id)
     return store, bus, bb
 
@@ -78,9 +77,9 @@ async def test_state_repo_rebuild_replays_log():
     store, bus, bb = await _blackboard()
     await bb.state.append("notes", "a")
     await bb.state.append("notes", "b")
-    fresh = InMemoryBlackboard(bus=EventBus(store))
+    fresh = Blackboard(bus=EventBus(store))
     fresh.set_session("s1")
-    await fresh.load_or_rebuild(store)
+    await fresh.bus.replay()
     payload = await fresh.state.load()
     assert payload.notes == ["a", "b"]
 
@@ -108,9 +107,9 @@ async def test_memory_latest_wins_overwrites_on_replay():
     store, bus, bb = await _blackboard()
     await bb.memory.write("k", "v1")
     await bb.memory.write("k", "v2")
-    fresh = InMemoryBlackboard(bus=EventBus(store))
+    fresh = Blackboard(bus=EventBus(store))
     fresh.set_session("s1")
-    await fresh.load_or_rebuild(store)
+    await fresh.bus.replay()
     assert await fresh.memory.read("k") == "v2"
 
 
@@ -118,32 +117,6 @@ async def test_memory_scopes_to_session():
     store, bus, bb = await _blackboard("s1")
     await bus.publish(MemoryWritten(session_id="other", key="k", payload="x"))
     assert await bb.memory.read("k") is None
-
-
-# --- Snapshots / restart -----------------------------------------------------
-
-
-async def test_snapshot_then_restart_replays_from_last_offset():
-    store, bus, bb = await _blackboard()
-    await bb.memory.write("k", "v1")
-    await bb.state.append("notes", "n1")
-    await bb.snapshot_all()
-    offset_after_snapshot = bb.memory.last_offset
-    assert offset_after_snapshot == 1
-
-    # Events after the snapshot boundary.
-    await bb.memory.write("k2", "v2")
-    await bb.state.set_fact("env", "dev")
-
-    # A new blackboard loads snapshots then replays the tail.
-    fresh = InMemoryBlackboard(bus=EventBus(store))
-    fresh.set_session("s1")
-    await fresh.load_or_rebuild(store)
-    assert await fresh.memory.read("k") == "v1"
-    assert await fresh.memory.read("k2") == "v2"
-    payload = await fresh.state.load()
-    assert payload.notes == ["n1"]
-    assert payload.facts == {"env": "dev"}
 
 
 # --- Permissions / SkillBlackboard ------------------------------------------
