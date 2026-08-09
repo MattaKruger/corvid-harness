@@ -23,42 +23,6 @@ if TYPE_CHECKING:
     from .skills import SkillRegistry
 
 
-def _make_tool_policy() -> ToolPolicy:
-    # Late import avoids a circular ``prompts`` ↔ ``deps`` import at module load.
-    from .prompts import ToolPolicy  # noqa: PLC0415
-
-    return ToolPolicy()
-
-
-def _make_run_control() -> RunControl:
-    # Late import avoids a circular ``control`` ↔ ``deps`` import at module load.
-    from .control import RunControl  # noqa: PLC0415
-
-    return RunControl()
-
-
-def _make_skills(workspace: Path) -> SkillRegistry:
-    # Late import avoids a circular ``skills`` ↔ ``deps`` import at module load —
-    # ``skills.registry`` (and ``skills.capability``) import ``Deps`` from this module.
-    from .skills import SkillRegistry  # noqa: PLC0415
-
-    skills = SkillRegistry(roots=_skill_roots(workspace))
-    skills.discover()
-    return skills
-
-
-def _make_event_store() -> EventStore | object:
-    """Select the event store before constructing the bus."""
-    from .config import settings  # noqa: PLC0415
-
-    if not settings.database_url:
-        return EventStore()
-    from .storage import SqlEventStore  # noqa: PLC0415
-    from .storage.db import make_sessionmaker  # noqa: PLC0415
-
-    return SqlEventStore(make_sessionmaker(settings.database_url))
-
-
 @dataclass(frozen=True, slots=True)
 class Deps:
     """Dependencies injected into every agent run via ``RunContext[Deps]``.
@@ -80,14 +44,6 @@ class Deps:
     blackboard: Blackboard
 
 
-def _skill_roots(workspace: Path) -> list[Path]:
-    # System skills ship in the package (first → wins on name collision); project skills
-    # live at ``<workspace>/deverino/skills/`` (resolved Q3).
-    system = Path(__file__).parent / "skills" / "system_skills"
-    project = workspace / "deverino" / "skills"
-    return [system, project]
-
-
 def make_deps(workspace: Path) -> Deps:
     """Wire the event-sourced spine (store + bus + state projection) and return ``Deps``.
 
@@ -97,12 +53,32 @@ def make_deps(workspace: Path) -> Deps:
     discovered synchronously from the local filesystem. ``DATABASE_URL`` selects durable SQL event
     storage; all projections remain in memory and rebuild from the event log at startup.
     """
-    bus = EventBus(_make_event_store())
-    state = SessionState()
-    run_control = _make_run_control()
-    skills = _make_skills(workspace)
+    # Late imports keep the composition root from participating in the domain modules'
+    # annotation-only dependency on ``Deps``.
     from .blackboard import Blackboard  # noqa: PLC0415
+    from .config import settings  # noqa: PLC0415
+    from .control import RunControl  # noqa: PLC0415
+    from .prompts import ToolPolicy  # noqa: PLC0415
+    from .skills import SkillRegistry  # noqa: PLC0415
 
+    if settings.database_url:
+        from .storage import SqlEventStore  # noqa: PLC0415
+        from .storage.db import make_sessionmaker  # noqa: PLC0415
+
+        store = SqlEventStore(make_sessionmaker(settings.database_url))
+    else:
+        store = EventStore()
+
+    bus = EventBus(store)
+    state = SessionState()
+    run_control = RunControl()
+    skills = SkillRegistry(
+        roots=[
+            Path(__file__).parent / "skills" / "system_skills",
+            workspace / "deverino" / "skills",
+        ]
+    )
+    skills.discover()
     blackboard = Blackboard(bus)
     bus.subscribe(state.apply)
     bus.subscribe(run_control.apply)
@@ -110,7 +86,7 @@ def make_deps(workspace: Path) -> Deps:
         workspace=workspace,
         bus=bus,
         state=state,
-        tool_policy=_make_tool_policy(),
+        tool_policy=ToolPolicy(),
         run_control=run_control,
         skills=skills,
         blackboard=blackboard,

@@ -26,7 +26,6 @@ parallel entry point (``deverino-tui``) and a ``run_tui``/``tui`` function.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
@@ -283,19 +282,13 @@ def run_tui(model: str | None = None) -> None:
     DeverinoTUI(agent, deps, label=label).run()
 
 
-def tui(inputs: Iterable[str] | None = None) -> None:
-    """Module-level convenience entry (mirrors ``chat``)."""
-    run_tui()
-
-
 def main() -> None:
     import sys
     from pathlib import Path
 
-    from .log import configure_logging, get_logger, install_excepthook
+    from .log import configure_logging, get_logger
 
     log_path = configure_logging(Path.cwd())
-    install_excepthook()
     try:
         run_tui()
     except Exception as exc:  # noqa: BLE001 - clear message at the CLI boundary
@@ -314,4 +307,4 @@ def main() -> None:
         raise
 
 
-__all__ = ["DeverinoTUI", "main", "run_tui", "tui"]
+__all__ = ["DeverinoTUI", "main", "run_tui"]

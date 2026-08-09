@@ -22,7 +22,6 @@ from __future__ import annotations
 
 import logging
 import os
-import sys
 from pathlib import Path
 
 _LOG_NAME = "deverino_v2"
@@ -89,32 +88,9 @@ def configure_logging(workspace: Path | None = None) -> Path:
     return path
 
 
-def install_excepthook() -> None:
-    """Log uncaught exceptions on the main thread with a full traceback.
-
-    Pairs with the ``try/except`` in the CLI ``main()`` entry points: that catches
-    exceptions that propagate out of the run, this catches anything that escapes to the
-    interpreter (e.g. a crash deep in the event loop). Textual suppresses stderr, so the
-    traceback would otherwise be lost — the file is where to look.
-    """
-
-    def _hook(exc_type, exc_value, exc_tb) -> None:
-        # KeyboardInterrupt is the user quitting; don't log a traceback for it.
-        if issubclass(exc_type, KeyboardInterrupt):
-            logging.getLogger(_LOG_NAME).info("interrupted by user (KeyboardInterrupt)")
-            return
-        logging.getLogger(_LOG_NAME).error(
-            "uncaught exception", exc_info=(exc_type, exc_value, exc_tb)
-        )
-        # Still call the default hook so stderr (when not under Textual) shows it too.
-        sys.__excepthook__(exc_type, exc_value, exc_tb)
-
-    sys.excepthook = _hook
-
-
 def get_logger(name: str) -> logging.Logger:
     """Return a child logger under ``deverino_v2`` (use ``__name__``)."""
     return logging.getLogger(name)
 
 
-__all__ = ["configure_logging", "install_excepthook", "get_logger"]
+__all__ = ["configure_logging", "get_logger"]

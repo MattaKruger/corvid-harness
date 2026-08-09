@@ -1,8 +1,7 @@
-"""File logging setup — configure_logging + the uncaught-exception hook.
+"""File logging setup.
 
 Covers what the TUI crash needed: a file handler under ``<workspace>/deverino/logs/``,
-idempotent reconfiguration, env overrides, and an excepthook that records a full
-traceback (Textual suppresses stderr, so the file is the post-mortem record).
+idempotent reconfiguration, and environment overrides.
 """
 
 from __future__ import annotations
@@ -23,7 +22,6 @@ def _reset_logging():
     saved_handlers = list(logger.handlers)
     saved_level = logger.level
     saved_propagate = logger.propagate
-    saved_excepthook = __import__("sys").excepthook
     yield
     for h in logger.handlers:
         try:
@@ -34,7 +32,6 @@ def _reset_logging():
     logger.setLevel(saved_level)
     logger.propagate = saved_propagate
     log_mod._configured_path = saved_path
-    __import__("sys").excepthook = saved_excepthook
 
 
 def test_configure_logging_writes_to_workspace_log(tmp_path: Path):
@@ -71,39 +68,3 @@ def test_configure_logging_respects_env_path(tmp_path: Path, monkeypatch):
     path = log_mod.configure_logging(tmp_path)  # workspace arg ignored when env is set
     assert path == custom
     assert logging.getLogger("deverino_v2").level == logging.DEBUG
-
-
-def test_install_excepthook_logs_traceback(tmp_path: Path):
-    """The installed excepthook writes a full traceback to the log file."""
-    log_mod.configure_logging(tmp_path)
-    log_mod.install_excepthook()
-
-    import sys
-
-    try:
-        raise ValueError("boom: simulated crash")
-    except ValueError:
-        sys.excepthook(*sys.exc_info())
-
-    for h in logging.getLogger("deverino_v2").handlers:
-        h.flush()
-    text = (tmp_path / "deverino" / "logs" / "deverino.log").read_text(encoding="utf-8")
-    assert "uncaught exception" in text
-    assert "ValueError: boom: simulated crash" in text
-    assert "Traceback" in text
-
-
-def test_install_excepthook_swallows_keyboard_interrupt(tmp_path: Path):
-    """A KeyboardInterrupt (user quitting) is logged at INFO, not as a traceback."""
-    log_mod.configure_logging(tmp_path)
-    log_mod.install_excepthook()
-
-    import sys
-
-    sys.excepthook(KeyboardInterrupt, KeyboardInterrupt(), None)
-
-    for h in logging.getLogger("deverino_v2").handlers:
-        h.flush()
-    text = (tmp_path / "deverino" / "logs" / "deverino.log").read_text(encoding="utf-8")
-    assert "interrupted by user" in text
-    assert "Traceback" not in text

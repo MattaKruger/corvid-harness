@@ -105,10 +105,9 @@ def chat(model: str | Model | None = None) -> None:
 
 
 def main() -> None:
-    from .log import configure_logging, get_logger, install_excepthook
+    from .log import configure_logging, get_logger
 
     log_path = configure_logging(Path.cwd())
-    install_excepthook()
     try:
         chat()
     except Exception as exc:  # noqa: BLE001 - surface a clear message at the CLI boundary
