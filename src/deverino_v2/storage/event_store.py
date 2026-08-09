@@ -4,24 +4,18 @@ Dialect-portable: runs against SQLite (tests, via ``aiosqlite``) and Postgres
 (prod, via ``asyncpg`` + docker). Implements
 :class:`~deverino_v2.blackboard.EventStoreProtocol` over the ``events`` table.
 
-Offset assignment is ``max(offset) + 1`` inside the append transaction. The
-harness is single-process (SOUL §8: "not a production service, no worker fleet"),
-and :class:`~deverino_v2.events.EventBus` already serializes publishes with its
-``asyncio.Lock`` — so only one ``append`` is in flight at a time within a process.
-A Postgres sequence was considered for cross-process safety, but that is not a
-property of this harness; the portable ``max+1`` keeps one code path for both
-dialects (SQLite has no sequence). ``last_offset`` is cached on append (sync
-property, matching the in-memory store's semantics) since the store is the only
-appender.
+Offset allocation atomically increments the singleton ``event_log_position``
+row in the event insert transaction. PostgreSQL's row lock serializes concurrent
+writers; rollback restores the counter. SQLite exercises the same statements.
 """
 
 from __future__ import annotations
 
-from sqlalchemy import func, select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from ..events.base import BaseEvent, EventEnvelope, deserialize_event
-from .models import EventRow
+from .models import EventLogPositionRow, EventRow
 
 
 class SqlEventStore:
@@ -34,13 +28,22 @@ class SqlEventStore:
     async def append(self, event: BaseEvent) -> EventEnvelope:
         payload = event.model_dump(mode="json")
         async with self._sm() as session:
-            current_max = await session.scalar(select(func.max(EventRow.offset)))
-            offset = (current_max or -1) + 1
+            stmt = (
+                update(EventLogPositionRow)
+                .where(EventLogPositionRow.id == 1)
+                .values(last_offset=EventLogPositionRow.last_offset + 1)
+                .returning(EventLogPositionRow.last_offset)
+            )
+            offset = await session.scalar(stmt)
+            if offset is None:
+                raise RuntimeError(
+                    "event_log_position row is missing; run Alembic migrations"
+                )
             session.add(
                 EventRow(
                     offset=offset,
                     type=event.type,
-                    event_id=str(event.event_id),
+                    event_id=event.event_id,
                     session_id=event.session_id,
                     timestamp=event.timestamp,
                     payload=payload,

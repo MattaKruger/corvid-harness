@@ -11,6 +11,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
 
@@ -18,6 +20,7 @@ from deverino_v2.blackboard import Blackboard
 from deverino_v2.events import EventBus, FactSet, MemoryWritten
 from deverino_v2.events.base import BaseEvent
 from deverino_v2.storage import Base, SqlEventStore
+from deverino_v2.storage.models import EventLogPositionRow
 
 
 async def _sqlite_sm(tmp_path: Path) -> async_sessionmaker[AsyncSession]:
@@ -33,7 +36,11 @@ async def _sqlite_sm(tmp_path: Path) -> async_sessionmaker[AsyncSession]:
     )
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
-    return async_sessionmaker(engine, expire_on_commit=False)
+    sm = async_sessionmaker(engine, expire_on_commit=False)
+    async with sm() as session:
+        session.add(EventLogPositionRow(id=1, last_offset=-1))
+        await session.commit()
+    return sm
 
 
 # --- SqlEventStore -----------------------------------------------------------
@@ -80,6 +87,19 @@ async def test_sql_store_last_offset_async_reads_persisted_value(tmp_path: Path)
     fresh = SqlEventStore(sm)
     assert await fresh.last_offset_async() == 0
     assert fresh.last_offset == 0
+
+
+async def test_sql_store_duplicate_event_id_rolls_back_offset(tmp_path: Path):
+    sm = await _sqlite_sm(tmp_path)
+    store = SqlEventStore(sm)
+    duplicate = MemoryWritten(session_id="s", key="k", payload="v")
+
+    assert (await store.append(duplicate)).offset == 0
+    with pytest.raises(IntegrityError):
+        await store.append(duplicate)
+
+    next_event = MemoryWritten(session_id="s", key="next", payload="v")
+    assert (await store.append(next_event)).offset == 1
 
 
 # --- Blackboard replay over the SQL log -------------------------------------
