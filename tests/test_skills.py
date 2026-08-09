@@ -69,7 +69,6 @@ def test_parse_tool_skill_golden():
     assert manifest.name == "echo"
     assert manifest.description == "Echo back the arguments."
     assert manifest.type == "tool"
-    assert manifest.version == "1.0"
     assert manifest.auto_invokable is True
     assert manifest.parameters["properties"]["message"]["type"] == "string"
     assert manifest.parameters["required"] == ["message"]
@@ -95,7 +94,6 @@ def test_parse_defaults_type_skill():
     minimal = "---\nname: x\ndescription: y\n---\nbody\n"
     manifest = parse_skill_frontmatter(minimal, source=Path("x/SKILL.md"))
     assert manifest.type == "skill"  # default
-    assert manifest.version == ""
     assert manifest.parameters == {"type": "object", "properties": {}}
     assert manifest.entrypoint == ("skill", "execute")
     assert manifest.aliases == []
@@ -150,40 +148,40 @@ def _write_skill(root: Path, name: str, *, type: str = "skill", **extra: str) ->
     return skill_dir
 
 
-async def test_discover_finds_skills_in_both_roots(tmp_path: Path):
+def test_discover_finds_skills_in_both_roots(tmp_path: Path):
     system = tmp_path / "system"
     project = tmp_path / "project"
     _write_skill(system, "alpha")
     _write_skill(project, "beta")
 
     registry = SkillRegistry(roots=[system, project])
-    await registry.discover_async()
+    registry.discover()
 
     assert registry.resolve("alpha") is not None
     assert registry.resolve("beta") is not None
 
 
-async def test_discover_dedup_first_wins_on_name_collision(tmp_path: Path):
+def test_discover_dedup_first_wins_on_name_collision(tmp_path: Path):
     system = tmp_path / "system"
     project = tmp_path / "project"
     _write_skill(system, "dup", description="system version")
     _write_skill(project, "dup", description="project version")
 
     registry = SkillRegistry(roots=[system, project])
-    await registry.discover_async()
+    registry.discover()
 
     manifest = registry.resolve("dup")
     assert manifest is not None
     assert manifest.description == "system version"  # first (system) wins
 
 
-async def test_discover_knowledge_skills_not_in_tools(tmp_path: Path):
+def test_discover_knowledge_skills_not_in_tools(tmp_path: Path):
     root = tmp_path / "skills"
     _write_skill(root, "callable", type="skill")
     _write_skill(root, "docs", type="knowledge")
 
     registry = SkillRegistry(roots=[root])
-    await registry.discover_async()
+    registry.discover()
 
     # callable resolves as a tool/skill; docs is knowledge, served separately.
     assert registry.resolve("callable") is not None
@@ -196,19 +194,19 @@ async def test_discover_knowledge_skills_not_in_tools(tmp_path: Path):
 #
 
 
-async def test_resolve_by_name(tmp_path: Path):
+def test_resolve_by_name(tmp_path: Path):
     root = tmp_path / "skills"
     _write_skill(root, "echo")
 
     registry = SkillRegistry(roots=[root])
-    await registry.discover_async()
+    registry.discover()
 
     manifest = registry.resolve("echo")
     assert manifest is not None
     assert manifest.name == "echo"
 
 
-async def test_resolve_by_frontmatter_alias(tmp_path: Path):
+def test_resolve_by_frontmatter_alias(tmp_path: Path):
     """The hardcoded-shadow-table wart is gone: frontmatter ``aliases:`` resolves."""
     root = tmp_path / "skills"
     _write_skill(
@@ -216,7 +214,7 @@ async def test_resolve_by_frontmatter_alias(tmp_path: Path):
     )  # aliases written as a YAML list literal
 
     registry = SkillRegistry(roots=[root])
-    await registry.discover_async()
+    registry.discover()
 
     for alias in ("echo", "say", "repeat"):
         manifest = registry.resolve(alias)
@@ -229,7 +227,7 @@ async def test_resolve_by_frontmatter_alias(tmp_path: Path):
 #
 
 
-async def test_build_tools_shape(tmp_path: Path):
+def test_build_tools_shape(tmp_path: Path):
     root = tmp_path / "skills"
     _write_skill(
         root,
@@ -239,7 +237,7 @@ async def test_build_tools_shape(tmp_path: Path):
     )
 
     registry = SkillRegistry(roots=[root])
-    await registry.discover_async()
+    registry.discover()
 
     tools = registry.build_tools()
     assert len(tools) == 1
@@ -252,25 +250,25 @@ async def test_build_tools_shape(tmp_path: Path):
     assert schema["required"] == ["msg"]
 
 
-async def test_build_tools_skips_auto_invokable_false(tmp_path: Path):
+def test_build_tools_skips_auto_invokable_false(tmp_path: Path):
     root = tmp_path / "skills"
     _write_skill(root, "on")  # auto_invokable defaults to True
     _write_skill(root, "off", auto_invokable="false")
 
     registry = SkillRegistry(roots=[root])
-    await registry.discover_async()
+    registry.discover()
 
     tools = registry.build_tools()
     assert [t.name for t in tools] == ["on"]
 
 
-async def test_build_tools_skips_knowledge(tmp_path: Path):
+def test_build_tools_skips_knowledge(tmp_path: Path):
     root = tmp_path / "skills"
     _write_skill(root, "callable", type="skill")
     _write_skill(root, "docs", type="knowledge")
 
     registry = SkillRegistry(roots=[root])
-    await registry.discover_async()
+    registry.discover()
 
     tools = registry.build_tools()
     assert [t.name for t in tools] == ["callable"]
@@ -280,13 +278,13 @@ async def test_build_tools_skips_knowledge(tmp_path: Path):
 #
 
 
-async def test_catalog_text_lists_callables_and_knowledge(tmp_path: Path):
+def test_catalog_text_lists_callables_and_knowledge(tmp_path: Path):
     root = tmp_path / "skills"
     _write_skill(root, "echo", type="tool", description="Echo args.")
     _write_skill(root, "docs", type="knowledge", description="Knowledge docs.")
 
     registry = SkillRegistry(roots=[root])
-    await registry.discover_async()
+    registry.discover()
 
     text = registry.catalog_text()
     assert "echo" in text and "Echo args." in text

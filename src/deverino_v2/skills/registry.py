@@ -10,7 +10,7 @@ Alias resolution is driven by the frontmatter ``aliases:`` field (one alias tabl
 built at discovery). The old hardcoded ``_resolve_alias`` shadow table is gone —
 Principle #3.
 
-Discovery is async, deterministic, and idempotent: it globs ``*/SKILL.md`` under each
+Discovery is synchronous, deterministic, and idempotent: it globs ``*/SKILL.md`` under each
 root, parses each via the single :func:`parse_skill_frontmatter`, and splits on
 ``type``:
 
@@ -87,24 +87,12 @@ class SkillRegistry:
 
     # --- discovery -----------------------------------------------------------
 
-    async def discover_async(self) -> None:
-        """Async façade over :meth:`discover` (kept for callers that await).
-
-        Discovery is currently synchronous file I/O (glob + read + parse); the async seam
-        returns when a remote/Postgres skill source lands. Awaits nothing today.
-        """
-        self.discover()
-
     def discover(self) -> None:
         """Glob ``*/SKILL.md`` under each root, parse, dedupe (first-wins), split on type.
 
         Idempotent: re-running clears state first. Roots are processed in order so the
         first root (system) wins on a ``name`` collision with a later root (project).
         Collisions are logged, not silently picked.
-
-        Sync today (fs I/O only); :meth:`discover_async` is the awaitable façade for the
-        design doc's "async throughout" principle — it grows real await work once a
-        remote skill source exists.
         """
         self._tools.clear()
         self._knowledge.clear()

@@ -13,7 +13,6 @@ Schema (``docs/20260809-feature-4-skill-registry.md``):
 | ``name`` | yes | — | the tool name; unique across both roots |
 | ``description`` | yes | — | tool description + catalog entry |
 | ``type`` | no | ``"skill"`` | ``tool``/``skill`` → Tool; ``knowledge`` → never a tool |
-| ``version`` | no | ``""`` | |
 | ``auto_invokable`` | no | ``True`` | gates Tool registration (``false`` opts out) |
 | ``parameters`` | no | ``{type: object, properties: {}}`` | JSON Schema for the tool |
 | ``entrypoint`` | no | ``{module: "skill", function: "execute"}`` | points to ``skill.py`` |
@@ -56,7 +55,6 @@ class SkillManifest:
     description: str
     source: Path
     type: _SkillType = "skill"
-    version: str = ""
     auto_invokable: bool = True
     parameters: dict[str, Any] = field(default_factory=_empty_parameters)
     entrypoint: tuple[str, str] = _DEFAULT_ENTRYPOINT
@@ -131,8 +129,6 @@ def parse_skill_frontmatter(text: str, *, source: Path) -> SkillManifest:
         )
     skill_type: _SkillType = raw_type  # type: ignore[assignment]
 
-    version = str(fm.get("version", ""))
-
     auto_raw = fm.get("auto_invokable", True)
     if not isinstance(auto_raw, bool):
         raise ValueError(
@@ -167,7 +163,6 @@ def parse_skill_frontmatter(text: str, *, source: Path) -> SkillManifest:
         name=name,
         description=description,
         type=skill_type,
-        version=version,
         auto_invokable=auto_raw,
         parameters=dict(parameters),
         entrypoint=entrypoint,

@@ -60,18 +60,6 @@ async def read_skill(ctx: RunContext[Deps], name: str) -> str:
     return manifest.body
 
 
-def _read_skill_tool() -> Tool[Deps]:
-    """Build the ``read_skill`` tool (hand-written, typed-arg → ``Tool(fn)``).
-
-    Unlike the frontmatter-driven skill tools (which use ``Tool.from_schema`` with a
-    JSON Schema from the manifest), ``read_skill`` is hand-written with a typed
-    ``name: str`` annotation, so ``Tool(read_skill)`` infers the schema. Kept as a
-    named factory so the capability assembly reads clearly and the tool function has a
-    stable home (it is module-level — no per-instance state, only ``ctx.deps.skills``).
-    """
-    return Tool(read_skill)
-
-
 async def list_personas(ctx: RunContext[Deps]) -> str:
     """List personas available for delegate_task's `persona` argument.
 
@@ -80,17 +68,6 @@ async def list_personas(ctx: RunContext[Deps]) -> str:
     default, so delegation still works even with no match.
     """
     return persona_catalog_text(ctx.deps.workspace)
-
-
-def _list_personas_tool() -> Tool[Deps]:
-    """Build the ``list_personas`` tool (hand-written, no-arg → ``Tool(fn)``).
-
-    Mirrors ``read_skill``: rides the ``SkillCatalog`` tools list (resolved Q5:
-    owned-by-catalog), not a separate eager tool or its own capability. Reads the
-    workspace at call time via the shared resolver in :mod:`.personas`, so it lists what
-    ``delegate_task`` will actually use (workspace overrides included).
-    """
-    return Tool(list_personas)
 
 
 def SkillCatalog(registry: SkillRegistry) -> Capability[Deps]:
@@ -111,7 +88,7 @@ def SkillCatalog(registry: SkillRegistry) -> Capability[Deps]:
         description=_catalog_description,
         instructions=SKILL_USAGE_INSTRUCTIONS,
         defer_loading=True,
-        tools=[*registry.build_tools(), _read_skill_tool(), _list_personas_tool()],
+        tools=[*registry.build_tools(), Tool(read_skill), Tool(list_personas)],
     )
 
 

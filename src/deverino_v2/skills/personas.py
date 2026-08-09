@@ -42,7 +42,6 @@ class PersonaManifest:
     description: str
     when_to_use: str
     source: Path
-    version: str = ""
     body: str = ""
 
 
@@ -74,7 +73,6 @@ def _parse(text: str, source: Path) -> PersonaManifest | None:
         description=description,
         when_to_use=when_to_use,
         source=source,
-        version=str(fm.get("version", "")),
         body=body,
     )
 

@@ -94,8 +94,7 @@ def make_deps(workspace: Path) -> Deps:
     One place assembles the generic infra + domain projections. The ``SessionState``
     projection subscribes to the bus so it stays in sync with the log (read-your-writes).
     The ``SkillRegistry`` is constructed from the system + project skill roots and
-    discovered synchronously (fs I/O today; the async façade is
-    :meth:`SkillRegistry.discover_async`). ``DATABASE_URL`` selects durable SQL event
+    discovered synchronously from the local filesystem. ``DATABASE_URL`` selects durable SQL event
     storage; all projections remain in memory and rebuild from the event log at startup.
     """
     bus = EventBus(_make_event_store())
