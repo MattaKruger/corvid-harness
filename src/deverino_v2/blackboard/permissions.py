@@ -1,0 +1,110 @@
+"""Per-repo skill permissions + the permitted blackboard view.
+
+Replaces the old harness's coarse single ``blackboard: read|read_write|none``
+flag and the ``__getattr__`` + ``_WRITE_METHODS`` proxy. Permissions are
+per-repo, parsed from the manifest's ``permissions:`` mapping:
+
+.. code-block:: yaml
+
+    permissions:
+      memory: read_write
+      state: read
+      docs: read
+
+A skill receives a :class:`SkillBlackboard` built from the :class:`Blackboard`
+facade + the skill's :class:`SkillPermissions`: the ``Reader`` view, or the
+``Reader``+``Writer`` view, or an attribute access that raises ``PermissionError``
+on a denied repo. Safe-by-default: unknown/missing/invalid → ``none``.
+
+There is no ``__getattr__`` magic. A denied repo's view raises ``PermissionError``
+on first access; an allowed repo returns the concrete repo, whose own methods are
+typed (so a new write method can't leak through a hardcoded set).
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Literal
+
+if TYPE_CHECKING:
+    from .facade import Blackboard
+
+RepoPermission = Literal["none", "read", "read_write"]
+
+_VALID: frozenset[str] = frozenset({"none", "read", "read_write"})
+# Repos a manifest may grant. ``docs``/``context_map`` are 2b/Feature 3 — accepted
+# now so the parser does not reject a forward-looking manifest, but they resolve
+# to ``none`` until the repos exist on the facade.
+_KNOWN_REPOS: frozenset[str] = frozenset({"memory", "state", "session", "docs", "context_map"})
+
+
+@dataclass(frozen=True, slots=True)
+class SkillPermissions:
+    """Per-repo read/write grants parsed from a ``SKILL.md`` frontmatter.
+
+    Unknown repos or invalid values fall back to ``none`` (safe-by-default), the
+    same posture as the old :class:`SkillPermissions.from_yaml`.
+    """
+
+    memory: RepoPermission = "none"
+    state: RepoPermission = "none"
+    session: RepoPermission = "none"
+    docs: RepoPermission = "none"
+    context_map: RepoPermission = "none"
+
+    @classmethod
+    def from_mapping(cls, raw: dict[str, str] | None) -> SkillPermissions:
+        """Parse the manifest ``permissions`` mapping (per-repo)."""
+        if not isinstance(raw, dict):
+            return cls()
+        grants: dict[str, RepoPermission] = {}
+        for key, value in raw.items():
+            if key not in _KNOWN_REPOS:
+                continue  # ignore unknown repos (e.g. the legacy `blackboard`/`workspace` keys)
+            grants[key] = value if value in _VALID else "none"  # type: ignore[assignment]
+        return cls(**grants)  # type: ignore[arg-type]
+
+    def can_read(self, repo: str) -> bool:
+        return getattr(self, repo, "none") in ("read", "read_write")
+
+    def can_write(self, repo: str) -> bool:
+        return getattr(self, repo, "none") == "read_write"
+
+
+class SkillBlackboard:
+    """The permitted blackboard view a :class:`SkillContext` carries.
+
+    Built from the facade + permissions. ``ctx.blackboard.memory`` returns the
+    real :class:`MemoryRepo` if read is granted, else raises ``PermissionError``.
+    Write-permission is enforced at each repo's ``Writer`` methods (the write
+    path publishes an event), so the check lives with the write, not here.
+    """
+
+    def __init__(self, blackboard: Blackboard, permissions: SkillPermissions) -> None:
+        self._bb = blackboard
+        self._perms = permissions
+
+    @property
+    def permissions(self) -> SkillPermissions:
+        return self._perms
+
+    def _view(self, repo: str, attr: str):
+        if not self._perms.can_read(repo):
+            msg = f"skill has {repo}={getattr(self._perms, repo)!r} — cannot read blackboard repo '{repo}'"
+            raise PermissionError(msg)
+        return getattr(self._bb, attr)
+
+    @property
+    def memory(self):
+        return self._view("memory", "memory")
+
+    @property
+    def state(self):
+        return self._view("state", "state")
+
+    @property
+    def session(self):
+        return self._view("session", "session")
+
+
+__all__ = ["RepoPermission", "SkillPermissions", "SkillBlackboard"]
