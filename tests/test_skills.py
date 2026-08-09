@@ -407,16 +407,12 @@ def _write_full_skill(
 _ECHO_SKILL_PY = '''\
 from __future__ import annotations
 from typing import Any
-from deverino_v2.skills import SkillContext, SkillResult
+from deverino_v2.skills import SkillContext
 
-async def execute(ctx: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+async def execute(ctx: SkillContext, arguments: dict[str, Any]) -> str:
     """Echo the message back, recording the skill name + run id."""
     msg = arguments.get("message", "")
-    return SkillResult(
-        status="success",
-        content=f"echo:{msg} (skill={ctx.skill_name}, run={ctx.run_id})",
-        artifacts={"message": msg},
-    )
+    return f"echo:{msg} (skill={ctx.skill_name}, run={ctx.run_id})"
 '''
 
 
@@ -474,9 +470,9 @@ def test_skill_execution_sync_execute_also_works(tmp_path: Path):
         skill_py=(
             "from __future__ import annotations\n"
             "from typing import Any\n"
-            "from deverino_v2.skills import SkillContext, SkillResult\n\n"
-            "def execute(ctx: SkillContext, arguments: dict[str, Any]) -> SkillResult:\n"
-            "    return SkillResult(status='success', content=\"sync:\" + arguments.get('message',''))\n"
+            "from deverino_v2.skills import SkillContext\n\n"
+            "def execute(ctx: SkillContext, arguments: dict[str, Any]) -> str:\n"
+            "    return \"sync:\" + arguments.get('message','')\n"
         ),
     )
     deps = make_deps(tmp_path)
@@ -508,12 +504,9 @@ def test_skill_execution_receives_skill_context(tmp_path: Path):
         skill_py=(
             "from __future__ import annotations\n"
             "from typing import Any\n"
-            "from deverino_v2.skills import SkillContext, SkillResult\n\n"
-            "async def execute(ctx: SkillContext, arguments: dict[str, Any]) -> SkillResult:\n"
-            "    return SkillResult(\n"
-            "        status='success',\n"
-            "        content=f\"ws={ctx.workspace.name}|run={bool(ctx.run_id)}|args={arguments['q']}\",\n"
-            "    )\n"
+            "from deverino_v2.skills import SkillContext\n\n"
+            "async def execute(ctx: SkillContext, arguments: dict[str, Any]) -> str:\n"
+            "    return f\"ws={ctx.workspace.name}|run={bool(ctx.run_id)}|args={arguments['q']}\"\n"
         ),
     )
     deps = make_deps(tmp_path)
@@ -616,9 +609,8 @@ def _delegate_ctx(deps, **arguments):
         blackboard=SkillBlackboard(deps.blackboard, perms),
     )
 
-async def test_delegate_task_execute_returns_skill_result_in_mock_mode(tmp_path: Path):
-    """execute runs a mock sub-agent (TestModel) and returns a SkillResult."""
-    from deverino_v2.skills import SkillResult
+async def test_delegate_task_execute_returns_json_in_mock_mode(tmp_path: Path):
+    """execute runs a mock sub-agent and returns its JSON result."""
     from deverino_v2.skills.system_skills.delegate_task.skill import execute
 
     deps = make_deps(tmp_path)
@@ -626,13 +618,10 @@ async def test_delegate_task_execute_returns_skill_result_in_mock_mode(tmp_path:
     # exercise execute directly with a hand-built context).
     ctx = _delegate_ctx(deps, persona="web_researcher", objective="summarize X")
     result = await execute(ctx, {"persona": "web_researcher", "objective": "summarize X", "use_mock": True})
-    assert isinstance(result, SkillResult)
-    assert result.status == "success"
-    payload = json.loads(result.content)
+    payload = json.loads(result)
     assert payload["status"] == "completed"
     assert "Mock synthesis" in payload["summary"]
     assert payload["artifacts"]["persona"] == "web_researcher"
-    assert result.artifacts["status"] == "completed"
 
 
 async def test_delegate_task_writes_result_to_blackboard_memory(tmp_path: Path):
@@ -652,7 +641,7 @@ async def test_delegate_task_writes_result_to_blackboard_memory(tmp_path: Path):
 async def test_delegate_task_memory_write_denied_still_returns_result(tmp_path: Path):
     """A skill without memory write permission returns its result (best-effort)."""
     from deverino_v2.blackboard.permissions import SkillBlackboard, SkillPermissions
-    from deverino_v2.skills import SkillContext, SkillResult
+    from deverino_v2.skills import SkillContext
     from deverino_v2.skills.system_skills.delegate_task.skill import execute
 
     deps = make_deps(tmp_path)
@@ -665,8 +654,7 @@ async def test_delegate_task_memory_write_denied_still_returns_result(tmp_path: 
         blackboard=SkillBlackboard(deps.blackboard, perms),
     )
     result = await execute(ctx, {"persona": "web_researcher", "objective": "summarize X", "use_mock": True})
-    assert isinstance(result, SkillResult)
-    assert result.status == "success"
+    assert json.loads(result)["status"] == "completed"
     assert await deps.blackboard.memory.read("delegate_task:web_researcher") is None
 async def test_delegate_task_execute_requires_persona_and_objective(tmp_path: Path):
     """execute raises ValueError on a missing required argument (contract pin)."""
@@ -691,7 +679,7 @@ async def test_delegate_task_loads_persona_from_workspace(tmp_path: Path):
     deps = make_deps(tmp_path)
     ctx = _delegate_ctx(deps, persona="researcher")
     result = await execute(ctx, {"persona": "researcher", "objective": "find Y", "use_mock": True})
-    assert result.status == "success"
+    assert json.loads(result)["status"] == "completed"
     # The mock output does not echo the persona text, but execute did load the file
     # (no FileNotFoundError) — proven by a successful return here.
 

@@ -32,7 +32,7 @@ from typing import Any
 from pydantic_ai import RunContext, Tool
 
 from ..deps import Deps
-from .context import SkillContext, SkillResult
+from .context import SkillContext
 from .manifest import SkillManifest, parse_skill_frontmatter
 
 _log = logging.getLogger(__name__)
@@ -214,10 +214,8 @@ class SkillRegistry:
 
         The closure (4c) resolves the manifest, builds a :class:`SkillContext` from
         ``RunContext[Deps]``, dynamically imports ``skill.py`` from the manifest's dir,
-        and calls ``execute(skill_ctx, arguments)``. The result is coerced to the
-        model-visible text: a :class:`SkillResult` yields its ``content``; anything else
-        is str-coerced. Skill calls flow through the same ``Hooks``/``ToolPolicy`` as any
-        tool (no skill-specific control flow).
+        and calls ``execute(skill_ctx, arguments)``. The result is stringified for the
+        model. Skill calls flow through the same ``Hooks``/``ToolPolicy`` as any tool.
         """
         name = manifest.name
 
@@ -237,10 +235,7 @@ class SkillRegistry:
             fn = getattr(module, resolved.entrypoint[1], None)
             if fn is None:
                 return f"[skill {name!r} entrypoint {resolved.entrypoint!r} not found]"
-            result = await _maybe_await(fn(skill_ctx, arguments))
-            if isinstance(result, SkillResult):
-                return result.content
-            return str(result)
+            return str(await _maybe_await(fn(skill_ctx, arguments)))
 
         return Tool.from_schema(
             function=_execute,

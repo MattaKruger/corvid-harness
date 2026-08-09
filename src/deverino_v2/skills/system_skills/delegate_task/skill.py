@@ -34,7 +34,7 @@ from pydantic import BaseModel, Field
 from pydantic_ai import Agent
 from pydantic_ai.models.test import TestModel
 
-from deverino_v2.skills import SkillContext, SkillResult
+from deverino_v2.skills import SkillContext
 from deverino_v2.skills.personas import persona_body
 
 _log = logging.getLogger(__name__)
@@ -59,7 +59,7 @@ class DelegatedTaskOutput(BaseModel):
 DelegatedTaskOutput.model_rebuild(_types_namespace={"Any": Any, "Literal": Literal})
 
 
-async def execute(ctx: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+async def execute(ctx: SkillContext, arguments: dict[str, Any]) -> str:
     """Spawn a sub-agent with a persona to handle ``objective``; return its result.
 
     Async (Principle #6 — the rewrite cuts the old harness's sync-over-async ``run_sync``
@@ -115,15 +115,7 @@ async def execute(ctx: SkillContext, arguments: dict[str, Any]) -> SkillResult:
         # A skill without memory write access still returns its result; persistence is
         # best-effort from the skill's perspective.
         _log.debug("delegate_task memory write denied (permissions=%r)", ctx.blackboard.permissions)
-    return SkillResult(
-        status="success" if output.status != "failed" else "failed",
-        content=json.dumps(result, indent=2, sort_keys=True),
-        artifacts={
-            "persona": persona,
-            "objective": objective,
-            "status": output.status,
-        },
-    )
+    return json.dumps(result, indent=2, sort_keys=True)
 
 
 def _load_persona(ctx: SkillContext, persona: str) -> str:

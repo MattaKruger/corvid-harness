@@ -23,7 +23,7 @@ from __future__ import annotations
 
 from .catalog import SKILL_USAGE_INSTRUCTIONS
 from .capability import SkillCatalog, list_personas, read_skill
-from .context import SkillContext, SkillResult
+from .context import SkillContext
 from .manifest import SkillManifest, parse_skill_frontmatter
 from .personas import PersonaManifest, persona_catalog_text
 from .registry import SkillRegistry
@@ -35,7 +35,6 @@ __all__ = [
     "SkillContext",
     "SkillManifest",
     "SkillRegistry",
-    "SkillResult",
     "list_personas",
     "parse_skill_frontmatter",
     "persona_catalog_text",

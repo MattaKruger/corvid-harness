@@ -36,7 +36,7 @@ sub-agent returns a structured `DelegatedTaskOutput` (status / summary / artifac
    (`name`/`description`/`when_to_use`/...); only the body is used as the system prompt.
 2. Build a minimal sub-agent (`Agent` with `output_type=DelegatedTaskOutput` and the
    persona as the system prompt) and run it against the objective + context.
-3. Return a `SkillResult` whose `content` is the JSON `summary` the model produced.
+3. Return the model's structured result as a JSON string.
 
 ## Notes (rewrite vs old harness)
 - The old harness wrote the result to the blackboard under `memory_key` and read

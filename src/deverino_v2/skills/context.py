@@ -24,16 +24,14 @@ What it does NOT carry (unbuilt — returns with Feature 2 blackboard / Phase 2 
 - ``HarnessConfig`` / ``LLMConfig`` (the sub-agent builds its own model via ``build_agent``).
 - ``SkillPermissions`` (parsed on the manifest, unenforced until Feature 2).
 
-:class:`SkillResult` keeps the old contract shape (``status``/``content``/``artifacts``)
-so existing ``skill.py`` files port with minimal change. The tool closure coerces a
-``SkillResult`` to its ``content`` for the model-visible tool return.
+Skill entrypoints return their model-visible value directly; the registry stringifies it.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Literal
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from pydantic_ai import RunContext
@@ -42,23 +40,6 @@ if TYPE_CHECKING:
     from ..deps import Deps
     from ..events import EventBus, SessionState
     from .registry import SkillRegistry
-
-SkillStatus = Literal["success", "failed", "blocked", "cancelled", "needs_orchestrator_action"]
-
-
-@dataclass(frozen=True, slots=True)
-class SkillResult:
-    """The return contract of ``execute(ctx, arguments)``.
-
-    ``content`` is the model-visible text (what the tool closure returns to the agent);
-    ``status``/``artifacts`` carry structured outcome the closure or event log can read.
-    Mirrors the old harness's shape so ``skill.py`` ports with minimal change.
-    """
-
-    status: SkillStatus
-    content: str
-    artifacts: dict[str, Any] = field(default_factory=dict)
-
 
 @dataclass(frozen=True, slots=True)
 class SkillContext:
@@ -109,4 +90,4 @@ class SkillContext:
         )
 
 
-__all__ = ["SkillContext", "SkillResult", "SkillStatus"]
+__all__ = ["SkillContext"]
