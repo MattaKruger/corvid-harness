@@ -15,6 +15,7 @@ Field names mirror their environment variables (with an empty env prefix), so e.
 
 from __future__ import annotations
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -47,6 +48,8 @@ class Settings(BaseSettings):
     max_request_limit: int | None = 10
     max_total_tokens: int | None = None
     max_tool_calls: int | None = None
+
+    context_map_token_budget: int = Field(default=1024, gt=0)
 
 
 settings = Settings()
