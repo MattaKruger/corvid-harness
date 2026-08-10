@@ -37,11 +37,19 @@ def _no_tool_model(messages, info):
 
 
 def test_assembly_is_ordered_and_complete(tmp_path):
-    """default_assembly yields soul → state → policy → budget → truncation, in order."""
+    """default_assembly puts trusted map guidance between soul and dynamic state."""
     blocks = default_assembly()
     names = [b.name for b in blocks]
-    assert names == ["soul", "state", "tool_policy", "tool_budget", "truncation"], names
+    assert names == [
+        "soul",
+        "context_map_guidance",
+        "state",
+        "tool_policy",
+        "tool_budget",
+        "truncation",
+    ], names
     assert [type(b).__name__ for b in blocks] == [
+        "StaticBlock",
         "StaticBlock",
         "DynamicBlock",
         "StaticBlock",
@@ -58,13 +66,15 @@ def test_register_assembles_blocks_in_order(tmp_path):
 
     full = _system_prompt_text(result)
     assert "SOUL: Deverino Primary" in full
+    assert "## Workspace Context Map" in full
     assert "Runtime STATE is compact durable context" in full
     assert "## Tool Result Policy" in full
     assert "## Tool Budget" in full
     assert "## History Policy" in full
 
     # pydantic-ai emits instructions first, then registered functions in registration order.
-    assert full.index("SOUL: Deverino Primary") < full.index("Runtime STATE")
+    assert full.index("SOUL: Deverino Primary") < full.index("## Workspace Context Map")
+    assert full.index("## Workspace Context Map") < full.index("## Session State")
     assert full.index("Runtime STATE") < full.index("## Tool Result Policy")
 
 

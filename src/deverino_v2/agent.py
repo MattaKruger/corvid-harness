@@ -14,10 +14,12 @@ mutated as a side effect.
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import replace
+import logging
 from pydantic_ai import Agent, RunContext
-from pydantic_ai.models import Model
+from pydantic_ai.models import Model, ModelRequestContext
 from pydantic_ai.capabilities.hooks import Hooks
-from pydantic_ai.messages import ToolCallPart
+from pydantic_ai.messages import ModelRequest, TextContent, ToolCallPart, UserPromptPart
 
 from .config import settings
 from .deps import Deps
@@ -25,6 +27,9 @@ from .events import AssistantResponded, SessionStarted, ToolCalled, ToolReturned
 from .events.base import _truncate
 from .prompts import default_assembly, register_prompt_blocks, enforcement_hooks
 from .prompts.blocks import PromptBlock
+
+_log = logging.getLogger(__name__)
+_CONTEXT_MAP_METADATA = "deverino_v2.context_map"
 
 # The default model is selected by ``settings.provider`` (``azure`` or ``anthropic``).
 # Pass ``model`` to ``build_agent`` (e.g. ``'test'``) to override; tests do this.
@@ -130,6 +135,67 @@ def _event_replay_hooks() -> Hooks:
     return hooks
 
 
+def _context_map_hooks() -> Hooks:
+    """Refresh the workspace map before live events, without blocking a primary run."""
+    hooks = Hooks()
+
+    @hooks.on.before_run
+    async def refresh(ctx: RunContext[Deps]) -> None:
+        try:
+            await ctx.deps.context_map.refresh(ctx.model, _session_id(ctx))
+        except Exception:
+            _log.exception("context map refresh failed; using the last good map")
+
+    @hooks.on.before_model_request
+    async def inject(
+        ctx: RunContext[Deps], request_context: ModelRequestContext
+    ) -> ModelRequestContext:
+        messages = []
+        for message in request_context.messages:
+            if not isinstance(message, ModelRequest):
+                messages.append(message)
+                continue
+            parts = []
+            changed = False
+            for part in message.parts:
+                if not isinstance(part, UserPromptPart) or isinstance(part.content, str):
+                    parts.append(part)
+                    continue
+                content = [
+                    item
+                    for item in part.content
+                    if not (
+                        isinstance(item, TextContent)
+                        and item.metadata == _CONTEXT_MAP_METADATA
+                    )
+                ]
+                if len(content) == len(part.content):
+                    parts.append(part)
+                elif content:
+                    parts.append(replace(part, content=content))
+                    changed = True
+                else:
+                    changed = True
+            messages.append(replace(message, parts=parts) if changed else message)
+
+        rendered = ctx.deps.context_map.render()
+        if rendered:
+            final_request = messages[-1]
+            assert isinstance(final_request, ModelRequest)
+            messages[-1] = replace(
+                final_request,
+                parts=[
+                    *final_request.parts,
+                    UserPromptPart(
+                        content=[TextContent(rendered, metadata=_CONTEXT_MAP_METADATA)]
+                    ),
+                ],
+            )
+        return replace(request_context, messages=messages)
+
+    return hooks
+
+
 def build_agent(
     deps: Deps,
     *,
@@ -159,6 +225,7 @@ def build_agent(
         FileSystem(root_dir=deps.workspace),
         Shell(cwd=deps.workspace),
         _event_replay_hooks(),
+        _context_map_hooks(),
         _event_hooks(),
         enforcement_hooks(deps.tool_policy),
         stop_signal_hooks(),

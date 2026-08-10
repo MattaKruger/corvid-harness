@@ -2,14 +2,20 @@
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 
 import pytest
 from pydantic import ValidationError
-from pydantic_ai import ModelResponse, TextPart
+from pydantic_ai import ModelResponse, TextContent, TextPart
+from pydantic_ai.exceptions import UsageLimitExceeded
+from pydantic_ai.messages import ModelRequest, SystemPromptPart, ToolCallPart, UserPromptPart
 from pydantic_ai.models.function import FunctionModel
+from pydantic_ai.usage import UsageLimits
 
+from deverino_v2.agent import build_agent
 from deverino_v2.context_map import ContextMap
+from deverino_v2.deps import make_deps
 from deverino_v2.events import (
     AssistantResponded,
     ContextMapDistilled,
@@ -63,6 +69,259 @@ def _prompt_text(messages) -> str:
         for part in getattr(message, "parts", [])
         if hasattr(part, "content")
     )
+
+
+def test_runtime_refreshes_before_session_started_with_the_overridden_model(tmp_path):
+    """The nested distiller must use the primary run model before live events begin."""
+    deps = make_deps(tmp_path)
+    evidence = asyncio.run(
+        deps.bus.publish(StateAppended(session_id="prior", section="notes", text="keep this"))
+    )
+    calls: list[str] = []
+
+    def model(messages, _info):
+        if "Selected evidence:" in _prompt_text(messages):
+            calls.append("distiller")
+            return ModelResponse(
+                parts=[
+                    TextPart(
+                        content=(
+                            '{"observations":[{"key":"architecture","kind":"architecture",'
+                            '"summary":"The event spine is authoritative.","source_event_ids":["'
+                            f"{evidence.event.event_id}"
+                            '"]}]}'
+                        )
+                    )
+                ]
+            )
+        calls.append("primary")
+        return ModelResponse(parts=[TextPart(content="ok")])
+
+    agent = build_agent(deps, model="test")
+    with agent.override(model=FunctionModel(model)):
+        agent.run_sync("ping", deps=deps)
+
+    event_types = [type(envelope.event).__name__ for envelope in deps.bus.store._events]  # noqa: SLF001
+    assert calls == ["distiller", "primary"]
+    assert event_types.index("ContextMapDistilled") < event_types.index("SessionStarted")
+
+
+def test_runtime_injects_one_delimited_user_context_map_without_source_ids(tmp_path):
+    """A map is transient user data, never a system instruction or audit payload."""
+    deps = make_deps(tmp_path)
+    source_id = uuid.uuid4()
+    asyncio.run(
+        deps.bus.publish(
+            ContextMapDistilled(
+                session_id="prior",
+                observations=[
+                    ContextObservation(
+                        key="architecture",
+                        kind="architecture",
+                        summary="The event spine is authoritative.",
+                        source_event_ids=[source_id],
+                    )
+                ],
+                processed_through_offset=0,
+            )
+        )
+    )
+    captured = []
+
+    def model(messages, _info):
+        captured.extend(messages)
+        return ModelResponse(parts=[TextPart(content="ok")])
+
+    agent = build_agent(deps, model="test")
+    with agent.override(model=FunctionModel(model)):
+        agent.run_sync("ping", deps=deps)
+
+    marked = [
+        content
+        for message in captured
+        for part in getattr(message, "parts", [])
+        if isinstance(part, UserPromptPart)
+        for content in ([part.content] if isinstance(part.content, str) else part.content)
+        if isinstance(content, TextContent) and content.metadata == "deverino_v2.context_map"
+    ]
+    assert [content.content for content in marked] == [deps.context_map.render()]
+    assert marked[0].content.startswith("<context-map>\n")
+    assert marked[0].content.endswith("\n</context-map>")
+    assert str(source_id) not in marked[0].content
+    system_text = "\n".join(
+        part.content
+        for message in captured
+        for part in getattr(message, "parts", [])
+        if isinstance(part, SystemPromptPart)
+    )
+    assert deps.context_map.render() not in system_text
+    assert str(source_id) not in system_text
+
+
+def test_runtime_replaces_context_map_across_turns(tmp_path):
+    """Leaving old map markers in history would make every turn grow its prompt."""
+    deps = make_deps(tmp_path)
+    asyncio.run(
+        deps.bus.publish(
+            ContextMapDistilled(
+                session_id="prior",
+                observations=[_observation("architecture")],
+                processed_through_offset=0,
+            )
+        )
+    )
+    marker_counts: list[int] = []
+
+    def model(messages, _info):
+        marker_counts.append(
+            sum(
+                1
+                for message in messages
+                for part in getattr(message, "parts", [])
+                if isinstance(part, UserPromptPart)
+                for content in ([part.content] if isinstance(part.content, str) else part.content)
+                if isinstance(content, TextContent)
+                and content.metadata == "deverino_v2.context_map"
+            )
+        )
+        return ModelResponse(parts=[TextPart(content="ok")])
+
+    agent = build_agent(deps, model="test")
+    with agent.override(model=FunctionModel(model)):
+        first = agent.run_sync("first", deps=deps)
+        agent.run_sync("second", deps=deps, message_history=first.all_messages())
+
+    assert marker_counts == [1, 1]
+
+
+def test_runtime_strips_marked_sequence_content_without_touching_other_content(tmp_path):
+    """Merged user parts must lose only the previous context-map TextContent item."""
+    deps = make_deps(tmp_path)
+    stale = TextContent("<context-map>stale</context-map>", metadata="deverino_v2.context_map")
+    retained = TextContent("retain", metadata="other")
+    history = [
+        ModelRequest(parts=[UserPromptPart(content=["earlier user text", stale, retained])]),
+        ModelResponse(parts=[TextPart(content="earlier response")]),
+    ]
+    captured = []
+
+    def model(messages, _info):
+        captured.extend(messages)
+        return ModelResponse(parts=[TextPart(content="ok")])
+
+    agent = build_agent(deps, model="test")
+    with agent.override(model=FunctionModel(model)):
+        agent.run_sync("next", deps=deps, message_history=history)
+
+    user_content = [
+        content
+        for message in captured
+        for part in getattr(message, "parts", [])
+        if isinstance(part, UserPromptPart)
+        for content in ([part.content] if isinstance(part.content, str) else part.content)
+    ]
+    assert stale not in user_content
+    assert retained in user_content
+    assert "earlier user text" in user_content
+    assert not any(
+        isinstance(content, TextContent) and content.metadata == "deverino_v2.context_map"
+        for content in user_content
+    )
+
+
+def test_runtime_replaces_context_map_between_model_requests(tmp_path):
+    """A tool round-trip must still carry one current map, not two snapshots."""
+    deps = make_deps(tmp_path)
+    asyncio.run(
+        deps.bus.publish(
+            ContextMapDistilled(
+                session_id="prior",
+                observations=[_observation("architecture")],
+                processed_through_offset=0,
+            )
+        )
+    )
+    marker_counts: list[int] = []
+
+    def model(messages, _info):
+        marker_counts.append(
+            sum(
+                1
+                for message in messages
+                for part in getattr(message, "parts", [])
+                if isinstance(part, UserPromptPart)
+                for content in ([part.content] if isinstance(part.content, str) else part.content)
+                if isinstance(content, TextContent)
+                and content.metadata == "deverino_v2.context_map"
+            )
+        )
+        if len(marker_counts) == 1:
+            return ModelResponse(parts=[ToolCallPart(tool_name="list_directory", args={"path": "."})])
+        return ModelResponse(parts=[TextPart(content="ok")])
+
+    agent = build_agent(deps, model="test")
+    with agent.override(model=FunctionModel(model)):
+        agent.run_sync("list", deps=deps)
+
+    assert marker_counts == [1, 1]
+
+
+def test_runtime_refresh_failure_uses_the_last_good_map(tmp_path):
+    """A provider error must not block the primary request or discard prior context."""
+    deps = make_deps(tmp_path)
+    asyncio.run(
+        deps.bus.publish(
+            ContextMapDistilled(
+                session_id="prior",
+                observations=[_observation("architecture")],
+                processed_through_offset=0,
+            )
+        )
+    )
+    asyncio.run(deps.bus.publish(StateAppended(session_id="prior", section="notes", text="retry")))
+    primary_maps: list[str] = []
+
+    def model(messages, _info):
+        if "Selected evidence:" in _prompt_text(messages):
+            raise RuntimeError("provider unavailable")
+        primary_maps.extend(
+            content.content
+            for message in messages
+            for part in getattr(message, "parts", [])
+            if isinstance(part, UserPromptPart)
+            for content in ([part.content] if isinstance(part.content, str) else part.content)
+            if isinstance(content, TextContent) and content.metadata == "deverino_v2.context_map"
+        )
+        return ModelResponse(parts=[TextPart(content="ok")])
+
+    agent = build_agent(deps, model="test")
+    with agent.override(model=FunctionModel(model)):
+        result = agent.run_sync("ping", deps=deps)
+
+    assert result.output == "ok"
+    assert primary_maps == [deps.context_map.render()]
+    assert deps.context_map.processed_through_offset == 0
+
+
+def test_runtime_distillation_does_not_consume_the_primary_request_limit(tmp_path):
+    """The primary run gets its own request limit after the one nested refresh request."""
+    deps = make_deps(tmp_path)
+    asyncio.run(deps.bus.publish(StateAppended(session_id="prior", section="notes", text="keep this")))
+    calls: list[str] = []
+
+    def model(messages, _info):
+        if "Selected evidence:" in _prompt_text(messages):
+            calls.append("distiller")
+            return ModelResponse(parts=[TextPart(content='{"observations": []}')])
+        calls.append("primary")
+        return ModelResponse(parts=[ToolCallPart(tool_name="list_directory", args={})])
+
+    agent = build_agent(deps, model="test")
+    with agent.override(model=FunctionModel(model)):
+        with pytest.raises(UsageLimitExceeded):
+            agent.run_sync("list", deps=deps, usage_limits=UsageLimits(request_limit=1))
+
+    assert calls == ["distiller", "primary"]
 
 
 async def test_refresh_distills_only_eligible_evidence():

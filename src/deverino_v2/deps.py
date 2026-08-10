@@ -19,6 +19,7 @@ from .events import EventBus, EventStore, SessionState
 if TYPE_CHECKING:
     from .blackboard import Blackboard
     from .control import RunControl
+    from .context_map import ContextMap
     from .prompts import ToolPolicy
     from .skills import SkillRegistry
 
@@ -42,6 +43,7 @@ class Deps:
     run_control: RunControl
     skills: SkillRegistry
     blackboard: Blackboard
+    context_map: ContextMap
 
 
 def make_deps(workspace: Path) -> Deps:
@@ -58,6 +60,7 @@ def make_deps(workspace: Path) -> Deps:
     from .blackboard import Blackboard  # noqa: PLC0415
     from .config import settings  # noqa: PLC0415
     from .control import RunControl  # noqa: PLC0415
+    from .context_map import ContextMap  # noqa: PLC0415
     from .prompts import ToolPolicy  # noqa: PLC0415
     from .skills import SkillRegistry  # noqa: PLC0415
 
@@ -80,8 +83,10 @@ def make_deps(workspace: Path) -> Deps:
     )
     skills.discover()
     blackboard = Blackboard(bus)
+    context_map = ContextMap(bus, token_budget=settings.context_map_token_budget)
     bus.subscribe(state.apply)
     bus.subscribe(run_control.apply)
+    bus.subscribe(context_map.apply)
     return Deps(
         workspace=workspace,
         bus=bus,
@@ -90,6 +95,7 @@ def make_deps(workspace: Path) -> Deps:
         run_control=run_control,
         skills=skills,
         blackboard=blackboard,
+        context_map=context_map,
     )
 
 
