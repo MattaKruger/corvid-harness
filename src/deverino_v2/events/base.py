@@ -158,13 +158,13 @@ class ContextObservation(BaseModel):
         "obsolete",
     ]
     summary: str = Field(min_length=1, max_length=800)
-    source_event_ids: list[uuid.UUID] = Field(min_length=1)
+    source_event_ids: tuple[uuid.UUID, ...] = Field(min_length=1)
 
 
 @register_event
 class ContextMapDistilled(BaseEvent):
     type: Literal["context_map_distilled"] = "context_map_distilled"
-    observations: list[ContextObservation] = Field(max_length=32)
+    observations: tuple[ContextObservation, ...] = Field(max_length=32)
     processed_through_offset: int = Field(ge=0)
 
     @model_validator(mode="after")

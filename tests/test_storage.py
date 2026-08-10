@@ -108,7 +108,10 @@ async def test_sql_store_roundtrip_preserves_nested_context_observation_uuids(tm
     [envelope] = await store.read()
 
     assert envelope.event == original
-    assert envelope.event.observations[0].source_event_ids == [source_id]
+    assert envelope.event.observations[0].source_event_ids == (source_id,)
+    payload = original.model_dump(mode="json")
+    assert isinstance(payload["observations"], list)
+    assert payload["observations"][0]["source_event_ids"] == [str(source_id)]
 
 
 async def test_sql_store_last_offset_async_reads_persisted_value(tmp_path: Path):

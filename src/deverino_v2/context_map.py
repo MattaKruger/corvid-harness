@@ -6,6 +6,7 @@ import logging
 import math
 import uuid
 from dataclasses import dataclass
+from html import escape
 
 from pydantic import BaseModel, Field, model_validator
 from pydantic_ai import Agent, ModelRetry, RunContext
@@ -135,24 +136,32 @@ class ContextMap:
             return
 
         source_event_ids = frozenset(envelope.event.event_id for envelope, _ in selected)
-        try:
-            result = await self._distiller.run(
-                self._distiller_prompt(selected),
-                model=model,
-                deps=_DistillerDeps(source_event_ids),
-                usage_limits=UsageLimits(request_limit=2),
-            )
-        except Exception:
-            _log.exception("context map refresh failed")
-            raise
-
-        _log.info("context map distiller usage=%s", result.usage)
+        result = await self._distiller.run(
+            self._distiller_prompt(selected),
+            model=model,
+            deps=_DistillerDeps(source_event_ids),
+            usage_limits=UsageLimits(request_limit=2),
+        )
         await self._bus.publish(
             ContextMapDistilled(
                 session_id=session_id,
                 observations=result.output.observations,
                 processed_through_offset=selected[-1][0].offset,
             )
+        )
+        approx_tokens = sum(
+            math.ceil(len(self._render_observation(observation)) / 4)
+            for observation in self._bounded_observations()
+        )
+        _log.info(
+            "context map refresh succeeded offsets=%d-%d produced_observations=%d "
+            "entries=%d approx_tokens=%d usage=%s",
+            selected[0][0].offset,
+            selected[-1][0].offset,
+            len(result.output.observations),
+            len(self._observations),
+            approx_tokens,
+            result.usage,
         )
 
     @staticmethod
@@ -226,7 +235,7 @@ class ContextMap:
 
     @staticmethod
     def _render_observation(observation: ContextObservation) -> str:
-        return f"- {observation.kind} [{observation.key}]: {observation.summary}"
+        return f"- {observation.kind} [{observation.key}]: {escape(observation.summary, quote=False)}"
 
 
 __all__ = ["ContextMap", "DistilledBatch"]

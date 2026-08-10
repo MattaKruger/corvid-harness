@@ -74,6 +74,33 @@ async def test_bus_stamps_unscoped_events_without_mutating_them():
     assert (await store.read())[0].event.workspace_key == "/workspace"
 
 
+async def test_published_context_map_payload_nested_collections_are_immutable():
+    """The in-memory log retains event objects, so nested audit payloads must be immutable."""
+    store = EventStore()
+    source_id = uuid.uuid4()
+    observation = ContextObservation(
+        key="architecture",
+        kind="architecture",
+        summary="The event spine is authoritative.",
+        source_event_ids=[source_id],
+    )
+    published = await store.append(
+        ContextMapDistilled(
+            session_id="s",
+            observations=[observation],
+            processed_through_offset=0,
+        )
+    )
+
+    assert published.event.observations == (observation,)
+    assert published.event.observations[0].source_event_ids == (source_id,)
+    with pytest.raises(AttributeError):
+        published.event.observations.append(observation)
+    with pytest.raises(TypeError):
+        published.event.observations[0].source_event_ids[0] = uuid.uuid4()
+    assert (await store.read())[0] == published
+
+
 async def test_bus_rejects_foreign_events():
     store = EventStore()
     bus = EventBus(store, "/workspace")
