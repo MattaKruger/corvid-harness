@@ -13,15 +13,19 @@ non-streaming ``function``). Real providers (Azure/Anthropic) stream natively.
 from __future__ import annotations
 
 import json
+import uuid
 from collections.abc import AsyncIterator
 from typing import Union
 
 import pytest
+from pydantic_ai import TextContent
+from pydantic_ai.messages import UserPromptPart
 from pydantic_ai.models.function import DeltaThinkingPart, DeltaToolCall, FunctionModel
 from textual.widgets import RichLog
 
 from deverino_v2.agent import build_agent
 from deverino_v2.deps import make_deps
+from deverino_v2.events import ContextMapDistilled, ContextObservation
 from deverino_v2.tui import DeverinoTUI
 
 pytestmark = pytest.mark.asyncio
@@ -78,6 +82,55 @@ async def test_tui_renders_final_output(tmp_path):
 
     assert "hello from the agent" in text
     assert "> hi" in text
+
+
+async def test_tui_history_preserves_one_marked_context_map_per_turn(tmp_path):
+    deps = make_deps(tmp_path)
+    await deps.bus.publish(
+        ContextMapDistilled(
+            session_id="prior",
+            observations=[
+                ContextObservation(
+                    key="architecture",
+                    kind="architecture",
+                    summary="The event spine is authoritative.",
+                    source_event_ids=[uuid.uuid4()],
+                )
+            ],
+            processed_through_offset=0,
+        )
+    )
+    captured: list[list[TextContent]] = []
+
+    async def stream_fn(messages, info) -> AsyncIterator[StreamItem]:
+        captured.append(
+            [
+                content
+                for message in messages
+                for part in getattr(message, "parts", [])
+                if isinstance(part, UserPromptPart)
+                for content in ([part.content] if isinstance(part.content, str) else part.content)
+                if isinstance(content, TextContent)
+                and content.metadata == "deverino_v2.context_map"
+            ]
+        )
+        yield "ok"
+
+    agent = build_agent(deps, model="test")
+    app = DeverinoTUI(agent, deps, label="test")
+    with agent.override(model=FunctionModel(stream_function=stream_fn)):
+        async with app.run_test(size=(80, 24)) as pilot:
+            await pilot.pause()
+            await app._execute("first")
+            await app._execute("second")
+            await pilot.pause()
+
+    assert [len(marked) for marked in captured] == [1, 1]
+    assert [marked[0].metadata for marked in captured] == [
+        "deverino_v2.context_map",
+        "deverino_v2.context_map",
+    ]
+    assert [marked[0].content for marked in captured] == [deps.context_map.render()] * 2
 
 
 async def test_tui_renders_tool_call_and_result(tmp_path):

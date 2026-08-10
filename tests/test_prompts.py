@@ -36,6 +36,14 @@ def _no_tool_model(messages, info):
     return ModelResponse(parts=[TextPart(content="ok")])
 
 
+def _is_distiller_request(messages) -> bool:
+    return any(
+        "Selected evidence:" in str(getattr(part, "content", ""))
+        for message in messages
+        for part in getattr(message, "parts", [])
+    )
+
+
 def test_assembly_is_ordered_and_complete(tmp_path):
     """default_assembly puts trusted map guidance between soul and dynamic state."""
     blocks = default_assembly()
@@ -171,6 +179,8 @@ def test_policy_resets_between_runs(tmp_path):
     agent = build_agent(deps, model="test")
 
     def call_once_then_done(messages, info):
+        if _is_distiller_request(messages):
+            return ModelResponse(parts=[TextPart(content='{"observations": []}')])
         # Call the tool on the first model request of each run, then answer.
         # Detect a fresh run by checking whether a tool-return for this run already exists.
         has_return = any(
@@ -219,6 +229,8 @@ def test_state_block_is_dynamic_across_repl_turns(tmp_path):
     turn = {"i": 0}
 
     def model(messages, info):
+        if _is_distiller_request(messages):
+            return ModelResponse(parts=[TextPart(content='{"observations": []}')])
         turn["i"] += 1
         if turn["i"] == 1:
             return ModelResponse(parts=[ToolCallPart(tool_name="list_directory", args={"path": "."})])
