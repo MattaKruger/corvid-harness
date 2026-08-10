@@ -212,10 +212,10 @@ labels context-map content as background data rather than instructions.
 A `before_model_request` hook renders the current map as a compact,
 priority-ordered bullet list containing kind, key, and summary, enclosed in
 `<context-map>` delimiters. It attaches the block as a `UserPromptPart` with a
-private metadata marker. Before attaching the current snapshot, the hook removes
-older parts carrying that marker by replacing message objects rather than mutating
-history in place. Only the current request retains the injected block, so snapshots
-do not accumulate across message history or model steps.
+private `TextContent.metadata` marker. Before attaching the current snapshot, the
+hook removes older parts carrying that marker by replacing message objects rather
+than mutating history in place. Only the current request retains the injected
+block, so snapshots do not accumulate across message history or model steps.
 
 User-role placement lowers the map's authority but is not a hard prompt-injection
 boundary. The map remains delimited, plain text, size-bounded, and explicitly
@@ -239,10 +239,11 @@ The same pending batch is retried on the next run. There is no cooldown, quarant
 dead-letter queue, or context-map circuit breaker in this iteration. Add one only if
 repeated failures create measurable latency or cost.
 
-The Distiller run uses `output_retries=1`, `UsageLimits(request_limit=2)`, and
-`model_settings={"timeout": 120}`. Its usage is separate from the primary run's
-limits so a failed refresh cannot consume the primary agent's remaining budget.
-Distiller usage is logged explicitly instead.
+The Distiller run uses `retries={"output": 1, "tools": 0}`,
+`UsageLimits(request_limit=2)`, and `model_settings={"timeout": 120}`. Its usage
+is separate from the primary run's limits so a failed refresh cannot consume the
+primary agent's remaining budget. The `result.usage` property is logged explicitly
+instead.
 
 ## Configuration and observability
 
