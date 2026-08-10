@@ -69,7 +69,7 @@ def make_deps(workspace: Path) -> Deps:
     else:
         store = EventStore()
 
-    bus = EventBus(store)
+    bus = EventBus(store, str(workspace.resolve()))
     state = SessionState()
     run_control = RunControl()
     skills = SkillRegistry(

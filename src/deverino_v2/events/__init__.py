@@ -12,6 +12,8 @@ from __future__ import annotations
 from .base import (
     AssistantResponded,
     BaseEvent,
+    ContextMapDistilled,
+    ContextObservation,
     EventEnvelope,
     EVENT_REGISTRY,
     FactSet,
@@ -30,6 +32,8 @@ from .store import EventStore
 
 __all__ = [
     "BaseEvent",
+    "ContextObservation",
+    "ContextMapDistilled",
     "EventEnvelope",
     "EVENT_REGISTRY",
     "register_event",

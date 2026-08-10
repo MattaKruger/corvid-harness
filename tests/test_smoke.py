@@ -80,7 +80,13 @@ def test_agent_run_loop_returns_deps_aware_output(tmp_path):
 def test_agent_replays_before_publishing_current_run(tmp_path):
     deps = make_deps(tmp_path)
     asyncio.run(
-        deps.bus.store.append(SessionStarted(session_id="prior", prompt="remember me"))
+        deps.bus.store.append(
+            SessionStarted(
+                session_id="prior",
+                prompt="remember me",
+                workspace_key=str(tmp_path.resolve()),
+            )
+        )
     )
     seen = []
     deps.bus.subscribe(lambda envelope: seen.append(envelope.event.session_id))

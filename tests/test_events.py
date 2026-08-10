@@ -58,7 +58,7 @@ async def test_store_last_offset_and_empty():
 
 async def test_bus_publish_appends_and_dispatches_in_order():
     store = EventStore()
-    bus = EventBus(store)
+    bus = EventBus(store, "workspace")
     seen: list[int] = []
 
     async def handler(env):
@@ -74,7 +74,7 @@ async def test_bus_publish_appends_and_dispatches_in_order():
 
 async def test_bus_subscriber_receives_envelopes_with_offset():
     store = EventStore()
-    bus = EventBus(store)
+    bus = EventBus(store, "workspace")
     received: list = []
     bus.subscribe(received.append)
     env = await bus.publish(SessionStarted(session_id="s"))
@@ -85,7 +85,7 @@ async def test_bus_subscriber_receives_envelopes_with_offset():
 async def test_bus_concurrent_publishes_are_serialized():
     """No interleaving: offsets are monotonic and each publish dispatches fully."""
     store = EventStore()
-    bus = EventBus(store)
+    bus = EventBus(store, "workspace")
     order: list[str] = []
 
     async def slow_handler(env):
@@ -127,8 +127,10 @@ class FlakyStore(EventStore):
 
 async def test_bus_replays_only_once_for_concurrent_callers():
     store = CountingStore()
-    await store.append(MemoryWritten(session_id="s1", key="k", payload="v"))
-    bus = EventBus(store)
+    await store.append(
+        MemoryWritten(session_id="s1", key="k", payload="v", workspace_key="workspace")
+    )
+    bus = EventBus(store, "workspace")
     bb = Blackboard(bus)
     bb.set_session("s1")
 
@@ -140,8 +142,10 @@ async def test_bus_replays_only_once_for_concurrent_callers():
 
 async def test_bus_retries_after_failed_replay_read():
     store = FlakyStore()
-    await store.append(MemoryWritten(session_id="s1", key="k", payload="v"))
-    bus = EventBus(store)
+    await store.append(
+        MemoryWritten(session_id="s1", key="k", payload="v", workspace_key="workspace")
+    )
+    bus = EventBus(store, "workspace")
     bb = Blackboard(bus)
     bb.set_session("s1")
 
@@ -154,8 +158,10 @@ async def test_bus_retries_after_failed_replay_read():
 
 async def test_bus_does_not_redispatch_after_subscriber_failure():
     store = EventStore()
-    await store.append(MemoryWritten(session_id="s1", key="k", payload="v"))
-    bus = EventBus(store)
+    await store.append(
+        MemoryWritten(session_id="s1", key="k", payload="v", workspace_key="workspace")
+    )
+    bus = EventBus(store, "workspace")
     calls = 0
 
     async def fail(_envelope):
@@ -173,8 +179,10 @@ async def test_bus_does_not_redispatch_after_subscriber_failure():
 
 async def test_bus_replays_every_projection():
     store = EventStore()
-    await store.append(MemoryWritten(session_id="s1", key="k", payload="v"))
-    bus = EventBus(store)
+    await store.append(
+        MemoryWritten(session_id="s1", key="k", payload="v", workspace_key="workspace")
+    )
+    bus = EventBus(store, "workspace")
     bb = Blackboard(bus)
     state = SessionState()
     bus.subscribe(state.apply)
@@ -213,7 +221,7 @@ def test_deserialize_unknown_type_raises():
 
 async def test_session_state_derives_from_log_and_tracks_offset():
     store = EventStore()
-    bus = EventBus(store)
+    bus = EventBus(store, "workspace")
     state = SessionState()
     bus.subscribe(state.apply)
 

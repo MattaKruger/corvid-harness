@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 # Max length of tool args/result captured on an event. Events are the source of truth,
 # not a bulk transport — large payloads belong in the blackboard, not the log.
@@ -36,6 +36,7 @@ class BaseEvent(BaseModel):
     event_id: uuid.UUID = Field(default_factory=uuid.uuid4)
     timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     session_id: str
+    workspace_key: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -139,6 +140,41 @@ class SummarySet(BaseEvent):
     summary: str
 
 
+class ContextObservation(BaseModel):
+    """A bounded, stable-key workspace orientation fact."""
+
+    model_config = ConfigDict(frozen=True)
+
+    key: str = Field(pattern=r"^[a-z0-9][a-z0-9-]{0,79}$")
+    kind: Literal[
+        "dispute",
+        "schema",
+        "architecture",
+        "insight",
+        "boundary",
+        "entity",
+        "result",
+        "constant",
+        "obsolete",
+    ]
+    summary: str = Field(min_length=1, max_length=800)
+    source_event_ids: list[uuid.UUID] = Field(min_length=1)
+
+
+@register_event
+class ContextMapDistilled(BaseEvent):
+    type: Literal["context_map_distilled"] = "context_map_distilled"
+    observations: list[ContextObservation] = Field(max_length=32)
+    processed_through_offset: int = Field(ge=0)
+
+    @model_validator(mode="after")
+    def unique_observation_keys(self) -> "ContextMapDistilled":
+        keys = [observation.key for observation in self.observations]
+        if len(keys) != len(set(keys)):
+            raise ValueError("observations must have unique keys")
+        return self
+
+
 def _truncate(value: str, limit: int = _MAX_PAYLOAD) -> str:
     return value if len(value) <= limit else value[: limit - 1] + "…"
 
@@ -157,5 +193,7 @@ __all__ = [
     "StateAppended",
     "FactSet",
     "SummarySet",
+    "ContextObservation",
+    "ContextMapDistilled",
     "_truncate",
 ]

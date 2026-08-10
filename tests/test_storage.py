@@ -9,6 +9,7 @@ blackboard projection code.
 
 from __future__ import annotations
 
+import uuid
 from pathlib import Path
 
 import pytest
@@ -17,7 +18,13 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from sqlalchemy.pool import StaticPool
 
 from deverino_v2.blackboard import Blackboard
-from deverino_v2.events import EventBus, FactSet, MemoryWritten
+from deverino_v2.events import (
+    ContextMapDistilled,
+    ContextObservation,
+    EventBus,
+    FactSet,
+    MemoryWritten,
+)
 from deverino_v2.events.base import BaseEvent
 from deverino_v2.storage import Base, SqlEventStore
 from deverino_v2.storage.models import EventLogPositionRow
@@ -79,6 +86,31 @@ async def test_sql_store_roundtrip_preserves_event_fields(tmp_path: Path):
     assert envelope.event.session_id == "s"
 
 
+async def test_sql_store_roundtrip_preserves_nested_context_observation_uuids(tmp_path: Path):
+    sm = await _sqlite_sm(tmp_path)
+    store = SqlEventStore(sm)
+    source_id = uuid.uuid4()
+    original = ContextMapDistilled(
+        session_id="s",
+        workspace_key="/workspace",
+        observations=[
+            ContextObservation(
+                key="architecture",
+                kind="architecture",
+                summary="The event spine is authoritative.",
+                source_event_ids=[source_id],
+            )
+        ],
+        processed_through_offset=7,
+    )
+
+    await store.append(original)
+    [envelope] = await store.read()
+
+    assert envelope.event == original
+    assert envelope.event.observations[0].source_event_ids == [source_id]
+
+
 async def test_sql_store_last_offset_async_reads_persisted_value(tmp_path: Path):
     sm = await _sqlite_sm(tmp_path)
     store = SqlEventStore(sm)
@@ -108,7 +140,7 @@ async def test_sql_store_duplicate_event_id_rolls_back_offset(tmp_path: Path):
 async def test_sql_blackboard_replays_log_into_repos_on_startup(tmp_path: Path):
     sm = await _sqlite_sm(tmp_path)
     store = SqlEventStore(sm)
-    bus = EventBus(store)
+    bus = EventBus(store, "/workspace")
     bb = Blackboard(bus=bus)
     bb.set_session("conv1")
 
@@ -122,7 +154,7 @@ async def test_sql_blackboard_replays_log_into_repos_on_startup(tmp_path: Path):
     assert payload.facts == {"env": "dev"}
 
     # A fresh blackboard over the same SQL log rebuilds its read models.
-    bus2 = EventBus(store)
+    bus2 = EventBus(store, "/workspace")
     fresh = Blackboard(bus=bus2)
     fresh.set_session("conv1")
     await bus2.replay()
@@ -135,7 +167,7 @@ async def test_sql_blackboard_replays_log_into_repos_on_startup(tmp_path: Path):
 async def test_sql_blackboard_multi_session_isolation(tmp_path: Path):
     sm = await _sqlite_sm(tmp_path)
     store = SqlEventStore(sm)
-    bus = EventBus(store)
+    bus = EventBus(store, "/workspace")
     bb = Blackboard(bus=bus)
 
     bb.set_session("conv1")
@@ -144,7 +176,7 @@ async def test_sql_blackboard_multi_session_isolation(tmp_path: Path):
     await bb.memory.write("k", "from-conv2")
 
     # Rebuild and read each conversation.
-    bus2 = EventBus(store)
+    bus2 = EventBus(store, "/workspace")
     fresh = Blackboard(bus=bus2)
     await bus2.replay()
     fresh.set_session("conv1")

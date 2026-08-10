@@ -20,7 +20,7 @@ from deverino_v2.events import EventBus, EventStore, MemoryWritten, StateAppende
 
 async def _blackboard(session_id: str = "s1") -> tuple[EventStore, EventBus, Blackboard]:
     store = EventStore()
-    bus = EventBus(store)
+    bus = EventBus(store, "workspace")
     bb = Blackboard(bus=bus)
     bb.set_session(session_id)
     return store, bus, bb
@@ -79,7 +79,7 @@ async def test_event_bus_replays_log_into_state_repo():
     store, bus, bb = await _blackboard()
     await bb.state.append("notes", "a")
     await bb.state.append("notes", "b")
-    fresh = Blackboard(bus=EventBus(store))
+    fresh = Blackboard(bus=EventBus(store, "workspace"))
     fresh.set_session("s1")
     await fresh.bus.replay()
     payload = await fresh.state.load()
@@ -109,7 +109,7 @@ async def test_memory_latest_wins_overwrites_on_replay():
     store, bus, bb = await _blackboard()
     await bb.memory.write("k", "v1")
     await bb.memory.write("k", "v2")
-    fresh = Blackboard(bus=EventBus(store))
+    fresh = Blackboard(bus=EventBus(store, "workspace"))
     fresh.set_session("s1")
     await fresh.bus.replay()
     assert await fresh.memory.read("k") == "v2"

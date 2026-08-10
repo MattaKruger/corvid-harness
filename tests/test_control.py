@@ -40,8 +40,12 @@ async def test_run_control_counts_consecutive_failures_from_log():
     store = EventStore()
     control = RunControl(max_retries=3)
     for failed in (True, True, False, True, True, True):
-        await store.append(ToolReturned(session_id="s", tool_name="t", failed=failed))
-    bus = EventBus(store)
+        await store.append(
+            ToolReturned(
+                session_id="s", tool_name="t", failed=failed, workspace_key="workspace"
+            )
+        )
+    bus = EventBus(store, "workspace")
     bus.subscribe(control.apply)
     await bus.replay()
     assert control.consecutive_failures == 3  # the trailing run of 3 failures
@@ -49,7 +53,7 @@ async def test_run_control_counts_consecutive_failures_from_log():
 
 async def test_run_control_resets_on_success():
     control = RunControl(max_retries=3)
-    bus = EventBus(EventStore())
+    bus = EventBus(EventStore(), "workspace")
     bus.subscribe(control.apply)
     await bus.publish(ToolReturned(session_id="s", tool_name="t", failed=True))
     await bus.publish(ToolReturned(session_id="s", tool_name="t", failed=True))
