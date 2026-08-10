@@ -93,6 +93,32 @@ async def test_refresh_distills_only_eligible_evidence():
     )
 
 
+async def test_refresh_excludes_evidence_from_another_workspace_on_a_shared_store():
+    """Direct store reads must retain the EventBus workspace boundary."""
+    store = EventStore()
+    local_bus = EventBus(store, "local")
+    foreign_bus = EventBus(store, "foreign")
+    context_map = ContextMap(local_bus)
+    local_bus.subscribe(context_map.apply)
+    foreign = await foreign_bus.publish(
+        StateAppended(session_id="foreign", section="notes", text="foreign evidence")
+    )
+    local = await local_bus.publish(
+        StateAppended(session_id="local", section="notes", text="local evidence")
+    )
+    prompts: list[str] = []
+
+    def model(messages, _info):
+        prompts.append(_prompt_text(messages))
+        return ModelResponse(parts=[TextPart(content='{"observations": []}')])
+
+    await context_map.refresh(FunctionModel(model), "local")
+
+    assert str(local.event.event_id) in prompts[0]
+    assert str(foreign.event.event_id) not in prompts[0]
+    assert context_map.processed_through_offset == local.offset
+
+
 async def test_refresh_limits_each_batch_to_fifty_evidence_events():
     """Removing the event cap would send a growing backlog in one model request."""
     context_map, bus = _refreshable_map()
@@ -134,6 +160,25 @@ async def test_refresh_truncates_oversized_evidence_and_advances_it():
     assert context_map.processed_through_offset == oversized.offset
 
 
+async def test_refresh_bounds_oversized_evidence_metadata_before_selecting_it():
+    """An unbounded fact key must not leave its otherwise useful value pending forever."""
+    context_map, bus = _refreshable_map()
+    evidence = await bus.publish(
+        FactSet(session_id="s", key="k" * 25_000, value="useful evidence")
+    )
+    prompts: list[str] = []
+
+    def model(messages, _info):
+        prompts.append(_prompt_text(messages))
+        return ModelResponse(parts=[TextPart(content='{"observations": []}')])
+
+    await context_map.refresh(FunctionModel(model), "s")
+
+    assert str(evidence.event.event_id) in prompts[0]
+    assert "useful evidence" in prompts[0]
+    assert context_map.processed_through_offset == evidence.offset
+
+
 async def test_refresh_counts_evidence_line_separators_in_the_character_cap():
     """Ignoring separators lets a full batch exceed the advertised character cap."""
     context_map, bus = _refreshable_map()
@@ -149,6 +194,31 @@ async def test_refresh_counts_evidence_line_separators_in_the_character_cap():
 
     evidence = prompts[0].split("Selected evidence:\n", maxsplit=1)[1]
     assert len(evidence) <= 20_000
+
+
+async def test_refresh_defers_an_event_when_only_its_header_fits():
+    """Acknowledging a header without value evidence would silently lose context."""
+    context_map, bus = _refreshable_map()
+    first = StateAppended(session_id="s", section="notes", text="")
+    second = FactSet(session_id="s", key="fact", value="value")
+    first_prefix = f"offset=0 event_id={first.event_id} state_appended section=notes: "
+    second_prefix = f"offset=1 event_id={second.event_id} fact_set key=fact: "
+    first = first.model_copy(
+        update={"text": "x" * (20_000 - len(first_prefix) - len(second_prefix) - 1)}
+    )
+    first_envelope = await bus.publish(first)
+    second_envelope = await bus.publish(second)
+    prompts: list[str] = []
+
+    def model(messages, _info):
+        prompts.append(_prompt_text(messages))
+        return ModelResponse(parts=[TextPart(content='{"observations": []}')])
+
+    await context_map.refresh(FunctionModel(model), "s")
+
+    assert str(first_envelope.event.event_id) in prompts[0]
+    assert str(second_envelope.event.event_id) not in prompts[0]
+    assert context_map.processed_through_offset == first_envelope.offset
 
 
 async def test_refresh_retries_a_batch_with_an_unknown_source_citation():

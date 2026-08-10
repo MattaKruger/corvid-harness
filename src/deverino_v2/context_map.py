@@ -35,7 +35,16 @@ _KIND_PRIORITY = {
 }
 _MAX_EVIDENCE_EVENTS = 50
 _MAX_EVIDENCE_CHARS = 20_000
+_MAX_EVIDENCE_METADATA_CHARS = 200
 _log = logging.getLogger(__name__)
+
+
+def _bounded_metadata(value: str) -> str:
+    return (
+        value
+        if len(value) <= _MAX_EVIDENCE_METADATA_CHARS
+        else value[: _MAX_EVIDENCE_METADATA_CHARS - 1] + "…"
+    )
 
 
 class DistilledBatch(BaseModel):
@@ -115,7 +124,11 @@ class ContextMap:
         """Distill one bounded batch of eligible log evidence into a persisted event."""
         if self._bus is None:
             raise RuntimeError("context map refresh requires an event bus")
-        pending = await self._bus.store.read(self.processed_through_offset + 1)
+        pending = [
+            envelope
+            for envelope in await self._bus.store.read(self.processed_through_offset + 1)
+            if envelope.event.workspace_key == self._bus.workspace_key
+        ]
         selected = self._select_evidence(pending)
         _log.info("context map refresh pending=%d selected=%d", len(pending), len(selected))
         if not selected:
@@ -149,11 +162,11 @@ class ContextMap:
         if isinstance(event, ToolReturned):
             if event.failed or not event.result:
                 return None
-            return f"{prefix}tool_returned tool={event.tool_name}: ", event.result
+            return f"{prefix}tool_returned tool={_bounded_metadata(event.tool_name)}: ", event.result
         if isinstance(event, StateAppended):
-            return f"{prefix}state_appended section={event.section}: ", event.text
+            return f"{prefix}state_appended section={_bounded_metadata(event.section)}: ", event.text
         if isinstance(event, FactSet):
-            return f"{prefix}fact_set key={event.key}: ", event.value
+            return f"{prefix}fact_set key={_bounded_metadata(event.key)}: ", event.value
         if isinstance(event, SummarySet):
             return f"{prefix}summary_set: ", event.summary
         return None
@@ -174,8 +187,10 @@ class ContextMap:
                 break
             if len(prefix) + len(value) > available:
                 value_limit = available - len(prefix)
+                if value_limit < 1:
+                    break
                 value = value[:value_limit]
-                if value_limit and len(value) < len(parts[1]):
+                if value_limit > 1 and len(value) < len(parts[1]):
                     value = value[:-1] + "…"
             rendered = prefix + value
             selected.append((envelope, rendered))

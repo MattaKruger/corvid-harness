@@ -95,4 +95,9 @@ class EventBus:
     def store(self) -> _Store:
         return self._store
 
+    @property
+    def workspace_key(self) -> str:
+        """The sole workspace identity accepted by this bus."""
+        return self._workspace_key
+
 __all__ = ["EventBus", "Subscriber"]
