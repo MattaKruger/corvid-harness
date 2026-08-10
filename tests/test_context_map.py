@@ -6,12 +6,22 @@ import uuid
 
 import pytest
 from pydantic import ValidationError
+from pydantic_ai import ModelResponse, TextPart
+from pydantic_ai.models.function import FunctionModel
 
 from deverino_v2.context_map import ContextMap
 from deverino_v2.events import (
+    AssistantResponded,
     ContextMapDistilled,
     ContextObservation,
+    EventBus,
     EventEnvelope,
+    EventStore,
+    FactSet,
+    StateAppended,
+    SummarySet,
+    ToolCalled,
+    ToolReturned,
 )
 
 
@@ -36,6 +46,173 @@ def _batch(*observations: ContextObservation, offset: int = 0) -> EventEnvelope:
             observations=list(observations),
             processed_through_offset=offset,
         ),
+    )
+
+
+def _refreshable_map() -> tuple[ContextMap, EventBus]:
+    bus = EventBus(EventStore(), "workspace")
+    context_map = ContextMap(bus)
+    bus.subscribe(context_map.apply)
+    return context_map, bus
+
+
+def _prompt_text(messages) -> str:
+    return "\n".join(
+        str(part.content)
+        for message in messages
+        for part in getattr(message, "parts", [])
+        if hasattr(part, "content")
+    )
+
+
+async def test_refresh_distills_only_eligible_evidence():
+    """Changing the allowlist must not leak excluded log entries to the model."""
+    context_map, bus = _refreshable_map()
+    excluded = await bus.publish(ToolCalled(session_id="s", tool_name="secret", args="ignore"))
+    failed = await bus.publish(
+        ToolReturned(session_id="s", tool_name="bad", result="ignore", failed=True)
+    )
+    empty = await bus.publish(ToolReturned(session_id="s", tool_name="empty", result=""))
+    tool = await bus.publish(ToolReturned(session_id="s", tool_name="good", result="keep"))
+    state = await bus.publish(StateAppended(session_id="s", section="notes", text="keep"))
+    fact = await bus.publish(FactSet(session_id="s", key="mode", value="keep"))
+    summary = await bus.publish(SummarySet(session_id="s", summary="keep"))
+    response = await bus.publish(AssistantResponded(session_id="s", output="ignore"))
+    prompts: list[str] = []
+
+    def model(messages, _info):
+        prompts.append(_prompt_text(messages))
+        return ModelResponse(parts=[TextPart(content='{"observations": []}')])
+
+    await context_map.refresh(FunctionModel(model), "s")
+
+    assert all(str(envelope.event.event_id) in prompts[0] for envelope in (tool, state, fact, summary))
+    assert all(
+        str(envelope.event.event_id) not in prompts[0]
+        for envelope in (excluded, failed, empty, response)
+    )
+
+
+async def test_refresh_limits_each_batch_to_fifty_evidence_events():
+    """Removing the event cap would send a growing backlog in one model request."""
+    context_map, bus = _refreshable_map()
+    evidence = [
+        await bus.publish(StateAppended(session_id="s", section="notes", text=str(index)))
+        for index in range(51)
+    ]
+    prompts: list[str] = []
+
+    def model(messages, _info):
+        prompts.append(_prompt_text(messages))
+        return ModelResponse(parts=[TextPart(content='{"observations": []}')])
+
+    await context_map.refresh(FunctionModel(model), "s")
+
+    assert all(str(envelope.event.event_id) in prompts[0] for envelope in evidence[:50])
+    assert str(evidence[50].event.event_id) not in prompts[0]
+    assert context_map.processed_through_offset == evidence[49].offset
+
+
+async def test_refresh_truncates_oversized_evidence_and_advances_it():
+    """An event larger than the character limit must not block all later refreshes."""
+    context_map, bus = _refreshable_map()
+    oversized = await bus.publish(
+        StateAppended(session_id="s", section="notes", text="x" * 25_000)
+    )
+    later = await bus.publish(StateAppended(session_id="s", section="notes", text="later"))
+    prompts: list[str] = []
+
+    def model(messages, _info):
+        prompts.append(_prompt_text(messages))
+        return ModelResponse(parts=[TextPart(content='{"observations": []}')])
+
+    await context_map.refresh(FunctionModel(model), "s")
+
+    assert str(oversized.event.event_id) in prompts[0]
+    assert prompts[0].count("x") < 20_000
+    assert str(later.event.event_id) not in prompts[0]
+    assert context_map.processed_through_offset == oversized.offset
+
+
+async def test_refresh_counts_evidence_line_separators_in_the_character_cap():
+    """Ignoring separators lets a full batch exceed the advertised character cap."""
+    context_map, bus = _refreshable_map()
+    await bus.publish(StateAppended(session_id="s", section="notes", text="first"))
+    await bus.publish(StateAppended(session_id="s", section="notes", text="x" * 25_000))
+    prompts: list[str] = []
+
+    def model(messages, _info):
+        prompts.append(_prompt_text(messages))
+        return ModelResponse(parts=[TextPart(content='{"observations": []}')])
+
+    await context_map.refresh(FunctionModel(model), "s")
+
+    evidence = prompts[0].split("Selected evidence:\n", maxsplit=1)[1]
+    assert len(evidence) <= 20_000
+
+
+async def test_refresh_retries_a_batch_with_an_unknown_source_citation():
+    """Dropping source validation would allow an output to cite evidence it never saw."""
+    context_map, bus = _refreshable_map()
+    evidence = await bus.publish(StateAppended(session_id="s", section="notes", text="keep"))
+    calls = 0
+
+    def model(_messages, _info):
+        nonlocal calls
+        calls += 1
+        source_id = uuid.uuid4() if calls == 1 else evidence.event.event_id
+        return ModelResponse(
+            parts=[
+                TextPart(
+                    content=(
+                        '{"observations":[{"key":"note","kind":"insight",'
+                        '"summary":"Kept.","source_event_ids":["'
+                        f"{source_id}"
+                        '"]}]}'
+                    )
+                )
+            ]
+        )
+
+    await context_map.refresh(FunctionModel(model), "s")
+
+    assert calls == 2
+    assert context_map.observations[0].source_event_ids == [evidence.event.event_id]
+
+
+async def test_refresh_publishes_a_valid_empty_batch():
+    """A valid empty result must acknowledge evidence rather than process it forever."""
+    context_map, bus = _refreshable_map()
+    evidence = await bus.publish(StateAppended(session_id="s", section="notes", text="nothing new"))
+
+    def model(_messages, _info):
+        return ModelResponse(parts=[TextPart(content='{"observations": []}')])
+
+    await context_map.refresh(FunctionModel(model), "s")
+
+    events = await bus.store.read()
+    distilled = events[-1].event
+    assert isinstance(distilled, ContextMapDistilled)
+    assert distilled.observations == []
+    assert distilled.processed_through_offset == evidence.offset
+    assert context_map.processed_through_offset == evidence.offset
+
+
+async def test_refresh_failure_leaves_selected_evidence_pending():
+    """Publishing after a provider failure would discard evidence without a valid result."""
+    context_map, bus = _refreshable_map()
+    await bus.publish(StateAppended(session_id="s", section="notes", text="retry me"))
+
+    def model(_messages, _info):
+        raise RuntimeError("provider unavailable")
+
+    with pytest.raises(RuntimeError, match="provider unavailable"):
+        await context_map.refresh(FunctionModel(model), "s")
+
+    assert context_map.processed_through_offset == -1
+    assert not any(
+        isinstance(envelope.event, ContextMapDistilled)
+        for envelope in await bus.store.read()
     )
 
 
