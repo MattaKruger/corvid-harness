@@ -13,19 +13,18 @@ non-streaming ``function``). Real providers (Azure/Anthropic) stream natively.
 from __future__ import annotations
 
 import json
-import uuid
 from collections.abc import AsyncIterator
 from typing import Union
 
 import pytest
-from pydantic_ai import TextContent
+from pydantic_ai import ModelResponse, TextContent, TextPart
 from pydantic_ai.messages import UserPromptPart
 from pydantic_ai.models.function import DeltaThinkingPart, DeltaToolCall, FunctionModel
 from textual.widgets import RichLog
 
 from deverino_v2.agent import build_agent
 from deverino_v2.deps import make_deps
-from deverino_v2.events import ContextMapDistilled, ContextObservation
+from deverino_v2.events import StateAppended
 from deverino_v2.tui import DeverinoTUI
 
 pytestmark = pytest.mark.asyncio
@@ -86,51 +85,71 @@ async def test_tui_renders_final_output(tmp_path):
 
 async def test_tui_history_preserves_one_marked_context_map_per_turn(tmp_path):
     deps = make_deps(tmp_path)
-    await deps.bus.publish(
-        ContextMapDistilled(
-            session_id="prior",
-            observations=[
-                ContextObservation(
-                    key="architecture",
-                    kind="architecture",
-                    summary="The event spine is authoritative.",
-                    source_event_ids=[uuid.uuid4()],
-                )
-            ],
-            processed_through_offset=0,
-        )
+    evidence = await deps.bus.publish(
+        StateAppended(session_id="prior", section="notes", text="keep this")
     )
-    captured: list[list[TextContent]] = []
+    calls: list[str] = []
+
+    def response_content(messages) -> str:
+        is_distiller = any(
+            "Selected evidence:" in str(getattr(part, "content", ""))
+            for message in messages
+            for part in getattr(message, "parts", [])
+        )
+        calls.append("distiller" if is_distiller else "primary")
+        if is_distiller:
+            return (
+                '{"observations":[{"key":"architecture","kind":"architecture",'
+                '"summary":"The event spine is authoritative.","source_event_ids":["'
+                f"{evidence.event.event_id}"
+                '"]}]}'
+            )
+        return "ok"
+
+    def function(messages, info):
+        return ModelResponse(parts=[TextPart(content=response_content(messages))])
 
     async def stream_fn(messages, info) -> AsyncIterator[StreamItem]:
-        captured.append(
-            [
-                content
-                for message in messages
-                for part in getattr(message, "parts", [])
-                if isinstance(part, UserPromptPart)
-                for content in ([part.content] if isinstance(part.content, str) else part.content)
-                if isinstance(content, TextContent)
-                and content.metadata == "deverino_v2.context_map"
-            ]
-        )
-        yield "ok"
+        yield response_content(messages)
 
     agent = build_agent(deps, model="test")
     app = DeverinoTUI(agent, deps, label="test")
-    with agent.override(model=FunctionModel(stream_function=stream_fn)):
+    with agent.override(model=FunctionModel(function, stream_function=stream_fn)):
         async with app.run_test(size=(80, 24)) as pilot:
             await pilot.pause()
             await app._execute("first")
+            first_history = list(app.history)
             await app._execute("second")
+            second_history = list(app.history)
             await pilot.pause()
 
-    assert [len(marked) for marked in captured] == [1, 1]
-    assert [marked[0].metadata for marked in captured] == [
+    def marked_history(history) -> list[TextContent]:
+        return [
+            content
+            for message in history
+            for part in getattr(message, "parts", [])
+            if isinstance(part, UserPromptPart)
+            for content in ([part.content] if isinstance(part.content, str) else part.content)
+            if isinstance(content, TextContent)
+            and content.metadata == "deverino_v2.context_map"
+        ]
+
+    assert calls[:2] == ["distiller", "primary"]
+    events = [envelope.event for envelope in deps.bus.store._events]  # noqa: SLF001
+    event_types = [type(event).__name__ for event in events]
+    assert event_types.index("ContextMapDistilled") < event_types.index("SessionStarted")
+
+    first_marked = marked_history(first_history)
+    second_marked = marked_history(second_history)
+    assert len(first_marked) == len(second_marked) == 1
+    assert [item.metadata for item in first_marked + second_marked] == [
         "deverino_v2.context_map",
         "deverino_v2.context_map",
     ]
-    assert [marked[0].content for marked in captured] == [deps.context_map.render()] * 2
+    assert [item.content for item in first_marked + second_marked] == [
+        deps.context_map.render(),
+        deps.context_map.render(),
+    ]
 
 
 async def test_tui_renders_tool_call_and_result(tmp_path):
