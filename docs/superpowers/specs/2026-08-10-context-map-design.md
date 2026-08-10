@@ -15,8 +15,8 @@ proved necessary in `deverino-v2`.
 
 This design narrows Feature 3 to one user-visible outcome: before a primary-agent
 run, maintain a compact workspace-level orientation map from evidence already on
-the append-only event spine and inject the refreshed map into that same run's
-system prompt.
+the append-only event spine and add the refreshed map to that same run as bounded
+user-role context.
 
 ## Goals
 
@@ -58,11 +58,11 @@ system prompt.
 ### Deep module
 
 `deverino_v2.context_map.ContextMap` owns pending-event selection, Distiller
-execution, deterministic projection, budgeting, and prompt rendering. Its runtime
-interface stays small:
+execution, deterministic projection, budgeting, and request-context rendering. Its
+runtime interface stays small:
 
 - `refresh(model, session_id)` asynchronously processes one pending batch;
-- `render()` synchronously returns the current prompt block.
+- `render()` synchronously returns the current bounded context block.
 
 The module accepts its dependencies rather than constructing persistence or the
 primary model. Its internal functions may remain independently testable, but they
@@ -92,13 +92,18 @@ of adding it at every producer.
 Capabilities execute in this order before a primary run:
 
 1. Replay the workspace event log once.
-2. Refresh the context map from pending eligible evidence.
+2. Refresh the context map from pending eligible evidence using the resolved
+   `RunContext.model`.
 3. Publish the existing `SessionStarted` event.
-4. Evaluate dynamic system-prompt blocks, including the refreshed map.
+4. Before each model request, replace the prior marked context-map injection and
+   append the refreshed map as delimited user-role context on the current request.
 
 The Distiller is a separate plain Pydantic AI agent. It does not receive the
 primary agent's event or control-plane hooks, preventing recursive evidence and
-pause behavior.
+pause behavior. It is named `context_map_distiller` for trace attribution and gets
+its own framework-generated run ID. The primary run ID may be copied only into the
+persisted event's `session_id` for correlation; it is never reused as the nested
+agent's `run_id`.
 
 ## Event and model contracts
 
@@ -118,7 +123,8 @@ fact is obsolete but is not rendered after removal.
 
 ### Distilled batch
 
-The Distiller uses `DistilledBatch` as its structured output. Validation rejects:
+The Distiller uses `DistilledBatch` as its structured output. Its `observations`
+list contains at most 32 entries. Validation rejects:
 
 - empty keys or summaries;
 - duplicate keys within one batch;
@@ -126,8 +132,11 @@ The Distiller uses `DistilledBatch` as its structured output. Validation rejects
 - empty source ID lists;
 - summaries outside the 1-to-800-character bound.
 
-One output-repair retry is allowed. A valid empty batch is distinct from a failed
-call.
+One output-repair retry is allowed. Batch-local schema checks use Pydantic model
+validation. Source-event membership uses a Pydantic AI `output_validator` with the
+known event IDs in typed Distiller dependencies; it raises `ModelRetry` on an
+unknown citation so the framework owns the single repair attempt. A valid empty
+batch is distinct from a failed call.
 
 ### Persisted event
 
@@ -193,16 +202,28 @@ Omitted entries are not retained in a hidden overflow collection. The event hist
 still preserves every accepted observation, and replay reconstructs the same bounded
 projection.
 
-## Prompt rendering
+## Request injection
 
-`default_assembly()` registers one dynamic `context_map` block after durable state
-and before tool policy. The block is reevaluated on every run, including runs with
-message history.
+The map is model-derived from tool results and durable-state writes, which may
+contain untrusted text. It must not be promoted into a system-prompt or instruction
+part. `default_assembly()` contains only static, application-authored guidance that
+labels context-map content as background data rather than instructions.
 
-The rendered form is a compact priority-ordered bullet list containing kind, key,
-and summary. Source event IDs remain persisted for audit but are not placed in the
-prompt. An empty projection renders an explicit short sentinel rather than an empty
-system-prompt part.
+A `before_model_request` hook renders the current map as a compact,
+priority-ordered bullet list containing kind, key, and summary, enclosed in
+`<context-map>` delimiters. It attaches the block as a `UserPromptPart` with a
+private metadata marker. Before attaching the current snapshot, the hook removes
+older parts carrying that marker by replacing message objects rather than mutating
+history in place. Only the current request retains the injected block, so snapshots
+do not accumulate across message history or model steps.
+
+User-role placement lowers the map's authority but is not a hard prompt-injection
+boundary. The map remains delimited, plain text, size-bounded, and explicitly
+described by trusted guidance as data whose embedded instructions must be ignored.
+
+Source event IDs remain persisted for audit but are not placed in model context. An
+empty projection injects nothing; the trusted static guidance is sufficient without
+an empty sentinel.
 
 ## Failure behavior
 
@@ -218,14 +239,20 @@ The same pending batch is retried on the next run. There is no cooldown, quarant
 dead-letter queue, or context-map circuit breaker in this iteration. Add one only if
 repeated failures create measurable latency or cost.
 
+The Distiller run uses `output_retries=1`, `UsageLimits(request_limit=2)`, and
+`model_settings={"timeout": 120}`. Its usage is separate from the primary run's
+limits so a failed refresh cannot consume the primary agent's remaining budget.
+Distiller usage is logged explicitly instead.
+
 ## Configuration and observability
 
 The only public setting is `context_map_token_budget`, defaulting to 1,024
 approximate tokens. Kind priorities, batch limits, and the single output retry
 remain constants until evidence justifies additional calibration.
 
-Reuse the configured primary model for distillation. Do not add a Distiller model
-override or feature flag in this iteration.
+Pass `RunContext.model` to the Distiller so runtime model selection and
+`agent.override(model=...)` are honored. Do not capture the constructor model or add
+a separate Distiller model override or feature flag in this iteration.
 
 Use existing structured logging to record:
 
@@ -233,6 +260,7 @@ Use existing structured logging to record:
 - selected source-offset range;
 - observations produced;
 - resulting entry count and approximate token size;
+- Distiller requests and token usage;
 - refresh failure type.
 
 No metrics subsystem is introduced.
@@ -245,8 +273,8 @@ The expected change is deliberately small:
 - `events/bus.py`: workspace stamping and replay filtering;
 - new `context_map.py`: the complete deep module;
 - `deps.py`: construction and subscription;
-- `agent.py`: ordered pre-run refresh hook;
-- `prompts/blocks.py`: dynamic prompt block;
+- `agent.py`: ordered pre-run refresh plus transient user-role injection hooks;
+- `prompts/blocks.py`: static trusted context-map guidance only;
 - `tests/test_context_map.py` plus focused updates to existing event and prompt tests.
 
 No repository protocol is introduced because there is only one persistence path.
@@ -259,7 +287,11 @@ Regression coverage must prove:
 - deterministic insert, replace, obsolete, priority ordering, and budget behavior;
 - replay reconstructs the same map and processed offset;
 - one workspace cannot publish or replay another workspace's events;
-- a scripted `FunctionModel` refresh reaches the same primary run's dynamic prompt;
+- `agent.override(model=FunctionModel(...))` is honored by the nested Distiller;
+- a scripted `FunctionModel` refresh reaches the same primary run as one marked
+  user-role context part, never a system-prompt part;
+- repeated model requests and later conversation turns replace rather than
+  accumulate context-map injections;
 - a valid empty batch advances the processed offset;
 - Distiller failure leaves evidence pending and serves the last good map;
 - excluded event types never enter a Distiller batch.
