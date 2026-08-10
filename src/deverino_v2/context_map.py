@@ -38,6 +38,10 @@ class ContextMap:
                 self._observations.pop(observation.key, None)
             else:
                 self._observations[observation.key] = observation
+        self._observations = {
+            observation.key: observation
+            for observation in self._bounded_observations()
+        }
         self.processed_through_offset = event.processed_through_offset
 
     @property
@@ -47,15 +51,18 @@ class ContextMap:
 
     def render(self) -> str:
         """Render the bounded user-data block, or an empty string when no entry fits."""
-        lines: list[str] = []
+        lines = [self._render_observation(observation) for observation in self._bounded_observations()]
+        return "" if not lines else "<context-map>\n" + "\n".join(lines) + "\n</context-map>"
+
+    def _bounded_observations(self) -> list[ContextObservation]:
+        kept: list[ContextObservation] = []
         remaining = self.token_budget
         for observation in self._ordered_observations():
-            line = self._render_observation(observation)
-            cost = math.ceil(len(line) / 4)
+            cost = math.ceil(len(self._render_observation(observation)) / 4)
             if cost <= remaining:
-                lines.append(line)
+                kept.append(observation)
                 remaining -= cost
-        return "" if not lines else "<context-map>\n" + "\n".join(lines) + "\n</context-map>"
+        return kept
 
     def _ordered_observations(self) -> list[ContextObservation]:
         return sorted(

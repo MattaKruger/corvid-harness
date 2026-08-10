@@ -91,6 +91,26 @@ async def test_projection_greedily_enforces_one_global_budget():
     assert "second" not in rendered
 
 
+async def test_budget_omitted_entries_do_not_reappear_after_retained_entry_is_removed():
+    projection = ContextMap(token_budget=10)
+
+    await projection.apply(
+        _batch(
+            _observation("high", kind="dispute", summary="Keep this."),
+            _observation("low", kind="constant", summary="Keep this too."),
+            offset=1,
+        )
+    )
+    assert "high" in projection.render()
+    assert "low" not in projection.render()
+
+    await projection.apply(
+        _batch(_observation("high", kind="obsolete", summary="No longer current."), offset=2)
+    )
+
+    assert projection.render() == ""
+
+
 async def test_projection_advances_on_valid_empty_batches():
     projection = ContextMap()
 
