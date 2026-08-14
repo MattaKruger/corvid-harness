@@ -23,13 +23,13 @@ from .blocks import (
 from .enforcement import ToolPolicy, enforcement_hooks
 
 __all__ = [
-    "StaticBlock",
     "DynamicBlock",
     "PromptBlock",
-    "register_prompt_blocks",
+    "StaticBlock",
+    "ToolPolicy",
     "default_assembly",
+    "enforcement_hooks",
+    "register_prompt_blocks",
     "soul_text",
     "state_block",
-    "ToolPolicy",
-    "enforcement_hooks",
 ]

@@ -18,8 +18,8 @@ from .events import EventBus, EventStore, SessionState
 
 if TYPE_CHECKING:
     from .blackboard import Blackboard
-    from .control import RunControl
     from .context_map import ContextMap
+    from .control import RunControl
     from .prompts import ToolPolicy
     from .skills import SkillRegistry
 
@@ -59,8 +59,8 @@ def make_deps(workspace: Path) -> Deps:
     # annotation-only dependency on ``Deps``.
     from .blackboard import Blackboard  # noqa: PLC0415
     from .config import settings  # noqa: PLC0415
-    from .control import RunControl  # noqa: PLC0415
     from .context_map import ContextMap  # noqa: PLC0415
+    from .control import RunControl  # noqa: PLC0415
     from .prompts import ToolPolicy  # noqa: PLC0415
     from .skills import SkillRegistry  # noqa: PLC0415
 

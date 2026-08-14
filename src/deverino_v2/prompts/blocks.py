@@ -22,7 +22,6 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Union
 
 from pydantic_ai import Agent, RunContext
 
@@ -124,7 +123,7 @@ class DynamicBlock:
     render: Callable[[RunContext[Deps]], str]
 
 
-PromptBlock = Union[StaticBlock, DynamicBlock]
+PromptBlock = StaticBlock | DynamicBlock
 
 
 def _static_fn(text: str) -> Callable[[], str]:
@@ -172,15 +171,15 @@ def default_assembly() -> list[PromptBlock]:
 
 
 __all__ = [
-    "StaticBlock",
+    "CONTEXT_MAP_GUIDANCE",
+    "TOOL_BUDGET",
+    "TOOL_POLICY",
+    "TRUNCATION_POLICY",
     "DynamicBlock",
     "PromptBlock",
-    "register_prompt_blocks",
+    "StaticBlock",
     "default_assembly",
+    "register_prompt_blocks",
     "soul_text",
     "state_block",
-    "TOOL_POLICY",
-    "TOOL_BUDGET",
-    "TRUNCATION_POLICY",
-    "CONTEXT_MAP_GUIDANCE",
 ]

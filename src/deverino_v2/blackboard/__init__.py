@@ -10,11 +10,11 @@ from .state_repo import StateRepo
 
 __all__ = [
     "Blackboard",
+    "MemoryRepo",
     "RepoPermission",
     "SkillBlackboard",
     "SkillPermissions",
     "StatePayload",
-    "StateSection",
-    "MemoryRepo",
     "StateRepo",
+    "StateSection",
 ]

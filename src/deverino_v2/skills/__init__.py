@@ -21,16 +21,16 @@ Phases (from ``docs/20260809-feature-4-skill-registry.md``):
 
 from __future__ import annotations
 
-from .catalog import SKILL_USAGE_INSTRUCTIONS
 from .capability import SkillCatalog, list_personas, read_skill
+from .catalog import SKILL_USAGE_INSTRUCTIONS
 from .context import SkillContext
 from .manifest import SkillManifest, parse_skill_frontmatter
 from .personas import PersonaManifest, persona_catalog_text
 from .registry import SkillRegistry
 
 __all__ = [
-    "PersonaManifest",
     "SKILL_USAGE_INSTRUCTIONS",
+    "PersonaManifest",
     "SkillCatalog",
     "SkillContext",
     "SkillManifest",

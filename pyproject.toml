@@ -16,6 +16,7 @@ dependencies = [
     "sqlalchemy>=2.0.0",
     "alembic>=1.13.0",
     "asyncpg>=0.29.0",
+    "semble[mcp]>=0.5.5",
 ]
 
 [project.scripts]
@@ -25,6 +26,30 @@ deverino-tui = "deverino_v2.tui:main"
 [build-system]
 requires = ["uv_build>=0.12.1,<0.13.0"]
 build-backend = "uv_build"
+
+[tool.ruff]
+target-version = "py314"
+line-length = 100
+
+[tool.ruff.lint]
+# Builds on ruff 0.16's expanded default set (413 rules). `extend-select` restores the
+# rules 0.16 dropped from the defaults, plus the two the codebase documents with `noqa`:
+# PLC0415 marks the deliberate late imports in `make_deps`, SLF001 the private access.
+extend-select = [
+    "F403", "F405", "E711", "E712", "E731", "E741",
+    "PLC0415", "SLF001",
+]
+ignore = [
+    "RUF059",
+    # Frontmatter and config parsing raise ValueError for every malformed input,
+    # type errors included — one exception type is the parser's public contract.
+    "TRY004",
+]
+
+[tool.ruff.lint.per-file-ignores]
+# Tests reach into projection internals to assert derived state, and defer imports
+# into test bodies for isolation.
+"tests/*" = ["SLF001", "PLC0415"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
@@ -36,4 +61,5 @@ dev = [
     "pytest-asyncio>=1.4.0",
     "aiosqlite>=0.20.0",
     "greenlet>=3.0.0",
+    "ruff>=0.16.3",
 ]

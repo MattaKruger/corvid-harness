@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 
 import pytest
+from pydantic import ValidationError
 
 from deverino_v2.blackboard import Blackboard
 from deverino_v2.events import (
@@ -18,7 +19,6 @@ from deverino_v2.events import (
     ToolReturned,
     deserialize_event,
 )
-
 
 # --- Store -------------------------------------------------------------------
 
@@ -199,7 +199,7 @@ async def test_bus_replays_every_projection():
 
 def test_events_are_immutable():
     e = SessionStarted(session_id="s", prompt="hi")
-    with pytest.raises(Exception):
+    with pytest.raises(ValidationError):
         e.prompt = "nope"  # pyrefly: ignore  # frozen model: assignment must raise
 
 

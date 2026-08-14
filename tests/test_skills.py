@@ -14,7 +14,6 @@ from deverino_v2.deps import Deps, make_deps
 from deverino_v2.events import ToolReturned
 from deverino_v2.skills import SkillRegistry, parse_skill_frontmatter
 
-
 # --- Frontmatter parsing ------------------------------------------------------
 #
 
@@ -418,7 +417,7 @@ def test_skill_execution_end_to_end(tmp_path: Path):
     # The skill executed: its ToolReturned event carries the echoed content.
     tool_returns = [
         e.event for e in deps.bus.store._events
-        if isinstance(e.event, ToolReturned) and e.event.tool_name == "echo"  # noqa: SLF001
+        if isinstance(e.event, ToolReturned) and e.event.tool_name == "echo"
     ]
     assert tool_returns, "echo skill produced no ToolReturned event"
     returned = tool_returns[0]
@@ -457,7 +456,7 @@ def test_skill_execution_sync_execute_also_works(tmp_path: Path):
     with agent.override(model=FunctionModel(model)):
         agent.run_sync("go", deps=deps)
 
-    returns = [e.event for e in deps.bus.store._events if isinstance(e.event, ToolReturned) and e.event.tool_name == "sync_echo"]  # noqa: SLF001
+    returns = [e.event for e in deps.bus.store._events if isinstance(e.event, ToolReturned) and e.event.tool_name == "sync_echo"]
     assert returns and "sync:hi" in returns[0].result
 
 
@@ -491,7 +490,7 @@ def test_skill_execution_receives_skill_context(tmp_path: Path):
     with agent.override(model=FunctionModel(model)):
         agent.run_sync("go", deps=deps)
 
-    returns = [e.event for e in deps.bus.store._events if isinstance(e.event, ToolReturned) and e.event.tool_name == "probe"]  # noqa: SLF001
+    returns = [e.event for e in deps.bus.store._events if isinstance(e.event, ToolReturned) and e.event.tool_name == "probe"]
     assert returns
     # workspace is the tmp_path; run_id is a non-empty uuid string.
     assert f"ws={tmp_path.name}" in returns[0].result
@@ -531,7 +530,7 @@ def test_duplicate_skill_call_is_refused(tmp_path: Path):
     with agent.override(model=FunctionModel(model)):
         agent.run_sync("echo twice", deps=deps)
 
-    returns = [e.event for e in deps.bus.store._events if isinstance(e.event, ToolReturned) and e.event.tool_name == "echo"]  # noqa: SLF001
+    returns = [e.event for e in deps.bus.store._events if isinstance(e.event, ToolReturned) and e.event.tool_name == "echo"]
     assert len(returns) == 2
     assert returns[0].failed is False       # first call executed
     assert returns[1].failed is True        # second refused by dedup
@@ -683,7 +682,8 @@ def test_delegate_task_workspace_persona_overrides_bundled(tmp_path: Path):
 def test_delegate_task_unknown_persona_falls_back_to_inline_default(tmp_path: Path):
     """An unknown persona name falls back to the inline default, not an error."""
     from deverino_v2.skills.system_skills.delegate_task.skill import (
-        _DEFAULT_PERSONA, _load_persona,
+        _DEFAULT_PERSONA,
+        _load_persona,
     )
 
     deps = make_deps(tmp_path)
@@ -772,7 +772,7 @@ def test_list_personas_tool_rides_skills_capability(tmp_path: Path):
     # Request 2: after load_capability('skills'), list_personas is visible.
     assert "list_personas" in seen_tools[1]
 
-    returns = [e.event for e in deps.bus.store._events  # noqa: SLF001
+    returns = [e.event for e in deps.bus.store._events
                if isinstance(e.event, ToolReturned) and e.event.tool_name == "list_personas"]
     assert returns, "list_personas produced no ToolReturned event"
     assert returns[0].failed is False
@@ -857,7 +857,7 @@ def test_delegate_task_runs_through_the_agent_tool_seam(tmp_path: Path):
     with agent.override(model=FunctionModel(model)):
         agent.run_sync("delegate summarizing Z", deps=deps)
 
-    returns = [e.event for e in deps.bus.store._events if isinstance(e.event, ToolReturned) and e.event.tool_name == "delegate_task"]  # noqa: SLF001
+    returns = [e.event for e in deps.bus.store._events if isinstance(e.event, ToolReturned) and e.event.tool_name == "delegate_task"]
     assert returns, "delegate_task produced no ToolReturned event"
     assert returns[0].failed is False
     assert "Mock synthesis" in returns[0].result
@@ -912,7 +912,7 @@ def test_read_skill_returns_body(tmp_path: Path):
     with agent.override(model=FunctionModel(model)):
         agent.run_sync("read docs", deps=deps)
 
-    returns = [e.event for e in deps.bus.store._events if isinstance(e.event, ToolReturned) and e.event.tool_name == "read_skill"]  # noqa: SLF001
+    returns = [e.event for e in deps.bus.store._events if isinstance(e.event, ToolReturned) and e.event.tool_name == "read_skill"]
     assert returns, "read_skill produced no ToolReturned event"
     assert returns[0].failed is False
     assert "# Docs" in returns[0].result
@@ -941,7 +941,7 @@ def test_read_skill_resolves_by_alias(tmp_path: Path):
     with agent.override(model=FunctionModel(model)):
         agent.run_sync("read docs via alias", deps=deps)
 
-    returns = [e.event for e in deps.bus.store._events if isinstance(e.event, ToolReturned) and e.event.tool_name == "read_skill"]  # noqa: SLF001
+    returns = [e.event for e in deps.bus.store._events if isinstance(e.event, ToolReturned) and e.event.tool_name == "read_skill"]
     assert returns, "read_skill produced no ToolReturned event"
     assert returns[0].failed is False
     assert "Alias-resolved body." in returns[0].result
@@ -974,7 +974,7 @@ def test_read_skill_unknown_name_returns_error_string(tmp_path: Path):
     with agent.override(model=FunctionModel(model)):
         agent.run_sync("read unknown", deps=deps)
 
-    returns = [e.event for e in deps.bus.store._events if isinstance(e.event, ToolReturned) and e.event.tool_name == "read_skill"]  # noqa: SLF001
+    returns = [e.event for e in deps.bus.store._events if isinstance(e.event, ToolReturned) and e.event.tool_name == "read_skill"]
     assert len(returns) == 2
     assert returns[0].failed is False  # unknown name is a normal successful tool call
     assert "unknown knowledge skill: nope" in returns[0].result
@@ -1005,7 +1005,7 @@ def test_duplicate_read_skill_call_is_refused(tmp_path: Path):
     with agent.override(model=FunctionModel(model)):
         agent.run_sync("read docs twice", deps=deps)
 
-    returns = [e.event for e in deps.bus.store._events if isinstance(e.event, ToolReturned) and e.event.tool_name == "read_skill"]  # noqa: SLF001
+    returns = [e.event for e in deps.bus.store._events if isinstance(e.event, ToolReturned) and e.event.tool_name == "read_skill"]
     assert len(returns) == 2
     assert returns[0].failed is False  # first call executed
     assert returns[1].failed is True   # second refused by dedup
@@ -1056,7 +1056,7 @@ def test_knowledge_only_workspace_offers_read_skill(tmp_path: Path):
     assert "read_skill" not in seen_tools[0]
     assert "read_skill" in seen_tools[1]
     # And it actually served the body end-to-end.
-    returns = [e.event for e in deps_knowledge_only.bus.store._events if isinstance(e.event, ToolReturned) and e.event.tool_name == "read_skill"]  # noqa: SLF001
+    returns = [e.event for e in deps_knowledge_only.bus.store._events if isinstance(e.event, ToolReturned) and e.event.tool_name == "read_skill"]
     assert returns and "# Docs" in returns[0].result
 
 

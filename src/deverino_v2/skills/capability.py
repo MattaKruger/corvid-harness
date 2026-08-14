@@ -92,4 +92,4 @@ def SkillCatalog(registry: SkillRegistry) -> Capability[Deps]:
     )
 
 
-__all__ = ["SkillCatalog", "read_skill", "list_personas"]
+__all__ = ["SkillCatalog", "list_personas", "read_skill"]

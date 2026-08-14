@@ -12,4 +12,7 @@ wheels/
 
 # Local secrets / config
 .env
-deverino/logs/
+
+# Workspace runtime dir (logs + project-local skills)
+deverino/
+.ruff_cache/

@@ -70,4 +70,4 @@ class RunControl:
                 self.consecutive_failures = 0
 
 
-__all__ = ["PauseReason", "RunPaused", "RunControl"]
+__all__ = ["PauseReason", "RunControl", "RunPaused"]

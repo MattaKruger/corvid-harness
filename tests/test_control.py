@@ -31,7 +31,6 @@ from deverino_v2.deps import make_deps
 from deverino_v2.events import EventBus, EventStore, ToolReturned
 from deverino_v2.prompts import StaticBlock
 
-
 # --- RunControl projection ----------------------------------------------------
 
 
@@ -67,7 +66,7 @@ async def test_run_control_resets_on_success():
 
 def _tool_execute_wrap(hooks):
     """Pull the single tool_execute wrap callable off a Hooks object (test helper)."""
-    entries = hooks.on._r["wrap_tool_execute"]  # noqa: SLF001 - introspect the registry
+    entries = hooks.on._r["wrap_tool_execute"]
     assert entries, "a tool_execute wrap is registered"
     return entries[0].func
 
@@ -131,7 +130,7 @@ def test_duplicate_tool_call_publishes_failed_tool_returned(tmp_path):
         agent.run_sync("list twice", deps=deps)
 
     returns = [
-        e.event for e in deps.bus.store._events if isinstance(e.event, ToolReturned)  # noqa: SLF001
+        e.event for e in deps.bus.store._events if isinstance(e.event, ToolReturned)
     ]
     assert len(returns) == 2
     assert returns[0].failed is False  # the first call executed
@@ -156,9 +155,8 @@ def test_circuit_breaker_trips_after_consecutive_failures(tmp_path):
         step["i"] += 1
         return ModelResponse(parts=[ToolCallPart(tool_name="list_directory", args={"path": "."})])
 
-    with agent.override(model=FunctionModel(model)):
-        with pytest.raises(RunPaused) as exc_info:
-            agent.run_sync("keep calling", deps=deps)
+    with agent.override(model=FunctionModel(model)), pytest.raises(RunPaused) as exc_info:
+        agent.run_sync("keep calling", deps=deps)
 
     assert exc_info.value.reason == PauseReason.consecutive_failures
     assert exc_info.value.threshold == "3"

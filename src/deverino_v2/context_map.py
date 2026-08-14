@@ -54,7 +54,7 @@ class DistilledBatch(BaseModel):
     observations: list[ContextObservation] = Field(max_length=32)
 
     @model_validator(mode="after")
-    def unique_observation_keys(self) -> "DistilledBatch":
+    def unique_observation_keys(self) -> DistilledBatch:
         keys = [observation.key for observation in self.observations]
         if len(keys) != len(set(keys)):
             raise ValueError("observations must have unique keys")

@@ -6,6 +6,7 @@ idempotent reconfiguration, and environment overrides.
 
 from __future__ import annotations
 
+import contextlib
 import logging
 from pathlib import Path
 
@@ -24,10 +25,8 @@ def _reset_logging():
     saved_propagate = logger.propagate
     yield
     for h in logger.handlers:
-        try:
+        with contextlib.suppress(Exception):
             h.close()
-        except Exception:
-            pass
     logger.handlers = saved_handlers
     logger.setLevel(saved_level)
     logger.propagate = saved_propagate

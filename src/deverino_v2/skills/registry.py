@@ -60,7 +60,7 @@ def _import_skill_module(module_name: str, skill_dir: Path):
 
 async def _maybe_await(value: Any) -> Any:
     """Await ``value`` if it's a coroutine; otherwise return it as-is."""
-    import inspect
+    import inspect  # noqa: PLC0415
 
     if inspect.isawaitable(value):
         return await value

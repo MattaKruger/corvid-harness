@@ -101,4 +101,4 @@ class SkillBlackboard:
     def state(self):
         return self._view("state", "state")
 
-__all__ = ["RepoPermission", "SkillPermissions", "SkillBlackboard"]
+__all__ = ["RepoPermission", "SkillBlackboard", "SkillPermissions"]

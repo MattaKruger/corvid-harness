@@ -105,7 +105,7 @@ def test_run_publishes_session_and_response_events(tmp_path):
     with agent.override(model=FunctionModel(_no_tool_calls_model)):
         agent.run_sync("ping", deps=deps)
 
-    events = [e.event for e in deps.bus.store._events]  # noqa: SLF001 - introspect the log
+    events = [e.event for e in deps.bus.store._events]
     types = [type(e).__name__ for e in events]
     assert types == ["SessionStarted", "AssistantResponded"], types
 
@@ -130,7 +130,7 @@ def test_run_with_tool_call_publishes_full_event_sequence(tmp_path):
     with agent.override(model=FunctionModel(model)):
         agent.run_sync("list the workspace", deps=deps)
 
-    events = [e.event for e in deps.bus.store._events]  # noqa: SLF001 - introspect the log
+    events = [e.event for e in deps.bus.store._events]
     types = [type(e).__name__ for e in events]
     assert types == [
         "SessionStarted",

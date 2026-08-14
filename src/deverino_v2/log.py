@@ -57,7 +57,7 @@ def configure_logging(workspace: Path | None = None) -> Path:
     this handler; the root logger is left untouched (third-party WARNING+ still reaches
     stderr as before, but the file is our-code-focused).
     """
-    global _configured_path  # noqa: PLW0603 - module-level cache, idempotent guard
+    global _configured_path
     if _configured_path is not None:
         return _configured_path
 

@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -34,7 +34,7 @@ class BaseEvent(BaseModel):
 
     type: str
     event_id: uuid.UUID = Field(default_factory=uuid.uuid4)
-    timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    timestamp: datetime = Field(default_factory=lambda: datetime.now(UTC))
     session_id: str
     workspace_key: str = ""
 
@@ -168,7 +168,7 @@ class ContextMapDistilled(BaseEvent):
     processed_through_offset: int = Field(ge=0)
 
     @model_validator(mode="after")
-    def unique_observation_keys(self) -> "ContextMapDistilled":
+    def unique_observation_keys(self) -> ContextMapDistilled:
         keys = [observation.key for observation in self.observations]
         if len(keys) != len(set(keys)):
             raise ValueError("observations must have unique keys")
@@ -180,20 +180,20 @@ def _truncate(value: str, limit: int = _MAX_PAYLOAD) -> str:
 
 
 __all__ = [
-    "BaseEvent",
-    "EventEnvelope",
     "EVENT_REGISTRY",
-    "register_event",
-    "deserialize_event",
+    "AssistantResponded",
+    "BaseEvent",
+    "ContextMapDistilled",
+    "ContextObservation",
+    "EventEnvelope",
+    "FactSet",
+    "MemoryWritten",
     "SessionStarted",
+    "StateAppended",
+    "SummarySet",
     "ToolCalled",
     "ToolReturned",
-    "AssistantResponded",
-    "MemoryWritten",
-    "StateAppended",
-    "FactSet",
-    "SummarySet",
-    "ContextObservation",
-    "ContextMapDistilled",
     "_truncate",
+    "deserialize_event",
+    "register_event",
 ]

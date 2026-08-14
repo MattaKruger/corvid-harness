@@ -9,7 +9,6 @@ result *without* invoking the tool handler.
 
 from __future__ import annotations
 
-
 from pydantic_ai import ModelResponse, TextPart
 from pydantic_ai.messages import SystemPromptPart, ToolCallPart
 from pydantic_ai.models.function import FunctionModel
@@ -135,7 +134,7 @@ def test_duplicate_tool_call_is_refused(tmp_path):
     assert tool_returns[0] != "duplicate call to"  # first call executed for real
     assert "duplicate call to 'list_directory' refused" in tool_returns[1]
     # The handler ran exactly once: the policy recorded only one allowed call.
-    assert deps.tool_policy._calls == {"list_directory": 1}  # noqa: SLF001
+    assert deps.tool_policy._calls == {"list_directory": 1}
 
 
 def test_per_tool_budget_is_enforced(tmp_path):
