@@ -20,7 +20,6 @@ from typing import Any
 
 from pydantic_ai import RunContext
 from pydantic_ai.capabilities.hooks import Hooks
-from pydantic_ai.exceptions import ToolFailed
 from pydantic_ai.messages import ToolCallPart
 
 from ..deps import Deps
@@ -61,12 +60,10 @@ def stop_signal_hooks() -> Hooks:
         args: Any,
         handler: Any,
     ) -> Any:
-        try:
-            result = await handler(args)
-        except ToolFailed:
-            # A policy refusal (dedup/budget) from an inner wrap — let it propagate; the
-            # failed ToolReturned was already published by the enforcement hook.
-            raise
+        # A policy refusal (``ToolFailed`` from an inner wrap) propagates untouched; the
+        # failed ToolReturned was already published by the enforcement hook.
+        result = await handler(args)
+
         content = _extract_action_required(result)
         if content is not None:
             raise RunPaused(

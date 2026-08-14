@@ -107,6 +107,7 @@ async def test_sql_store_roundtrip_preserves_nested_context_observation_uuids(tm
     await store.append(original)
     [envelope] = await store.read()
 
+    assert isinstance(envelope.event, ContextMapDistilled)
     assert envelope.event == original
     assert envelope.event.observations[0].source_event_ids == (source_id,)
     payload = original.model_dump(mode="json")

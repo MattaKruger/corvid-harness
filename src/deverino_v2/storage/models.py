@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import BigInteger, CheckConstraint, DateTime, Integer, JSON, String, Uuid
+from sqlalchemy import JSON, BigInteger, CheckConstraint, DateTime, Integer, String, Uuid
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -31,7 +31,7 @@ class EventRow(Base):
 
     offset: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
     type: Mapped[str] = mapped_column(String(64), index=True)
-    event_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), unique=True)
+    event_id: Mapped[UUID] = mapped_column(Uuid(), unique=True)
     session_id: Mapped[str] = mapped_column(String(64), index=True)
     timestamp: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     payload: Mapped[dict] = mapped_column(_Json)

@@ -58,7 +58,7 @@ def test_context_observation_contract_and_distilled_cap():
         )
     with pytest.raises(ValidationError):
         ContextMapDistilled(
-            session_id="s", observations=[], processed_through_offset=-1
+            session_id="s", observations=[], processed_through_offset=-1  # pyrefly: ignore  # invalid on purpose: asserts the ge=0 constraint fires
         )
 
 
@@ -92,12 +92,13 @@ async def test_published_context_map_payload_nested_collections_are_immutable():
         )
     )
 
+    assert isinstance(published.event, ContextMapDistilled)
     assert published.event.observations == (observation,)
     assert published.event.observations[0].source_event_ids == (source_id,)
     with pytest.raises(AttributeError):
-        published.event.observations.append(observation)
+        published.event.observations.append(observation)  # pyrefly: ignore  # tuple is immutable: append must raise
     with pytest.raises(TypeError):
-        published.event.observations[0].source_event_ids[0] = uuid.uuid4()
+        published.event.observations[0].source_event_ids[0] = uuid.uuid4()  # pyrefly: ignore  # tuple is immutable: assignment must raise
     assert (await store.read())[0] == published
 
 

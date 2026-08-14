@@ -39,7 +39,7 @@ def _observation(
 ) -> ContextObservation:
     return ContextObservation(
         key=key,
-        kind=kind,
+        kind=kind,  # pyrefly: ignore  # helper param is str, field is a Literal
         summary=summary,
         source_event_ids=[uuid.uuid4()],
     )
@@ -116,7 +116,7 @@ def test_runtime_refreshes_before_session_started_with_the_overridden_model(tmp_
     with agent.override(model=FunctionModel(model)):
         agent.run_sync("ping", deps=deps)
 
-    event_types = [type(envelope.event).__name__ for envelope in deps.bus.store._events]  # noqa: SLF001
+    event_types = [type(envelope.event).__name__ for envelope in deps.bus.store._events]
     assert calls == ["distiller", "primary"]
     assert event_types.index("ContextMapDistilled") < event_types.index("SessionStarted")
 
@@ -332,9 +332,8 @@ def test_runtime_distillation_does_not_consume_the_primary_request_limit(tmp_pat
         return ModelResponse(parts=[ToolCallPart(tool_name="list_directory", args={})])
 
     agent = build_agent(deps, model="test")
-    with agent.override(model=FunctionModel(model)):
-        with pytest.raises(UsageLimitExceeded):
-            agent.run_sync("list", deps=deps, usage_limits=UsageLimits(request_limit=1))
+    with agent.override(model=FunctionModel(model)), pytest.raises(UsageLimitExceeded):
+        agent.run_sync("list", deps=deps, usage_limits=UsageLimits(request_limit=1))
 
     assert calls == ["distiller", "primary"]
 
@@ -735,4 +734,4 @@ def test_context_map_token_budget_is_positive_and_defaults_to_1024(monkeypatch):
     assert Settings(_env_file=None).context_map_token_budget == 2048
 
     with pytest.raises(ValidationError):
-        Settings(_env_file=None, context_map_token_budget=0)
+        Settings(_env_file=None, context_map_token_budget=0)  # pyrefly: ignore  # invalid on purpose: asserts the gt=0 constraint fires

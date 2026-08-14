@@ -93,6 +93,7 @@ async def test_postgres_uuid_timezone_and_jsonb_roundtrip(sessionmaker):
 
     [stored] = await store.read()
 
+    assert isinstance(stored.event, MemoryWritten)
     assert stored.event.event_id == original.event_id
     assert stored.event.timestamp == original.timestamp
     assert stored.event.payload == original.payload
@@ -119,4 +120,4 @@ async def test_tui_turn_persists_events(sessionmaker, tmp_path, monkeypatch):
             "assistant_responded",
         ]
     finally:
-        await deps.bus.store._sm.kw["bind"].dispose()  # noqa: SLF001
+        await deps.bus.store._sm.kw["bind"].dispose()
