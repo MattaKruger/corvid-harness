@@ -12,16 +12,17 @@ non-streaming ``function``). Real providers (Azure/Anthropic) stream natively.
 
 from __future__ import annotations
 
+import asyncio
 import json
 from collections.abc import AsyncIterator
-from typing import Union
 
 import pytest
 from pydantic_ai import ModelResponse, TextContent, TextPart
 from pydantic_ai.messages import UserPromptPart
 from pydantic_ai.models.function import DeltaThinkingPart, DeltaToolCall, FunctionModel
-from textual.widgets import RichLog
+from textual.widgets import RichLog, Static
 
+from deverino_v2 import tui
 from deverino_v2.agent import build_agent
 from deverino_v2.deps import make_deps
 from deverino_v2.events import StateAppended
@@ -32,14 +33,14 @@ pytestmark = pytest.mark.asyncio
 # The exact union pydantic-ai's stream_function expects (per FunctionModel's
 # overload). We only emit ``str`` and tool-call dicts in these tests, but the
 # annotation must match the overload for pyrefly.
-StreamItem = Union[str, dict[int, DeltaToolCall], dict[int, DeltaThinkingPart]]
+StreamItem = str | dict[int, DeltaToolCall] | dict[int, DeltaThinkingPart]
 
 
 # --- a tiny "model" DSL -> stream_function -----------------------------------
 
 def _stream_from(
     steps: list[StreamItem],
-) -> "FunctionModel":
+) -> FunctionModel:
     """Build a FunctionModel whose stream_function replays ``steps`` per call.
 
     Each step is either a ``str`` (final text) or a ``dict[int, DeltaToolCall]``
@@ -81,6 +82,43 @@ async def test_tui_renders_final_output(tmp_path):
 
     assert "hello from the agent" in text
     assert "> hi" in text
+
+
+async def test_tui_shows_working_status_while_waiting_for_model(tmp_path):
+    deps = make_deps(tmp_path)
+    entered = asyncio.Event()
+    release = asyncio.Event()
+
+    async def stream_fn(messages, info) -> AsyncIterator[StreamItem]:
+        entered.set()
+        await release.wait()
+        yield "done"
+
+    agent = build_agent(deps, model="test")
+    app = DeverinoTUI(agent, deps, label="test")
+    with agent.override(model=FunctionModel(stream_function=stream_fn)):
+        async with app.run_test(size=(80, 24)) as pilot:
+            await pilot.pause()
+            task = asyncio.create_task(app._execute("hi"))
+            await entered.wait()
+
+            status = app.query_one("#status", Static)
+            try:
+                assert "working" in str(status.content)
+                assert "refreshing context" in str(status.content)
+            finally:
+                release.set()
+                await task
+            assert "working" not in str(status.content)
+
+
+async def test_tui_main_handles_keyboard_interrupt(monkeypatch):
+    def interrupted() -> None:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(tui, "run_tui", interrupted)
+
+    tui.main()
 
 
 async def test_tui_history_preserves_one_marked_context_map_per_turn(tmp_path):
@@ -135,7 +173,7 @@ async def test_tui_history_preserves_one_marked_context_map_per_turn(tmp_path):
         ]
 
     assert calls[:2] == ["distiller", "primary"]
-    events = [envelope.event for envelope in deps.bus.store._events]  # noqa: SLF001
+    events = [envelope.event for envelope in deps.bus.store._events]
     event_types = [type(event).__name__ for event in events]
     assert event_types.index("ContextMapDistilled") < event_types.index("SessionStarted")
 

@@ -40,7 +40,7 @@ from pydantic_ai import (
     ThinkingPartDelta,
 )
 from pydantic_ai.exceptions import UsageLimitExceeded
-from pydantic_ai.messages import ThinkingPart, TextPart
+from pydantic_ai.messages import TextPart, ThinkingPart
 from rich.text import Text
 from textual import app, on
 from textual.app import ComposeResult
@@ -152,6 +152,9 @@ class DeverinoTUI(app.App[None]):
 
         log.write(Text(f"> {prompt}", style="bold green"))
         self._stream_clear(stream)
+        self.query_one("#status", Static).update(
+            f"working · refreshing context / waiting for model · {self._status_text()}"
+        )
 
         # Per-turn buffers for the live widget. ``buf`` carries the accumulated
         # text/thinking for the *current* part; we switch style on part start.
@@ -283,22 +286,24 @@ def run_tui(model: str | None = None) -> None:
 
 
 def main() -> None:
-    import sys
-    from pathlib import Path
+    import sys  # noqa: PLC0415
+    from pathlib import Path  # noqa: PLC0415
 
-    from .log import configure_logging, get_logger
+    from .log import configure_logging, get_logger  # noqa: PLC0415
 
     log_path = configure_logging(Path.cwd())
     try:
         run_tui()
-    except Exception as exc:  # noqa: BLE001 - clear message at the CLI boundary
+    except KeyboardInterrupt:
+        get_logger("deverino_v2.tui").info("interrupted by user")
+    except Exception as exc:
         get_logger("deverino_v2.tui").exception("TUI crashed")
         msg = str(exc)
         if "API_KEY" in msg.upper() or "api key" in msg.lower() or "ENDPOINT" in msg:
             print(
                 "error: the model provider is not configured. Copy .env.example to .env and "
                 "fill in the values for your provider (PROVIDER=azure|anthropic). Azure needs "
-                "AZURE_OPENAI_ENDPOINT/KEY/DEPLOYMENT (+API_VERSION unless /v1); Anthropic needs "
+                "AZURE_OPENAI_BASE_URL/KEY/DEPLOYMENT (+API_VERSION unless /v1); Anthropic needs "
                 "ANTHROPIC_API_KEY and ANTHROPIC_MODEL.",
                 file=sys.stderr,
             )
