@@ -50,6 +50,8 @@ graph TD
     subgraph Capabilities["Capabilities wired in build_agent"]
         FS["FileSystem"]
         SH["Shell"]
+        Replay["replay hooks<br/>rebuild projections once"]
+        CMHooks["context-map hooks<br/>refresh + transient injection"]
         EvHooks["event hooks<br/>publish lifecycle events"]
         Enf["enforcement hooks<br/>dedup + budget"]
         Stop["stop-signal hooks<br/>orchestrator_action_required"]
@@ -62,6 +64,8 @@ graph TD
         Store[("EventStore<br/>store.py")]
         State["SessionState<br/>projections.py"]
         RC["RunControl<br/>pause.py"]
+        BB["Blackboard<br/>facade.py"]
+        CM["ContextMap<br/>context_map.py"]
     end
 
     Deps["Deps<br/>deps.py · make_deps"]
@@ -82,6 +86,11 @@ graph TD
     Bus -->|append| Store
     Bus -->|dispatch envelope| State
     Bus -->|dispatch envelope| RC
+    Bus -->|dispatch envelope| BB
+    Bus -->|dispatch envelope| CM
+    Replay -->|before_run · EventBus.replay| Bus
+    CMHooks -->|before_run refresh · publish ContextMapDistilled| Bus
+    CMHooks -->|before_model_request · inject context-map part| Agent
 ```
 
 ---
@@ -163,9 +172,12 @@ sequenceDiagram
 store (monotonic offset) under a lock, then dispatch the envelope to subscribers
 in subscription order. Awaiting each subscriber gives read-your-writes
 consistency. At startup, `EventBus.replay()` rebuilds every projection from the
-complete event log. The four concrete events:
-`SessionStarted`, `ToolCalled`, `ToolReturned` (with `failed` flag),
-`AssistantResponded`.
+complete event log. Every event carries a `workspace_key`; the bus stamps a blank one
+and rejects a foreign one, and replay dispatches only its own workspace's events.
+
+The nine concrete events: `SessionStarted`, `ToolCalled`, `ToolReturned` (with
+`failed` flag), `AssistantResponded`, `MemoryWritten`, `StateAppended`, `FactSet`,
+`SummarySet`, `ContextMapDistilled`.
 
 ```mermaid
 graph LR
@@ -173,16 +185,22 @@ graph LR
     Publish["EventBus.publish<br/>bus.py — the write boundary"]
     Append["EventStore.append<br/>store.py — assigns offset"]
     Log[("Append-only log<br/>envelopes: offset + event")]
-    Subs["Subscribers (async, in order)"]
-    Sess["SessionState<br/>projections.py"]
-    Ctrl["RunControl<br/>pause.py"]
+    Subs["Subscribers (async, in subscription order)<br/>wired in make_deps — deps.py"]
+    Mem["Blackboard.memory<br/>blackboard/memory.py"]
+    BbState["Blackboard.state<br/>blackboard/state.py"]
+    Sess["SessionState<br/>events/projections.py"]
+    Ctrl["RunControl<br/>control/pause.py"]
+    CMap["ContextMap<br/>context_map.py"]
 
     Writers -->|publish event| Publish
     Publish -->|append| Append
     Append --> Log
     Publish -->|dispatch envelope| Subs
+    Subs --> Mem
+    Subs --> BbState
     Subs --> Sess
     Subs --> Ctrl
+    Subs --> CMap
     Log -->|startup EventBus.replay| Subs
 ```
 
@@ -324,9 +342,9 @@ sequenceDiagram
 | # | Diagram | Type | Scope | Anchored in |
 |---|---------|------|-------|-------------|
 | 1 | System Context | context | harness ↔ externals | `tui.py`, `agent.py`, `config.py` |
-| 2 | Container | container | major modules + wiring | `agent.py`, `deps.py` |
+| 2 | Container | container | major modules + wiring | `agent.py`, `deps.py`, `context_map.py` |
 | 3 | Tool Dispatch & Enforcement | sequence | one tool call's hook chain | `enforcement.py`, `stop_signal.py`, `circuit_breaker.py`, `agent.py` |
-| 4 | Event-Sourced Spine | data flow | the write boundary + projections | `bus.py`, `store.py`, `projections.py` |
+| 4 | Event-Sourced Spine | data flow | the write boundary + projections | `bus.py`, `store.py`, `projections.py`, `facade.py`, `context_map.py` |
 | 5 | Control Plane | state machine | run lifecycle + failure counter | `pause.py`, `circuit_breaker.py`, `stop_signal.py` |
 | 6 | Skills Progressive Disclosure | component + sequence | discovery → catalog → execution | `registry.py`, `capability.py`, `context.py` |
 

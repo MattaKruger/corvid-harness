@@ -116,7 +116,10 @@ agent's `run_id`.
 - `kind`: one of `dispute`, `schema`, `architecture`, `insight`, `boundary`,
   `entity`, `result`, `constant`, or `obsolete`;
 - `summary`: a concise orientation fact of 1 to 800 characters;
-- `source_event_ids`: a non-empty list of UUIDs from the selected evidence batch.
+- `source_event_ids`: a non-empty tuple of UUIDs from the selected evidence batch.
+
+Collections on the persisted event are tuples, not lists: the event is frozen, and a
+mutable list inside a frozen model leaves the payload editable after construction.
 
 An `obsolete` observation removes the matching key. Its summary explains why the
 fact is obsolete but is not rendered after removal.
@@ -142,7 +145,7 @@ batch is distinct from a failed call.
 
 `ContextMapDistilled` extends the existing `BaseEvent` hierarchy and contains:
 
-- `observations: list[ContextObservation]`;
+- `observations: tuple[ContextObservation, ...]`;
 - `processed_through_offset: int`.
 
 Publishing this single event atomically records the accepted model output and the
@@ -179,7 +182,7 @@ The projection stores active observations by stable key and applies every
 2. Replace an existing key with the latest active observation.
 3. Insert new active keys.
 4. Sort by fixed kind priority, then key for deterministic ties.
-5. Keep entries that fit the global map budget and omit the rest.
+5. Keep entries that fit the global map budget and drop the rest from the projection.
 6. Record `processed_through_offset` even when the batch is empty.
 
 Initial priority order is:
@@ -198,9 +201,14 @@ length divided by four, rounded up. This avoids adding or relying directly on a
 tokenizer dependency. Replace it with model-specific counting only if measurement
 shows the approximation affects useful map retention.
 
-Omitted entries are not retained in a hidden overflow collection. The event history
-still preserves every accepted observation, and replay reconstructs the same bounded
-projection.
+Dropping is not a render-time filter. Applying an event replaces the projection's
+observations with the bounded set, so an entry pushed past the budget is gone from
+live state, not held back for later. Raising `context_map_token_budget` therefore does
+not restore facts already dropped in this process — only a replay does, because the
+event history still preserves every accepted observation and reconstructs the same
+bounded projection deterministically under the new budget.
+
+Omitted entries are not retained in a hidden overflow collection.
 
 ## Request injection
 

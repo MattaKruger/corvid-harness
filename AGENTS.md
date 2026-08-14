@@ -2,7 +2,7 @@
 
 ## Project Structure & Module Organization
 
-Application code lives in `src/deverino_v2/`. Keep domain code in its existing package: `events/` owns the append-only event spine, `blackboard/` owns repository interfaces and in-memory projections, `storage/` owns SQLAlchemy/Alembic persistence, `skills/` owns discovery and bundled skills, and `control/` owns run safeguards. Tests mirror these areas in `tests/test_*.py`. Architecture decisions and phased designs live in `docs/`; runtime logs and project-local skills belong under `deverino/`.
+Application code lives in `src/deverino_v2/`. Keep domain code in its existing package: `events/` owns the append-only event spine, `blackboard/` owns repository interfaces and in-memory projections, `storage/` owns SQLAlchemy/Alembic persistence, `skills/` owns discovery and bundled skills, and `control/` owns run safeguards. Tests mirror these areas in `tests/test_*.py`. Architecture decisions and phased designs live in `docs/`. `deverino/` is the workspace runtime directory — logs and local scratch — and is gitignored in full, so nothing placed there is tracked; bundled skills that ship with the harness live in `src/deverino_v2/skills/system_skills/`.
 
 ## Build, Test, and Development Commands
 
@@ -27,4 +27,4 @@ Publish events only through `EventBus`; the append-only log is the source of tru
 
 ## Commits, Pull Requests & Configuration
 
-This repository has no commit history yet, so no established message convention exists. Use short imperative subjects such as `Add Postgres storage fixture`. Pull requests should explain intent, list verification commands, link relevant design docs or issues, and call out schema or configuration changes. Copy `.env.example` to `.env`; never commit credentials, local databases, logs, or generated caches.
+Use short imperative subjects such as `Add Postgres storage fixture`, matching the existing history. Keep one concern per commit. Pull requests should explain intent, list verification commands, link relevant design docs or issues, and call out schema or configuration changes. Copy `.env.example` to `.env`; never commit credentials, local databases, logs, or generated caches.
