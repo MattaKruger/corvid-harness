@@ -4,10 +4,10 @@ Values are read from the environment (or a local ``.env`` file, gitignored) via
 pydantic-settings. Copy ``.env.example`` to ``.env`` and fill in the placeholders.
 
 Field names mirror their environment variables (with an empty env prefix), so e.g.
-``AZURE_OPENAI_ENDPOINT`` populates ``azure_openai_endpoint``.
+``AZURE_OPENAI_BASE_URL`` populates ``azure_openai_base_url``.
 
 - ``provider`` selects the active backend: ``azure`` (default) or ``anthropic``.
-- Azure OpenAI: ``azure_openai_endpoint``, ``azure_openai_api_key``,
+- Azure OpenAI: ``azure_openai_base_url``, ``azure_openai_api_key``,
   ``azure_openai_api_version`` (blank for /v1 endpoints), ``azure_openai_deployment``
   → model id ``azure:<deployment>``.
 - Anthropic: ``anthropic_api_key``, ``anthropic_model`` (e.g. ``claude-sonnet-4-6``).
@@ -32,7 +32,7 @@ class Settings(BaseSettings):
         "postgresql+asyncpg://deverino:deverino@localhost:55432/deverino"
     )
 
-    azure_openai_endpoint: str = ""
+    azure_openai_base_url: str = ""
     azure_openai_api_key: str = ""
     azure_openai_api_version: str = ""
     azure_openai_deployment: str = ""
@@ -45,7 +45,7 @@ class Settings(BaseSettings):
     # ``TOOL_BUDGET`` prompt block *describes* these; ``UsageLimits`` *enforces* them. The
     # control plane's consecutive-failure budget (``max_retries``) lives on ``RunControl``,
     # not here — it is not a framework-native limit.
-    max_request_limit: int | None = 10
+    max_request_limit: int | None = 50
     max_total_tokens: int | None = None
     max_tool_calls: int | None = None
 

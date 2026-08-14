@@ -65,7 +65,7 @@ Configuration lives in ``.env`` (see ``.env.example``) and is read by
 ``src/deverino_v2/config.py`` (pydantic-settings). ``PROVIDER`` selects the backend
 (``azure`` default, or ``anthropic``):
 
-- Azure OpenAI: ``AZURE_OPENAI_ENDPOINT``, ``AZURE_OPENAI_API_KEY``,
+- Azure OpenAI: ``AZURE_OPENAI_BASE_URL``, ``AZURE_OPENAI_API_KEY``,
   ``AZURE_OPENAI_API_VERSION`` (blank for /v1 endpoints), ``AZURE_OPENAI_DEPLOYMENT``
   → model id ``azure:<deployment>``.
 - Anthropic: ``ANTHROPIC_API_KEY``, ``ANTHROPIC_MODEL`` (e.g. ``claude-sonnet-4-6``).

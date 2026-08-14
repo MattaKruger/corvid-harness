@@ -13,19 +13,26 @@ mutated as a side effect.
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Sequence
 from dataclasses import replace
-import logging
+
 from pydantic_ai import Agent, RunContext
-from pydantic_ai.models import Model, ModelRequestContext
 from pydantic_ai.capabilities.hooks import Hooks
-from pydantic_ai.messages import ModelRequest, TextContent, ToolCallPart, UserPromptPart
+from pydantic_ai.messages import (
+    ModelMessage,
+    ModelRequest,
+    TextContent,
+    ToolCallPart,
+    UserPromptPart,
+)
+from pydantic_ai.models import Model, ModelRequestContext
 
 from .config import settings
 from .deps import Deps
 from .events import AssistantResponded, SessionStarted, ToolCalled, ToolReturned
 from .events.base import _truncate
-from .prompts import default_assembly, register_prompt_blocks, enforcement_hooks
+from .prompts import default_assembly, enforcement_hooks, register_prompt_blocks
 from .prompts.blocks import PromptBlock
 
 _log = logging.getLogger(__name__)
@@ -97,11 +104,11 @@ def _event_hooks() -> Hooks:
 
 def azure_model() -> Model:
     """Build the Azure OpenAI model from configured settings (endpoint/key/version/deployment)."""
-    from pydantic_ai.models.openai import OpenAIChatModel
-    from pydantic_ai.providers.azure import AzureProvider
+    from pydantic_ai.models.openai import OpenAIChatModel  # noqa: PLC0415
+    from pydantic_ai.providers.azure import AzureProvider  # noqa: PLC0415
 
     provider = AzureProvider(
-        azure_endpoint=settings.azure_openai_endpoint,
+        azure_endpoint=settings.azure_openai_base_url,
         api_key=settings.azure_openai_api_key,
         api_version=settings.azure_openai_api_version or None,
     )
@@ -110,8 +117,8 @@ def azure_model() -> Model:
 
 def anthropic_model() -> Model:
     """Build the Anthropic model from configured settings (api_key/model)."""
-    from pydantic_ai.models.anthropic import AnthropicModel
-    from pydantic_ai.providers.anthropic import AnthropicProvider
+    from pydantic_ai.models.anthropic import AnthropicModel  # noqa: PLC0415
+    from pydantic_ai.providers.anthropic import AnthropicProvider  # noqa: PLC0415
 
     provider = AnthropicProvider(api_key=settings.anthropic_api_key or None)
     return AnthropicModel(settings.anthropic_model, provider=provider)
@@ -143,14 +150,14 @@ def _context_map_hooks() -> Hooks:
     async def refresh(ctx: RunContext[Deps]) -> None:
         try:
             await ctx.deps.context_map.refresh(ctx.model, _session_id(ctx))
-        except Exception:
+        except Exception:  # noqa: BLE001 — a bad map must never abort the primary run
             _log.exception("context map refresh failed; using the last good map")
 
     @hooks.on.before_model_request
     async def inject(
         ctx: RunContext[Deps], request_context: ModelRequestContext
     ) -> ModelRequestContext:
-        messages = []
+        messages: list[ModelMessage] = []
         for message in request_context.messages:
             if not isinstance(message, ModelRequest):
                 messages.append(message)
@@ -215,11 +222,11 @@ def build_agent(
     if model is None:
         model = default_model()
 
-    from pydantic_ai.capabilities import AbstractCapability
-    from pydantic_ai_harness import FileSystem, Shell
+    from pydantic_ai.capabilities import AbstractCapability  # noqa: PLC0415
+    from pydantic_ai_harness import FileSystem, Shell  # noqa: PLC0415
 
-    from .control import circuit_breaker_hooks, stop_signal_hooks
-    from .skills import SkillCatalog
+    from .control import circuit_breaker_hooks, stop_signal_hooks  # noqa: PLC0415
+    from .skills import SkillCatalog  # noqa: PLC0415
 
     capabilities: list[AbstractCapability[Deps]] = [
         FileSystem(root_dir=deps.workspace),

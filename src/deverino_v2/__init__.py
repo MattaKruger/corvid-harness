@@ -11,10 +11,10 @@ default model.
 from __future__ import annotations
 
 import sys
+import uuid
 from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
-import uuid
 
 from pydantic_ai import Agent
 from pydantic_ai.exceptions import UsageLimitExceeded
@@ -105,19 +105,19 @@ def chat(model: str | Model | None = None) -> None:
 
 
 def main() -> None:
-    from .log import configure_logging, get_logger
+    from .log import configure_logging, get_logger  # noqa: PLC0415
 
     log_path = configure_logging(Path.cwd())
     try:
         chat()
-    except Exception as exc:  # noqa: BLE001 - surface a clear message at the CLI boundary
+    except Exception as exc:
         get_logger("deverino_v2").exception("REPL crashed")
         msg = str(exc)
         if "API_KEY" in msg.upper() or "api key" in msg.lower() or "ENDPOINT" in msg:
             print(
                 "error: the model provider is not configured. Copy .env.example to .env and "
                 "fill in the values for your provider (PROVIDER=azure|anthropic). Azure needs "
-                "AZURE_OPENAI_ENDPOINT/KEY/DEPLOYMENT (+API_VERSION unless /v1); Anthropic needs "
+                "AZURE_OPENAI_BASE_URL/KEY/DEPLOYMENT (+API_VERSION unless /v1); Anthropic needs "
                 "ANTHROPIC_API_KEY and ANTHROPIC_MODEL.",
                 file=sys.stderr,
             )
