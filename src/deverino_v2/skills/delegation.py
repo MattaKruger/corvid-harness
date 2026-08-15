@@ -2,12 +2,22 @@
 
 from __future__ import annotations
 
+import asyncio
+import logging
+import time
+from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
-from typing import Any, Literal, Mapping
+from typing import Any, Literal
+from uuid import uuid4
 
 from pydantic import BaseModel, Field
+from pydantic_ai import Agent, CancellationToken, ModelRetry, RunContext, Tool
+from pydantic_ai.exceptions import UsageLimitExceeded
+from pydantic_ai.messages import ToolCallPart
+from pydantic_ai.models import Model
+from pydantic_ai.usage import UsageLimits
 
 
 class CapabilityProfile(StrEnum):
@@ -90,6 +100,196 @@ class DelegatedTaskOutput(BaseModel):
 _DEFAULT_PERSONA_MAXIMUMS: Mapping[str, CapabilityProfile] = {}
 
 
+_log = logging.getLogger(__name__)
+_DELEGATED_DENIED_PATTERNS = (
+    ".git",
+    ".git/**",
+    ".env",
+    ".env.*",
+    "*.pem",
+    "*.key",
+    "**/secrets*",
+)
+
+
+def build_repo_read_tools() -> list[Tool[DelegatedDeps]]:
+    """Load the isolated repository-read capability surface on demand."""
+    from .delegated_repo import build_repo_read_tools as build_tools  # noqa: PLC0415
+
+    return build_tools()
+
+
+def _build_subagent_prompt(*, objective: str, context: str) -> str:
+    context_section = context or "No additional context was provided."
+    return (
+        "Execute this delegated sub-task.\n\n"
+        f"Objective:\n{objective}\n\n"
+        f"Context:\n{context_section}\n\n"
+        "Return a concise structured result with status, summary, and artifacts. "
+        "Use artifacts for important findings, caveats, and suggested next steps."
+    )
+
+
+def _log_outcome(
+    *,
+    parent_run_id: str,
+    child_run_id: str,
+    persona: str,
+    profile: CapabilityProfile | None,
+    tool_names: tuple[str, ...] = (),
+    tool_call_count: int = 0,
+    model_request_count: int = 0,
+    outcome: Literal["completed", "failed", "blocked"],
+    elapsed_seconds: float,
+) -> None:
+    """Record only fixed, safe delegated-run metadata."""
+    _log.info(
+        "delegated agent finished",
+        extra={
+            "parent_run_id": parent_run_id,
+            "child_run_id": child_run_id,
+            "persona": persona,
+            "profile": profile.value if profile is not None else "denied",
+            "tool_name": ",".join(tool_names),
+            "tool_call_count": tool_call_count,
+            "model_request_count": model_request_count,
+            "outcome": outcome,
+            "elapsed_ms": round(elapsed_seconds * 1_000, 3),
+        },
+    )
+
+
+async def run_delegated_agent(
+    *,
+    request: DelegationRequest,
+    persona_template: str,
+    model: Model,
+    workspace: Path,
+    parent_run_id: str,
+    policy: DelegationPolicy,
+    limits: DelegatedRunLimits,
+    cancellation_token: CancellationToken | None = None,
+) -> DelegatedTaskOutput:
+    """Run one policy-bounded child agent with isolated dependencies."""
+    started_at = time.perf_counter()
+    child_run_id = str(uuid4())
+    effective_profile: CapabilityProfile | None = None
+
+    try:
+        effective_profile = resolve_effective_profile(request, policy)
+    except PolicyDenied:
+        output = DelegatedTaskOutput(
+            status="blocked", summary="Delegated task blocked by capability policy."
+        )
+        _log_outcome(
+            parent_run_id=parent_run_id,
+            child_run_id=child_run_id,
+            persona=request.persona,
+            profile=effective_profile,
+            outcome=output.status,
+            elapsed_seconds=time.perf_counter() - started_at,
+        )
+        return output
+
+    workspace_root = workspace.resolve()
+    delegated_deps = DelegatedDeps(
+        workspace_root=workspace_root,
+        run_id=child_run_id,
+        parent_run_id=parent_run_id,
+        tool_policy=DelegatedToolPolicy(
+            workspace_root=workspace_root,
+            effective_profile=effective_profile,
+            denied_patterns=_DELEGATED_DENIED_PATTERNS,
+        ),
+    )
+    tools: list[Tool[DelegatedDeps]] = (
+        [] if effective_profile is CapabilityProfile.context_only else build_repo_read_tools()
+    )
+    allowed_tool_names = frozenset(tool.name for tool in tools)
+    agent: Agent[DelegatedDeps, DelegatedTaskOutput] = Agent(
+        model,
+        name="delegate_task_subagent",
+        deps_type=DelegatedDeps,
+        output_type=DelegatedTaskOutput,
+        system_prompt=persona_template,
+        tools=tools,
+        retries={"tools": 0, "output": 1},
+    )
+
+    @agent.output_validator
+    def enforce_serialized_output(
+        _ctx: RunContext[DelegatedDeps], output: DelegatedTaskOutput
+    ) -> DelegatedTaskOutput:
+        if len(output.model_dump_json()) > limits.max_serialized_output_chars:
+            raise ModelRetry("delegated output exceeds the serialized-output limit")
+        return output
+
+    try:
+        async with asyncio.timeout(limits.timeout_seconds):
+            result = await agent.run(
+                _build_subagent_prompt(objective=request.objective, context=request.context),
+                deps=delegated_deps,
+                run_id=child_run_id,
+                usage_limits=UsageLimits(
+                    request_limit=limits.max_model_requests,
+                    tool_calls_limit=limits.max_tool_calls,
+                    output_tokens_limit=limits.max_output_tokens,
+                ),
+                cancellation_token=cancellation_token,
+            )
+    except TimeoutError:
+        output = DelegatedTaskOutput(
+            status="blocked", summary="Delegated task blocked: execution timed out."
+        )
+    except UsageLimitExceeded:
+        output = DelegatedTaskOutput(
+            status="blocked", summary="Delegated task blocked: a runtime usage limit was reached."
+        )
+    except Exception as error:  # noqa: BLE001
+        output = DelegatedTaskOutput(
+            status="failed", summary=f"Delegated task failed: {type(error).__name__}."
+        )
+    else:
+        tool_names = tuple(
+            sorted(
+                {
+                    part.tool_name
+                    for message in result.all_messages()
+                    for part in message.parts
+                    if isinstance(part, ToolCallPart) and part.tool_name in allowed_tool_names
+                }
+            )
+        )
+        delegated_deps.tool_policy.tool_call_count = sum(
+            1
+            for message in result.all_messages()
+            for part in message.parts
+            if isinstance(part, ToolCallPart) and part.tool_name in allowed_tool_names
+        )
+        _log_outcome(
+            parent_run_id=parent_run_id,
+            child_run_id=child_run_id,
+            persona=request.persona,
+            profile=effective_profile,
+            tool_names=tool_names,
+            tool_call_count=delegated_deps.tool_policy.tool_call_count,
+            model_request_count=result.usage.requests,
+            outcome=result.output.status,
+            elapsed_seconds=time.perf_counter() - started_at,
+        )
+        return result.output
+
+    _log_outcome(
+        parent_run_id=parent_run_id,
+        child_run_id=child_run_id,
+        persona=request.persona,
+        profile=effective_profile,
+        outcome=output.status,
+        elapsed_seconds=time.perf_counter() - started_at,
+    )
+    return output
+
+
 def policy_for_persona(
     name: str, persona_requested_profile: CapabilityProfile | None
 ) -> DelegationPolicy:
@@ -166,4 +366,5 @@ __all__ = [
     "limits_for_profile",
     "policy_for_persona",
     "resolve_effective_profile",
+    "run_delegated_agent",
 ]

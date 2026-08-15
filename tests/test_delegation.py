@@ -1,13 +1,24 @@
 """Delegated-agent capability policy contracts."""
 
+import asyncio
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
-from pydantic_ai import Agent, ModelResponse, TextPart, ToolCallPart
+from pydantic_ai import (
+    Agent,
+    CancellationToken,
+    ModelResponse,
+    TextPart,
+    Tool,
+    ToolCallPart,
+)
 from pydantic_ai.messages import ToolReturnPart
 from pydantic_ai.models.function import FunctionModel
+from pydantic_ai.usage import RequestUsage
 
+from deverino_v2.skills import delegation
 from deverino_v2.skills.delegated_repo import build_repo_read_tools
 from deverino_v2.skills.delegation import (
     CapabilityProfile,
@@ -21,6 +32,7 @@ from deverino_v2.skills.delegation import (
     limits_for_profile,
     policy_for_persona,
     resolve_effective_profile,
+    run_delegated_agent,
 )
 
 
@@ -347,3 +359,258 @@ async def test_read_file_decodes_utf8_split_across_chunks(tmp_path: Path):
 
     assert "path=split-utf8.txt returned=1 truncated=false" in response
     assert response.endswith("é\n")
+
+
+def _repo_read_policy() -> DelegationPolicy:
+    return DelegationPolicy(
+        persona_maximum=CapabilityProfile.repo_read,
+        persona_requested_profile=None,
+        runtime_ceiling=CapabilityProfile.repo_read,
+    )
+
+
+def _context_only_policy() -> DelegationPolicy:
+    return DelegationPolicy(
+        persona_maximum=CapabilityProfile.context_only,
+        persona_requested_profile=None,
+        runtime_ceiling=CapabilityProfile.repo_read,
+    )
+
+
+async def test_repo_read_child_receives_only_read_tools(tmp_path: Path):
+    """Adding a broader tool to repo-read runs must violate the isolation boundary."""
+    seen_tool_names: list[set[str]] = []
+
+    def model(_messages, info):
+        seen_tool_names.append({tool.name for tool in info.function_tools})
+        if len(seen_tool_names) == 1:
+            return ModelResponse(parts=[ToolCallPart(tool_name="list_directory", args={})])
+        return ModelResponse(parts=[TextPart(content='{"status":"completed","summary":"listed"}')])
+
+    output = await run_delegated_agent(
+        request=DelegationRequest(persona="planner", objective="list"),
+        persona_template="return JSON",
+        model=FunctionModel(model),
+        workspace=tmp_path,
+        parent_run_id="parent-1",
+        policy=_repo_read_policy(),
+        limits=limits_for_profile(CapabilityProfile.repo_read, None),
+    )
+
+    assert output.status == "completed"
+    assert seen_tool_names == [
+        {"list_directory", "find_files", "read_file", "search_files"},
+        {"list_directory", "find_files", "read_file", "search_files"},
+    ]
+
+
+async def test_context_only_child_has_no_function_tools(tmp_path: Path):
+    """Giving context-only children a function tool would expand their capability profile."""
+    observed = []
+
+    def model(_messages, info):
+        observed.append(info.function_tools)
+        return ModelResponse(parts=[TextPart(content='{"status":"completed","summary":"ok"}')])
+
+    output = await run_delegated_agent(
+        request=DelegationRequest(persona="researcher", objective="summarize"),
+        persona_template="return JSON",
+        model=FunctionModel(model),
+        workspace=tmp_path,
+        parent_run_id="parent-1",
+        policy=_context_only_policy(),
+        limits=limits_for_profile(CapabilityProfile.context_only, None),
+    )
+
+    assert output.status == "completed"
+    assert observed == [[]]
+
+
+async def test_policy_denial_blocks_without_invoking_the_model(tmp_path: Path):
+    """A denied request must stop before an untrusted model sees the objective."""
+    calls = 0
+
+    def model(_messages, _info):
+        nonlocal calls
+        calls += 1
+        return ModelResponse(parts=[TextPart(content='{"status":"completed","summary":"wrong"}')])
+
+    output = await run_delegated_agent(
+        request=DelegationRequest(
+            persona="planner", objective="secret objective", access=CapabilityProfile.repo_read
+        ),
+        persona_template="return JSON",
+        model=FunctionModel(model),
+        workspace=tmp_path,
+        parent_run_id="parent-1",
+        policy=_context_only_policy(),
+        limits=limits_for_profile(CapabilityProfile.context_only, None),
+    )
+
+    assert output.status == "blocked"
+    assert calls == 0
+    assert "secret objective" not in output.summary
+
+
+async def test_tool_call_exhaustion_returns_a_blocked_envelope(tmp_path: Path):
+    """Ignoring the PydanticAI tool budget would allow an unbounded child loop."""
+    turns = 0
+
+    def model(_messages, _info):
+        nonlocal turns
+        turns += 1
+        return ModelResponse(parts=[ToolCallPart(tool_name="list_directory", args={})])
+
+    output = await run_delegated_agent(
+        request=DelegationRequest(persona="planner", objective="loop"),
+        persona_template="return JSON",
+        model=FunctionModel(model),
+        workspace=tmp_path,
+        parent_run_id="parent-1",
+        policy=_repo_read_policy(),
+        limits=replace(limits_for_profile(CapabilityProfile.repo_read, 1), max_tool_calls=1),
+    )
+
+    assert output.status == "blocked"
+    assert turns == 2
+
+
+async def test_output_token_exhaustion_returns_a_blocked_envelope(tmp_path: Path):
+    """Omitting the output-token budget would let a child exceed its allocated output."""
+    def model(_messages, _info):
+        return ModelResponse(
+            parts=[TextPart(content='{"status":"completed","summary":"too large"}')],
+            usage=RequestUsage(output_tokens=2),
+        )
+
+    output = await run_delegated_agent(
+        request=DelegationRequest(persona="researcher", objective="summarize"),
+        persona_template="return JSON",
+        model=FunctionModel(model),
+        workspace=tmp_path,
+        parent_run_id="parent-1",
+        policy=_context_only_policy(),
+        limits=replace(limits_for_profile(CapabilityProfile.context_only, None), max_output_tokens=1),
+    )
+
+    assert output.status == "blocked"
+
+
+async def test_oversized_structured_output_retries_once_then_fails(tmp_path: Path):
+    """Removing serialized-output validation would accept a 20,001-character envelope."""
+    turns = 0
+
+    def model(_messages, _info):
+        nonlocal turns
+        turns += 1
+        return ModelResponse(
+            parts=[TextPart(content=f'{{"status":"completed","summary":"{"x" * 20_001}"}}')]
+        )
+
+    output = await run_delegated_agent(
+        request=DelegationRequest(persona="researcher", objective="summarize"),
+        persona_template="return JSON",
+        model=FunctionModel(model),
+        workspace=tmp_path,
+        parent_run_id="parent-1",
+        policy=_context_only_policy(),
+        limits=limits_for_profile(CapabilityProfile.context_only, None),
+    )
+
+    assert output.status == "failed"
+    assert turns == 2
+    assert "x" * 20_001 not in output.summary
+
+
+async def test_timeout_returns_a_blocked_envelope(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """An unfinished tool must stop at the delegated run timeout."""
+    entered = asyncio.Event()
+    release = asyncio.Event()
+
+    async def wait_forever() -> str:
+        entered.set()
+        await release.wait()
+        return "released"
+
+    monkeypatch.setattr(delegation, "build_repo_read_tools", lambda: [Tool(wait_forever, name="wait")])
+
+    def model(_messages, _info):
+        return ModelResponse(parts=[ToolCallPart(tool_name="wait", args={})])
+
+    output = await run_delegated_agent(
+        request=DelegationRequest(persona="planner", objective="wait"),
+        persona_template="return JSON",
+        model=FunctionModel(model),
+        workspace=tmp_path,
+        parent_run_id="parent-1",
+        policy=_repo_read_policy(),
+        limits=replace(limits_for_profile(CapabilityProfile.repo_read, None), timeout_seconds=0.01),
+    )
+
+    assert entered.is_set()
+    assert output.status == "blocked"
+
+
+async def test_task_cancellation_propagates_from_a_waiting_child(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Catching cancellation would prevent the caller from stopping a child task."""
+    entered = asyncio.Event()
+    release = asyncio.Event()
+
+    async def wait_forever() -> str:
+        entered.set()
+        await release.wait()
+        return "released"
+
+    monkeypatch.setattr(delegation, "build_repo_read_tools", lambda: [Tool(wait_forever, name="wait")])
+
+    def model(_messages, _info):
+        return ModelResponse(parts=[ToolCallPart(tool_name="wait", args={})])
+
+    task = asyncio.create_task(
+        run_delegated_agent(
+            request=DelegationRequest(persona="planner", objective="wait"),
+            persona_template="return JSON",
+            model=FunctionModel(model),
+            workspace=tmp_path,
+            parent_run_id="parent-1",
+            policy=_repo_read_policy(),
+            limits=limits_for_profile(CapabilityProfile.repo_read, None),
+            cancellation_token=CancellationToken(),
+        )
+    )
+    await entered.wait()
+    task.cancel()
+
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+
+async def test_failure_logging_uses_only_safe_metadata(tmp_path: Path, caplog: pytest.LogCaptureFixture):
+    """Logging request context or provider failures would disclose delegated task data."""
+    caplog.set_level("INFO", logger=delegation.__name__)
+
+    def model(_messages, _info):
+        raise RuntimeError("provider response: private-context")
+
+    output = await run_delegated_agent(
+        request=DelegationRequest(
+            persona="researcher", objective="private-objective", context="private-context"
+        ),
+        persona_template="return JSON",
+        model=FunctionModel(model),
+        workspace=tmp_path,
+        parent_run_id="parent-1",
+        policy=_context_only_policy(),
+        limits=limits_for_profile(CapabilityProfile.context_only, None),
+    )
+
+    assert output.status == "failed"
+    assert output.summary == "Delegated task failed: RuntimeError."
+    assert "private-objective" not in caplog.text
+    assert "private-context" not in caplog.text
+    record = next(record for record in caplog.records if record.message == "delegated agent finished")
+    assert record.parent_run_id == "parent-1"
+    assert record.child_run_id != record.parent_run_id
+    assert {"objective", "context"}.isdisjoint(record.__dict__)
