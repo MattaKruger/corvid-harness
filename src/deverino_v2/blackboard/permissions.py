@@ -23,7 +23,7 @@ typed (so a new write method can't leak through a hardcoded set).
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Literal
 
 if TYPE_CHECKING:
@@ -75,8 +75,12 @@ class SkillBlackboard:
 
     Built from the facade + permissions. ``ctx.blackboard.memory`` returns the
     real :class:`MemoryRepo` if read is granted, else raises ``PermissionError``.
-    Write-permission is enforced at each repo's ``Writer`` methods (the write
-    path publishes an event), so the check lives with the write, not here.
+
+    A read-only grant returns a ``replace()`` copy with the repo's ``_can_write``
+    gate closed; the ``Writer`` methods raise on it. The copy shares the facade
+    repo's mutable state dict by reference, so it stays a live read model — the
+    repos on :class:`Blackboard` are singletons shared by every skill, so the gate
+    cannot be set on them in place.
     """
 
     def __init__(self, blackboard: Blackboard, permissions: SkillPermissions) -> None:
@@ -91,7 +95,8 @@ class SkillBlackboard:
         if not self._perms.can_read(repo):
             msg = f"skill has {repo}={getattr(self._perms, repo)!r} — cannot read blackboard repo '{repo}'"
             raise PermissionError(msg)
-        return getattr(self._bb, attr)
+        view = getattr(self._bb, attr)
+        return view if self._perms.can_write(repo) else replace(view, _can_write=False)
 
     @property
     def memory(self):
