@@ -64,7 +64,12 @@ async def execute(ctx: SkillContext, arguments: dict[str, Any]) -> str:
 
     top_k = min(int(arguments.get("top_k") or _DEFAULT_TOP_K), _MAX_TOP_K)
     categories = tuple(str(item) for item in arguments.get("categories") or ())
-    filters = QueryFilters(categories=categories) if categories else None
+    paper_ids = tuple(str(item) for item in arguments.get("paper_ids") or ())
+    filters = (
+        QueryFilters(categories=categories, paper_ids=paper_ids)
+        if categories or paper_ids
+        else None
+    )
 
     try:
         papers = await ctx.retrieval.search(

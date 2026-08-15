@@ -1429,3 +1429,40 @@ async def test_search_papers_warns_that_vector_ranking_never_returns_nothing(
 
     assert "does not cover the query" in hybrid
     assert "does not cover the query" not in lexical
+
+
+async def test_search_papers_scopes_a_query_to_named_papers(tmp_path: Path):
+    """paper_ids is what turns corpus search into interrogation of one paper."""
+    from deverino_v2.skills.system_skills.search_papers.skill import execute
+
+    deps = make_deps(tmp_path)
+    retrieval = _StubRetrieval([_paper_result("A Paper")])
+
+    await execute(
+        _search_ctx(deps, retrieval),
+        {"query": "memory eviction", "paper_ids": ["2409.00872v2"]},
+    )
+
+    filters = retrieval.calls[0]["filters"]
+    assert filters.paper_ids == ("2409.00872v2",)
+    assert filters.categories == ()
+
+
+async def test_search_papers_sends_no_filters_when_none_are_given(tmp_path: Path):
+    """An empty QueryFilters would put an empty where-clause on every plain search."""
+    from deverino_v2.skills.system_skills.search_papers.skill import execute
+
+    deps = make_deps(tmp_path)
+    retrieval = _StubRetrieval([_paper_result("A Paper")])
+
+    await execute(_search_ctx(deps, retrieval), {"query": "memory eviction"})
+
+    assert retrieval.calls[0]["filters"] is None
+
+
+def test_search_papers_manifest_advertises_paper_ids(tmp_path: Path):
+    """The model can only send an argument the frontmatter schema declares."""
+    manifest = make_deps(tmp_path).skills.resolve("search_papers")
+
+    assert manifest is not None
+    assert "paper_ids" in manifest.parameters["properties"]

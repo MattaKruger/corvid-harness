@@ -23,6 +23,13 @@ parameters:
       type: array
       items: {type: string}
       description: Restrict to arXiv categories, e.g. ["cs.IR", "cs.CL"].
+    paper_ids:
+      type: array
+      items: {type: string}
+      description: >-
+        Restrict the search to specific papers by versioned arXiv id, e.g.
+        ["2409.00872v2"]. Use this to put a question to one paper whose outline you have
+        already read with `read_paper`.
     top_k:
       type: integer
       description: Number of papers to return (default 5).
@@ -44,6 +51,8 @@ earned its rank.
 - A question about what published work says on a topic.
 - Finding the paper that introduced a method or a term.
 - Checking whether the corpus covers an area before reasoning about it.
+- Interrogating one paper you have already outlined with `read_paper`: pass its versioned id
+  as `paper_ids` and ask where a specific idea lives in it.
 
 ## When not to use
 
