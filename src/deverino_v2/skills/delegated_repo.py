@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import codecs
 import fnmatch
 import os
 from collections.abc import Iterable, Iterator
@@ -23,8 +24,11 @@ _DENIED_PATTERNS = (
     "**/secrets*",
 )
 _MAX_ARGUMENT_CHARS = 256
-_MAX_OUTPUT_CHARS = 20_000
-_MAX_OUTPUT_ITEMS = 2_000
+_MAX_LIST_FIND_ITEMS = 500
+_MAX_SEARCH_ITEMS = 100
+_MAX_READ_FILE_CHARS = 40_000
+_MAX_READ_FILE_ITEMS = 2_000
+_MAX_RESULT_CHARS = 20_000
 _READ_CHUNK_BYTES = 8_192
 _GENERATED_PREFIXES = (
     "// Code generated ",
@@ -160,10 +164,15 @@ def _generated_line(line: str) -> bool:
     return line.lstrip().startswith(_GENERATED_PREFIXES)
 
 
-def _format_result(path: str, rows: Iterable[str], *, truncated: bool) -> str:
-    text, output_truncated = bounded_text(
-        rows, char_limit=_MAX_OUTPUT_CHARS, item_limit=_MAX_OUTPUT_ITEMS
-    )
+def _format_result(
+    path: str,
+    rows: Iterable[str],
+    *,
+    truncated: bool,
+    char_limit: int = _MAX_RESULT_CHARS,
+    item_limit: int = _MAX_LIST_FIND_ITEMS,
+) -> str:
+    text, output_truncated = bounded_text(rows, char_limit=char_limit, item_limit=item_limit)
     returned = text.count("\n")
     was_truncated = truncated or output_truncated
     return f"path={path} returned={returned} truncated={str(was_truncated).lower()}\n{text}"
@@ -208,9 +217,12 @@ def _files_under(
                     raise ToolFailed(f"cannot inspect repository entry: {error}") from error
 
 
-def _text_lines(path: Path, *, byte_limit: int) -> Iterator[tuple[int, str]]:
+def _text_lines(
+    path: Path, *, byte_limit: int, line_limit: int
+) -> Iterator[tuple[int, str]]:
     """Yield decoded, bounded lines while rejecting binary and generated files."""
     buffered = ""
+    decoder = codecs.getincrementaldecoder("utf-8")()
     line_number = 1
     read_bytes = 0
     try:
@@ -227,7 +239,7 @@ def _text_lines(path: Path, *, byte_limit: int) -> Iterator[tuple[int, str]]:
             if b"\x00" in chunk:
                 raise ToolFailed("binary files are not available to delegated tools")
             try:
-                buffered += chunk.decode("utf-8")
+                buffered += decoder.decode(chunk)
             except UnicodeDecodeError as error:
                 raise ToolFailed("binary files are not available to delegated tools") from error
 
@@ -239,11 +251,17 @@ def _text_lines(path: Path, *, byte_limit: int) -> Iterator[tuple[int, str]]:
                 yield line_number, line
                 line_number += 1
 
-            if len(buffered) > _MAX_OUTPUT_CHARS:
+            if len(buffered) > line_limit:
                 raise ToolFailed("repository file contains a line exceeding the output limit")
 
         if read_bytes == byte_limit and handle.read(1):
             raise ToolFailed("repository file exceeds the delegated traversal byte limit")
+        try:
+            buffered += decoder.decode(b"", final=True)
+        except UnicodeDecodeError as error:
+            raise ToolFailed("binary files are not available to delegated tools") from error
+        if len(buffered) > line_limit:
+            raise ToolFailed("repository file contains a line exceeding the output limit")
         if buffered:
             if _generated_line(buffered):
                 raise ToolFailed("generated files are not available to delegated tools")
@@ -253,9 +271,11 @@ def _text_lines(path: Path, *, byte_limit: int) -> Iterator[tuple[int, str]]:
 def _read_file_rows(path: Path, *, byte_limit: int) -> tuple[list[str], bool]:
     rows: list[str] = []
     used = 0
-    for line_number, line in _text_lines(path, byte_limit=byte_limit):
+    for line_number, line in _text_lines(
+        path, byte_limit=byte_limit, line_limit=_MAX_READ_FILE_CHARS
+    ):
         row = f"{line_number}:{line}\n"
-        if len(rows) == _MAX_OUTPUT_ITEMS or used + len(row) > _MAX_OUTPUT_CHARS:
+        if len(rows) == _MAX_READ_FILE_ITEMS or used + len(row) > _MAX_READ_FILE_CHARS:
             return rows, True
         rows.append(row)
         used += len(row)
@@ -291,7 +311,7 @@ def _list_directory(root: Path, raw_path: str, policy: DelegatedToolPolicy) -> s
             except OSError as error:
                 raise ToolFailed(f"cannot inspect repository entry: {error}") from error
             rows.append(f"{relative.as_posix()}{suffix}\n")
-            if len(rows) > _MAX_OUTPUT_ITEMS:
+            if len(rows) > _MAX_LIST_FIND_ITEMS:
                 traversal.truncated = True
                 break
 
@@ -310,7 +330,7 @@ def _find_files(root: Path, raw_path: str, glob: str, policy: DelegatedToolPolic
     for _path, relative in _files_under(root, directory, policy, traversal):
         if fnmatch.fnmatch(relative.as_posix(), glob):
             rows.append(f"{relative.as_posix()}\n")
-            if len(rows) > _MAX_OUTPUT_ITEMS:
+            if len(rows) > _MAX_LIST_FIND_ITEMS:
                 traversal.truncated = True
                 break
     return _format_result(display_path, rows, truncated=traversal.truncated)
@@ -325,10 +345,22 @@ def _read_file(root: Path, raw_path: str, policy: DelegatedToolPolicy) -> str:
     except OSError as error:
         raise ToolFailed(f"cannot stat repository file: {error}") from error
     if size > policy.max_traversal_bytes:
-        return _format_result(display_path, (), truncated=True)
+        return _format_result(
+            display_path,
+            (),
+            truncated=True,
+            char_limit=_MAX_READ_FILE_CHARS,
+            item_limit=_MAX_READ_FILE_ITEMS,
+        )
 
     rows, truncated = _read_file_rows(path, byte_limit=policy.max_traversal_bytes)
-    return _format_result(display_path, rows, truncated=truncated)
+    return _format_result(
+        display_path,
+        rows,
+        truncated=truncated,
+        char_limit=_MAX_READ_FILE_CHARS,
+        item_limit=_MAX_READ_FILE_ITEMS,
+    )
 
 
 def _search_files(
@@ -343,13 +375,25 @@ def _search_files(
     traversal = _Traversal(policy)
     rows: list[str] = []
     for path, relative in _files_under(root, directory, policy, traversal):
-        for line_number, line in _text_lines(path, byte_limit=path.stat().st_size):
+        for line_number, line in _text_lines(
+            path, byte_limit=path.stat().st_size, line_limit=_MAX_RESULT_CHARS
+        ):
             if pattern in line:
                 rows.append(f"{relative.as_posix()}:{line_number}:{line}\n")
-                if len(rows) > _MAX_OUTPUT_ITEMS:
+                if len(rows) > _MAX_SEARCH_ITEMS:
                     traversal.truncated = True
-                    return _format_result(display_path, rows, truncated=True)
-    return _format_result(display_path, rows, truncated=traversal.truncated)
+                    return _format_result(
+                        display_path,
+                        rows,
+                        truncated=True,
+                        item_limit=_MAX_SEARCH_ITEMS,
+                    )
+    return _format_result(
+        display_path,
+        rows,
+        truncated=traversal.truncated,
+        item_limit=_MAX_SEARCH_ITEMS,
+    )
 
 
 def _run_operation(

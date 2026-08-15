@@ -292,3 +292,58 @@ async def test_list_directory_uses_relative_citations_and_bounded_headers(tmp_pa
     assert "path=. returned=1 truncated=false" in response
     assert "notes.txt" in response
     assert str(tmp_path) not in response
+
+
+async def test_list_directory_caps_results_at_500_rows(tmp_path: Path):
+    """Raising the directory result cap would exceed the repository tool contract."""
+    for index in range(501):
+        (tmp_path / f"entry-{index:03}.txt").write_text("x")
+
+    response = await _call_repo_tool(tmp_path, "list_directory", {"path": "."})
+
+    assert "path=. returned=500 truncated=true" in response
+
+
+async def test_find_files_caps_results_at_500_rows(tmp_path: Path):
+    """Raising the find result cap would exceed the repository tool contract."""
+    for index in range(501):
+        (tmp_path / f"entry-{index:03}.txt").write_text("x")
+
+    response = await _call_repo_tool(
+        tmp_path, "find_files", {"path": ".", "glob": "*.txt"}
+    )
+
+    assert "path=. returned=500 truncated=true" in response
+
+
+async def test_search_files_caps_matches_at_100_rows(tmp_path: Path):
+    """Returning more than 100 matches would exceed the search result contract."""
+    (tmp_path / "matches.txt").write_text("needle\n" * 101)
+
+    response = await _call_repo_tool(
+        tmp_path, "search_files", {"path": ".", "pattern": "needle"}
+    )
+
+    assert "path=. returned=100 truncated=true" in response
+
+
+async def test_read_file_keeps_a_39000_character_line(tmp_path: Path):
+    """Reducing read output to 20,000 characters would drop this valid text line."""
+    source = tmp_path / "wide.txt"
+    source.write_text("x" * 39_000)
+
+    response = await _call_repo_tool(tmp_path, "read_file", {"path": "wide.txt"})
+
+    assert "path=wide.txt returned=1 truncated=false" in response
+    assert f"1:{'x' * 39_000}" in response
+
+
+async def test_read_file_decodes_utf8_split_across_chunks(tmp_path: Path):
+    """Stateless chunk decoding would reject a valid multibyte UTF-8 character."""
+    source = tmp_path / "split-utf8.txt"
+    source.write_bytes(b"x" * 8_191 + "é\n".encode())
+
+    response = await _call_repo_tool(tmp_path, "read_file", {"path": "split-utf8.txt"})
+
+    assert "path=split-utf8.txt returned=1 truncated=false" in response
+    assert response.endswith("é\n")
