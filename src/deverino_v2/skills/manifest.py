@@ -70,11 +70,11 @@ def _split_frontmatter(text: str) -> tuple[dict[str, Any], str]:
     ``ValueError`` if the fences are absent or not terminated.
     """
     stripped = text.lstrip()
-    if not stripped.startswith("---"):
+    lines = stripped.splitlines()
+    if not lines or lines[0].strip() != "---":
         raise ValueError(
             "SKILL.md has no frontmatter: expected a leading `---` fence delimiting YAML"
         )
-    lines = stripped.splitlines()
     # line 0 is the opening "---"; find the closing fence.
     close_idx: int | None = None
     for i in range(1, len(lines)):

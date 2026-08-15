@@ -201,6 +201,37 @@ def test_repo_tool_inventory_is_exact_and_timed_out():
     assert all(tool.timeout == 15 for tool in tools)
 
 
+async def test_repo_tool_schemas_expose_the_documented_read_contracts(tmp_path: Path):
+    """Changing tool argument names or defaults would break delegated tool calls."""
+    schemas: dict[str, dict[str, object]] = {}
+
+    def model(_messages, info):
+        schemas.update(
+            {
+                tool.name: tool.parameters_json_schema
+                for tool in info.function_tools
+            }
+        )
+        return ModelResponse(parts=[TextPart(content='{"status":"completed","summary":"ok"}')])
+
+    agent = Agent(
+        FunctionModel(model),
+        deps_type=DelegatedDeps,
+        output_type=DelegatedTaskOutput,
+        tools=build_repo_read_tools(),
+    )
+    await agent.run("inspect", deps=_repo_deps(tmp_path))
+
+    assert schemas["find_files"]["required"] == ["pattern"]
+    assert schemas["find_files"]["properties"]["path"]["default"] == "."
+    assert schemas["read_file"]["required"] == ["path"]
+    assert schemas["read_file"]["properties"]["offset"]["default"] == 0
+    assert schemas["read_file"]["properties"]["limit"]["default"] == 2_000
+    assert schemas["search_files"]["required"] == ["pattern"]
+    assert schemas["search_files"]["properties"]["path"]["default"] == "."
+    assert schemas["search_files"]["properties"]["include_glob"]["default"] == "*"
+
+
 @pytest.mark.parametrize("path", ["../outside", "/tmp/outside"])
 async def test_repo_tools_reject_non_relative_paths(tmp_path: Path, path: str):
     """Removing relative-path validation would expose files outside the delegated root."""
@@ -289,7 +320,7 @@ async def test_find_files_stops_at_the_traversal_entry_cap(tmp_path: Path):
         (tmp_path / f"file-{index}.txt").write_text("x")
 
     response = await _call_repo_tool(
-        tmp_path, "find_files", {"path": ".", "glob": "*.txt"}, max_entries=2
+        tmp_path, "find_files", {"path": ".", "pattern": "*.txt"}, max_entries=2
     )
 
     assert "path=. returned=2 truncated=true" in response
@@ -322,7 +353,7 @@ async def test_find_files_caps_results_at_500_rows(tmp_path: Path):
         (tmp_path / f"entry-{index:03}.txt").write_text("x")
 
     response = await _call_repo_tool(
-        tmp_path, "find_files", {"path": ".", "glob": "*.txt"}
+        tmp_path, "find_files", {"path": ".", "pattern": "*.txt"}
     )
 
     assert "path=. returned=500 truncated=true" in response
@@ -348,6 +379,58 @@ async def test_read_file_keeps_a_39000_character_line(tmp_path: Path):
 
     assert "path=wide.txt returned=1 truncated=false" in response
     assert f"1:{'x' * 39_000}" in response
+
+
+async def test_read_file_honors_offset_and_limit(tmp_path: Path):
+    """Ignoring exposed pagination would return more repository content than requested."""
+    source = tmp_path / "lines.txt"
+    source.write_text("one\ntwo\nthree\n")
+
+    response = await _call_repo_tool(
+        tmp_path, "read_file", {"path": "lines.txt", "offset": 1, "limit": 1}
+    )
+
+    assert "path=lines.txt returned=1 truncated=true" in response
+    assert "2:two" in response
+    assert "1:one" not in response
+    assert "3:three" not in response
+
+
+async def test_search_files_honors_include_glob(tmp_path: Path):
+    """Ignoring the file filter would search files outside the requested glob."""
+    (tmp_path / "included.py").write_text("needle\n")
+    (tmp_path / "excluded.txt").write_text("needle\n")
+
+    response = await _call_repo_tool(
+        tmp_path,
+        "search_files",
+        {"pattern": "needle", "include_glob": "*.py"},
+    )
+
+    assert "included.py:1:needle" in response
+    assert "excluded.txt:1:needle" not in response
+
+
+async def test_result_character_budget_includes_list_header(tmp_path: Path):
+    """A result header must consume the same bounded tool-output budget as rows."""
+    for index in range(500):
+        (tmp_path / f"{'x' * 190}-{index:03}.txt").write_text("x")
+
+    response = await _call_repo_tool(tmp_path, "find_files", {"pattern": "*.txt"})
+
+    assert len(response) <= 20_000
+    assert "truncated=true" in response
+
+
+async def test_result_character_budget_includes_read_header(tmp_path: Path):
+    """A read response must reserve its header before accepting file rows."""
+    source = tmp_path / ("d" * 200)
+    source.write_text(f"{'x' * 19_900}\n{'x' * 19_900}\n")
+
+    response = await _call_repo_tool(tmp_path, "read_file", {"path": source.name})
+
+    assert len(response) <= 40_000
+    assert "truncated=true" in response
 
 
 async def test_read_file_decodes_utf8_split_across_chunks(tmp_path: Path):
@@ -424,6 +507,57 @@ async def test_context_only_child_has_no_function_tools(tmp_path: Path):
 
     assert output.status == "completed"
     assert observed == [[]]
+
+
+async def test_oversized_supplied_limits_block_before_invoking_the_model(tmp_path: Path):
+    """Run callers cannot grant tools beyond the effective context-only profile."""
+    calls = 0
+
+    def model(_messages, _info):
+        nonlocal calls
+        calls += 1
+        return ModelResponse(parts=[TextPart(content='{"status":"completed","summary":"wrong"}')])
+
+    output = await run_delegated_agent(
+        request=DelegationRequest(persona="researcher", objective="summarize"),
+        persona_template="return JSON",
+        model=FunctionModel(model),
+        workspace=tmp_path,
+        parent_run_id="parent-1",
+        policy=_context_only_policy(),
+        limits=replace(
+            limits_for_profile(CapabilityProfile.context_only, None), max_tool_calls=1
+        ),
+    )
+
+    assert output.status == "blocked"
+    assert calls == 0
+
+
+async def test_narrower_supplied_limits_remain_usable(tmp_path: Path):
+    """Lower caller limits retain the effective profile's authority without widening it."""
+    output = await run_delegated_agent(
+        request=DelegationRequest(persona="researcher", objective="summarize"),
+        persona_template="return JSON",
+        model=FunctionModel(
+            lambda _messages, _info: ModelResponse(
+                parts=[TextPart(content='{"status":"completed","summary":"ok"}')]
+            )
+        ),
+        workspace=tmp_path,
+        parent_run_id="parent-1",
+        policy=_context_only_policy(),
+        limits=replace(
+            limits_for_profile(CapabilityProfile.context_only, None),
+            max_model_requests=1,
+            timeout_seconds=1.0,
+            tool_timeout_seconds=1.0,
+            max_output_tokens=10,
+            max_serialized_output_chars=100,
+        ),
+    )
+
+    assert output.status == "completed"
 
 
 async def test_policy_denial_blocks_without_invoking_the_model(tmp_path: Path):

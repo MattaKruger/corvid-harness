@@ -159,6 +159,36 @@ def _log_outcome(
     )
 
 
+
+
+def _limits_exceed_profile_maxima(
+    limits: DelegatedRunLimits, profile: CapabilityProfile
+) -> bool:
+    """Return whether caller-supplied limits exceed the closed profile ceilings."""
+    maximum = limits_for_profile(profile, None)
+    return any(
+        supplied > permitted
+        for supplied, permitted in zip(
+            (
+                limits.max_model_requests,
+                limits.max_tool_calls,
+                limits.timeout_seconds,
+                limits.tool_timeout_seconds,
+                limits.max_output_tokens,
+                limits.max_serialized_output_chars,
+            ),
+            (
+                maximum.max_model_requests,
+                maximum.max_tool_calls,
+                maximum.timeout_seconds,
+                maximum.tool_timeout_seconds,
+                maximum.max_output_tokens,
+                maximum.max_serialized_output_chars,
+            ),
+            strict=True,
+        )
+    )
+
 async def run_delegated_agent(
     *,
     request: DelegationRequest,
@@ -180,6 +210,20 @@ async def run_delegated_agent(
     except PolicyDenied:
         output = DelegatedTaskOutput(
             status="blocked", summary="Delegated task blocked by capability policy."
+        )
+        _log_outcome(
+            parent_run_id=parent_run_id,
+            child_run_id=child_run_id,
+            persona=request.persona,
+            profile=effective_profile,
+            outcome=output.status,
+            elapsed_seconds=time.perf_counter() - started_at,
+        )
+        return output
+
+    if _limits_exceed_profile_maxima(limits, effective_profile):
+        output = DelegatedTaskOutput(
+            status="blocked", summary="Delegated task blocked by runtime limits."
         )
         _log_outcome(
             parent_run_id=parent_run_id,

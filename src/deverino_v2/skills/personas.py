@@ -25,6 +25,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
+from yaml import YAMLError
+
 from .delegation import CapabilityProfile
 from .manifest import _split_frontmatter
 
@@ -102,10 +104,12 @@ def _delegation_metadata(
 
 
 def _resolved_from_text(text: str, source: Path) -> ResolvedPersona:
-    """Parse one persona while preserving the plain-text compatibility path."""
+    """Parse one persona while preserving only genuine plain-text compatibility."""
     try:
         frontmatter, body = _split_frontmatter(text)
-    except ValueError:
+    except (ValueError, YAMLError) as error:
+        if text.lstrip().startswith("---"):
+            raise ValueError(f"persona {source}: invalid frontmatter") from error
         return ResolvedPersona(
             body=text.strip(), persona_requested_profile=None, max_tool_calls=None
         )
@@ -125,7 +129,7 @@ def _parse(text: str, source: Path) -> PersonaManifest | None:
     """
     try:
         frontmatter, body = _split_frontmatter(text)
-    except ValueError:
+    except (ValueError, YAMLError):
         return None
     profile, max_tool_calls = _delegation_metadata(frontmatter, source)
     name = frontmatter.get("name")

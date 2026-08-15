@@ -8,7 +8,9 @@ import fnmatch
 import os
 from collections.abc import Iterable, Iterator
 from pathlib import Path, PurePath, PureWindowsPath
+from typing import Annotated
 
+from pydantic import Field
 from pydantic_ai import RunContext, Tool
 from pydantic_ai.exceptions import ToolFailed
 
@@ -136,6 +138,8 @@ def _relative_display_path(raw_path: str) -> str:
 def _resolve_request_path(
     root: Path, raw_path: str, policy: DelegatedToolPolicy
 ) -> tuple[Path, str]:
+    if len(raw_path) > _MAX_ARGUMENT_CHARS:
+        raise ToolFailed("path must be at most 256 characters")
     requested = PurePath(raw_path)
     if _is_policy_denied(requested, policy):
         raise ToolFailed("path is denied by delegated repository policy")
@@ -172,10 +176,22 @@ def _format_result(
     char_limit: int = _MAX_RESULT_CHARS,
     item_limit: int = _MAX_LIST_FIND_ITEMS,
 ) -> str:
-    text, output_truncated = bounded_text(rows, char_limit=char_limit, item_limit=item_limit)
-    returned = text.count("\n")
+    """Format a bounded result whose header consumes its output budget."""
+    provisional_text, provisional_output_truncated = bounded_text(
+        rows, char_limit=char_limit, item_limit=item_limit
+    )
+    provisional_header = (
+        f"path={path} returned={provisional_text.count(chr(10))} "
+        f"truncated={str(truncated or provisional_output_truncated).lower()}\n"
+    )
+    text, output_truncated = bounded_text(
+        rows,
+        char_limit=max(0, char_limit - len(provisional_header)),
+        item_limit=item_limit,
+    )
     was_truncated = truncated or output_truncated
-    return f"path={path} returned={returned} truncated={str(was_truncated).lower()}\n{text}"
+    header = f"path={path} returned={text.count(chr(10))} truncated={str(was_truncated).lower()}\n"
+    return f"{header}{text}"
 
 
 def _entry_size(entry: os.DirEntry[str]) -> int:
@@ -268,14 +284,20 @@ def _text_lines(
             yield line_number, buffered.removesuffix("\r")
 
 
-def _read_file_rows(path: Path, *, byte_limit: int) -> tuple[list[str], bool]:
+def _read_file_rows(
+    path: Path, *, byte_limit: int, offset: int, limit: int
+) -> tuple[list[str], bool]:
     rows: list[str] = []
     used = 0
     for line_number, line in _text_lines(
         path, byte_limit=byte_limit, line_limit=_MAX_READ_FILE_CHARS
     ):
+        if line_number <= offset:
+            continue
+        if len(rows) == limit:
+            return rows, True
         row = f"{line_number}:{line}\n"
-        if len(rows) == _MAX_READ_FILE_ITEMS or used + len(row) > _MAX_READ_FILE_CHARS:
+        if used + len(row) > _MAX_READ_FILE_CHARS:
             return rows, True
         rows.append(row)
         used += len(row)
@@ -318,9 +340,9 @@ def _list_directory(root: Path, raw_path: str, policy: DelegatedToolPolicy) -> s
     return _format_result(display_path, rows, truncated=traversal.truncated)
 
 
-def _find_files(root: Path, raw_path: str, glob: str, policy: DelegatedToolPolicy) -> str:
-    if len(glob) > _MAX_ARGUMENT_CHARS:
-        raise ToolFailed("glob must be at most 256 characters")
+def _find_files(root: Path, raw_path: str, pattern: str, policy: DelegatedToolPolicy) -> str:
+    if len(pattern) > _MAX_ARGUMENT_CHARS:
+        raise ToolFailed("pattern must be at most 256 characters")
     directory, display_path = _resolve_request_path(root, raw_path, policy)
     if not directory.is_dir():
         raise ToolFailed("find_files requires a directory path")
@@ -328,7 +350,7 @@ def _find_files(root: Path, raw_path: str, glob: str, policy: DelegatedToolPolic
     traversal = _Traversal(policy)
     rows: list[str] = []
     for _path, relative in _files_under(root, directory, policy, traversal):
-        if fnmatch.fnmatch(relative.as_posix(), glob):
+        if fnmatch.fnmatch(relative.as_posix(), pattern):
             rows.append(f"{relative.as_posix()}\n")
             if len(rows) > _MAX_LIST_FIND_ITEMS:
                 traversal.truncated = True
@@ -336,7 +358,13 @@ def _find_files(root: Path, raw_path: str, glob: str, policy: DelegatedToolPolic
     return _format_result(display_path, rows, truncated=traversal.truncated)
 
 
-def _read_file(root: Path, raw_path: str, policy: DelegatedToolPolicy) -> str:
+def _read_file(
+    root: Path, raw_path: str, offset: int, limit: int, policy: DelegatedToolPolicy
+) -> str:
+    if offset < 0:
+        raise ToolFailed("offset must be non-negative")
+    if not 0 < limit <= _MAX_READ_FILE_ITEMS:
+        raise ToolFailed("limit must be between 1 and 2000")
     path, display_path = _resolve_request_path(root, raw_path, policy)
     if not path.is_file():
         raise ToolFailed("read_file requires a regular file path")
@@ -350,24 +378,35 @@ def _read_file(root: Path, raw_path: str, policy: DelegatedToolPolicy) -> str:
             (),
             truncated=True,
             char_limit=_MAX_READ_FILE_CHARS,
-            item_limit=_MAX_READ_FILE_ITEMS,
+            item_limit=limit,
         )
 
-    rows, truncated = _read_file_rows(path, byte_limit=policy.max_traversal_bytes)
+    rows, truncated = _read_file_rows(
+        path,
+        byte_limit=policy.max_traversal_bytes,
+        offset=offset,
+        limit=limit,
+    )
     return _format_result(
         display_path,
         rows,
         truncated=truncated,
         char_limit=_MAX_READ_FILE_CHARS,
-        item_limit=_MAX_READ_FILE_ITEMS,
+        item_limit=limit,
     )
 
 
 def _search_files(
-    root: Path, raw_path: str, pattern: str, policy: DelegatedToolPolicy
+    root: Path,
+    raw_path: str,
+    pattern: str,
+    include_glob: str,
+    policy: DelegatedToolPolicy,
 ) -> str:
     if len(pattern) > _MAX_ARGUMENT_CHARS:
         raise ToolFailed("pattern must be at most 256 characters")
+    if len(include_glob) > _MAX_ARGUMENT_CHARS:
+        raise ToolFailed("include_glob must be at most 256 characters")
     directory, display_path = _resolve_request_path(root, raw_path, policy)
     if not directory.is_dir():
         raise ToolFailed("search_files requires a directory path")
@@ -375,6 +414,8 @@ def _search_files(
     traversal = _Traversal(policy)
     rows: list[str] = []
     for path, relative in _files_under(root, directory, policy, traversal):
+        if not fnmatch.fnmatch(relative.as_posix(), include_glob):
+            continue
         for line_number, line in _text_lines(
             path, byte_limit=path.stat().st_size, line_limit=_MAX_RESULT_CHARS
         ):
@@ -397,13 +438,13 @@ def _search_files(
 
 
 def _run_operation(
-    operation, workspace_root: Path, policy: DelegatedToolPolicy, arguments: tuple[str, ...]
+    operation, workspace_root: Path, policy: DelegatedToolPolicy, arguments: tuple[object, ...]
 ) -> str:
     return operation(_validated_root(workspace_root, policy), *arguments, policy)
 
 
 async def _run_tool(
-    ctx: RunContext[DelegatedDeps], operation, *arguments: str
+    ctx: RunContext[DelegatedDeps], operation, *arguments: object
 ) -> str:
     try:
         workspace_root, policy = _policy_inputs(ctx)
@@ -418,22 +459,30 @@ async def list_directory(ctx: RunContext[DelegatedDeps], path: str = ".") -> str
 
 
 async def find_files(
-    ctx: RunContext[DelegatedDeps], path: str = ".", glob: str = "*"
+    ctx: RunContext[DelegatedDeps], pattern: str, path: str = "."
 ) -> str:
-    """Find repository files below a delegated relative directory by glob."""
-    return await _run_tool(ctx, _find_files, path, glob)
+    """Find repository files below a delegated relative directory by glob pattern."""
+    return await _run_tool(ctx, _find_files, path, pattern)
 
 
-async def read_file(ctx: RunContext[DelegatedDeps], path: str) -> str:
+async def read_file(
+    ctx: RunContext[DelegatedDeps],
+    path: str,
+    offset: Annotated[int, Field(ge=0)] = 0,
+    limit: Annotated[int, Field(ge=1, le=_MAX_READ_FILE_ITEMS)] = _MAX_READ_FILE_ITEMS,
+) -> str:
     """Read a bounded UTF-8 repository file at a delegated relative path."""
-    return await _run_tool(ctx, _read_file, path)
+    return await _run_tool(ctx, _read_file, path, offset, limit)
 
 
 async def search_files(
-    ctx: RunContext[DelegatedDeps], pattern: str, path: str = "."
+    ctx: RunContext[DelegatedDeps],
+    pattern: str,
+    path: str = ".",
+    include_glob: str = "*",
 ) -> str:
-    """Search repository text files for a literal pattern below a relative directory."""
-    return await _run_tool(ctx, _search_files, path, pattern)
+    """Search literal text in matching repository files below a relative directory."""
+    return await _run_tool(ctx, _search_files, path, pattern, include_glob)
 
 
 def build_repo_read_tools() -> list[Tool[DelegatedDeps]]:

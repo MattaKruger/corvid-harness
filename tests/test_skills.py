@@ -836,6 +836,28 @@ def test_resolve_persona_preserves_plain_text_personas(tmp_path: Path):
     assert resolved.max_tool_calls is None
     assert persona_body(tmp_path, "legacy") == "plain persona body"
 
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "---\nname: planner\n",
+        "--- not-a-fence\nname: planner\n---\nbody\n",
+    ],
+)
+def test_resolve_persona_rejects_unterminated_or_malformed_frontmatter(
+    tmp_path: Path, text: str
+):
+    """A fence signals frontmatter, so invalid fenced personas cannot become legacy text."""
+    from deverino_v2.skills import resolve_persona
+
+    root = tmp_path / "deverino" / "personas"
+    root.mkdir(parents=True)
+    source = root / "planner.md"
+    source.write_text(text)
+
+    with pytest.raises(ValueError, match=rf"{source}.*frontmatter"):
+        resolve_persona(tmp_path, "planner")
+
 def test_list_personas_empty_when_no_personas(tmp_path: Path):
     """With no bundled + no workspace personas, the listing says so (no error)."""
     import deverino_v2.skills.personas as personas_mod
