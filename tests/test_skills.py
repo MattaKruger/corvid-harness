@@ -1466,3 +1466,149 @@ def test_search_papers_manifest_advertises_paper_ids(tmp_path: Path):
 
     assert manifest is not None
     assert "paper_ids" in manifest.parameters["properties"]
+
+
+# --- read_paper --------------------------------------------------------------
+
+_TITLE = "SAGE: Self-evolving Agents"
+
+
+def _corpus(tmp_path: Path, *, sections=None, versions=(2,), abstract="An abstract."):
+    """Write a manifest + parsed cache under tmp_path's corpus root.
+
+    Section paths are given as the part *after* the shared title root; the fixture prefixes
+    the title so the render-side strip has something to remove. An empty path means the
+    title-only section every real paper opens with.
+    """
+    from deverino_v2.documents.ingest import corpus_root
+    from deverino_v2.documents.manifest import CorpusManifest
+    from deverino_v2.documents.models import PaperMetadata, ParsedDocument, Section
+
+    pairs = sections or [("", "Title block."), ("1 Introduction", "Intro.")]
+    manifest = CorpusManifest(corpus_root(tmp_path))
+    for version in versions:
+        paper = PaperMetadata(
+            paper_id="2409.00872",
+            version=version,
+            title=_TITLE,
+            categories=("cs.CL",),
+            abstract=abstract,
+        )
+        manifest.add(paper)
+        manifest.advance(paper.versioned_id, "parsed", parser="pymupdf4llm")
+        manifest.write_parsed(
+            paper.versioned_id,
+            ParsedDocument(
+                paper_id=paper.paper_id,
+                version=version,
+                sections=tuple(
+                    Section(path=_TITLE if not path else f"{_TITLE} > {path}", text=text)
+                    for path, text in pairs
+                ),
+            ),
+        )
+    manifest.save()
+    return manifest
+
+
+def _read_paper_ctx(deps: Deps, **arguments):
+    from deverino_v2.blackboard.permissions import SkillBlackboard, SkillPermissions
+    from deverino_v2.skills import SkillContext
+
+    return SkillContext(
+        workspace=deps.workspace,
+        bus=deps.bus,
+        state=deps.state,
+        skills=deps.skills,
+        run_id="t",
+        skill_name="read_paper",
+        arguments=arguments,
+        blackboard=SkillBlackboard(deps.blackboard, SkillPermissions.from_mapping(None)),
+        retrieval=deps.retrieval,
+    )
+
+
+async def test_read_paper_outline_strips_the_shared_title_prefix(tmp_path: Path):
+    """An outline of 36 lines each carrying a 70-char title prefix is unreadable."""
+    from deverino_v2.skills.system_skills.read_paper.skill import execute
+
+    deps = make_deps(tmp_path)
+    _corpus(tmp_path, sections=[("", "Title block."), ("3 Method > 3.1 Memory", "Mem.")])
+
+    result = await execute(_read_paper_ctx(deps), {"paper_id": "2409.00872v2"})
+
+    assert "3 Method > 3.1 Memory" in result
+    assert f"{_TITLE} > 3 Method" not in result
+    assert "Front Matter" in result  # the title-only section keeps an addressable label
+    assert "arXiv:2409.00872v2" in result
+    assert "An abstract." in result
+    assert "(4 chars)" in result  # per-section counts are the parse-quality signal
+
+
+async def test_read_paper_outline_disambiguates_repeated_paths(tmp_path: Path):
+    """85 sections in 8 corpus papers share a path; without this they are unreachable."""
+    from deverino_v2.skills.system_skills.read_paper.skill import execute
+
+    deps = make_deps(tmp_path)
+    _corpus(tmp_path, sections=[("D Reference > }", "First."), ("D Reference > }", "Second.")])
+
+    result = await execute(_read_paper_ctx(deps), {"paper_id": "2409.00872v2"})
+
+    assert "D Reference > } (2)" in result
+
+
+async def test_read_paper_resolves_a_bare_id_and_states_the_version(tmp_path: Path):
+    from deverino_v2.skills.system_skills.read_paper.skill import execute
+
+    deps = make_deps(tmp_path)
+    _corpus(tmp_path)
+
+    result = await execute(_read_paper_ctx(deps), {"paper_id": "2409.00872"})
+
+    assert "arXiv:2409.00872v2" in result
+
+
+async def test_read_paper_lists_versions_rather_than_guessing(tmp_path: Path):
+    from deverino_v2.skills.system_skills.read_paper.skill import execute
+
+    deps = make_deps(tmp_path)
+    _corpus(tmp_path, versions=(1, 2))
+
+    result = await execute(_read_paper_ctx(deps), {"paper_id": "2409.00872"})
+
+    assert "2409.00872v1" in result
+    assert "2409.00872v2" in result
+    assert "An abstract." not in result  # nothing was read
+
+
+async def test_read_paper_reports_an_unknown_paper_without_raising(tmp_path: Path):
+    from deverino_v2.skills.system_skills.read_paper.skill import execute
+
+    deps = make_deps(tmp_path)
+    _corpus(tmp_path)
+
+    result = await execute(_read_paper_ctx(deps), {"paper_id": "1234.56789"})
+
+    assert "not in the corpus" in result
+    assert "search_papers" in result
+
+
+async def test_read_paper_reports_a_missing_parse_and_points_at_the_index(tmp_path: Path):
+    from deverino_v2.documents.ingest import corpus_root
+    from deverino_v2.skills.system_skills.read_paper.skill import execute
+
+    deps = make_deps(tmp_path)
+    _corpus(tmp_path)
+    (corpus_root(tmp_path) / "parsed" / "2409.00872v2.json").unlink()
+
+    result = await execute(_read_paper_ctx(deps), {"paper_id": "2409.00872v2"})
+
+    assert "no parsed text" in result
+    assert "paper_ids" in result
+
+
+async def test_read_paper_requires_a_paper_id(tmp_path: Path):
+    from deverino_v2.skills.system_skills.read_paper.skill import execute
+
+    with pytest.raises(ValueError, match="paper_id"):
+        await execute(_read_paper_ctx(make_deps(tmp_path)), {"paper_id": " "})
