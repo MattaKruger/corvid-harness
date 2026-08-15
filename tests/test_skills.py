@@ -1704,3 +1704,64 @@ async def test_read_paper_caps_a_runaway_section(tmp_path: Path):
     assert len(result) < _SECTION_CHARS + 1_000
     assert "truncated" in result
     assert "paper_ids" in result  # the marker names the way to get the rest
+
+
+# --- paper_to_implementation -------------------------------------------------
+
+
+def test_paper_to_implementation_is_knowledge_not_a_tool(tmp_path: Path):
+    """A knowledge skill is served by read_skill and never registered as a tool."""
+    deps = make_deps(tmp_path)
+
+    manifest = deps.skills.knowledge("paper_to_implementation")
+
+    assert manifest is not None
+    assert manifest.type == "knowledge"
+    assert "paper_to_implementation" not in {t.name for t in deps.skills.build_tools()}
+    assert "read_skill(name)" in deps.skills.catalog_text()
+
+
+def test_paper_to_implementation_names_the_tool_at_every_step(tmp_path: Path):
+    """The procedure is only useful if it names what to call; assert on the body directly."""
+    manifest = make_deps(tmp_path).skills.knowledge("paper_to_implementation")
+
+    assert manifest is not None
+    for named in ("search_papers", "read_paper", "paper_ids", "remember", "docs/"):
+        assert named in manifest.body
+
+
+def test_read_skill_serves_the_paper_workflow(tmp_path: Path):
+    """The 4d path reaches the procedure with no callable tool involved."""
+    deps = make_deps(tmp_path)
+    agent = build_agent(deps, model="test")
+    step = {"i": 0}
+
+    async def model(messages, info):
+        step["i"] += 1
+        if step["i"] == 1:
+            return ModelResponse(
+                parts=[ToolCallPart(tool_name="load_capability", args={"id": "skills"})]
+            )
+        if step["i"] == 2:
+            return ModelResponse(
+                parts=[
+                    ToolCallPart(
+                        tool_name="read_skill", args={"name": "paper_to_implementation"}
+                    )
+                ]
+            )
+        return ModelResponse(parts=[TextPart(content="done")])
+
+    with agent.override(model=FunctionModel(model)):
+        agent.run_sync("how do I turn a paper into a design doc", deps=deps)
+
+    returns = [
+        e.event
+        for e in deps.bus.store._events
+        if isinstance(e.event, ToolReturned) and e.event.tool_name == "read_skill"
+    ]
+    assert returns, "read_skill produced no ToolReturned event"
+    assert returns[0].failed is False
+    # `ToolReturned.result` is truncated at `_MAX_PAYLOAD = 2000` (`events/base.py:27`), so
+    # assert on the opening of the body here and on the whole of it in the test above.
+    assert "search_papers" in returns[0].result
