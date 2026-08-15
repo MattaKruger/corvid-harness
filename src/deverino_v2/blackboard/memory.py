@@ -31,7 +31,9 @@ class MemoryRepo:
     Multi-session internally (``_values[session_id][key]``); ``read``/``write``
     use :attr:`session_id` (the current conversation), set by the blackboard.
     ``write`` is the skill-facing ``Writer`` — it publishes an event, it does not
-    mutate state directly. Write permission is enforced here (the write path).
+    mutate state directly. ``_can_write`` gates it; the facade's repo is always
+    writable and :class:`SkillBlackboard` hands a skill a gate-closed copy when the
+    manifest grants only ``read``.
     """
 
     bus: EventBus

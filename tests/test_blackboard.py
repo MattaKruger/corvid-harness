@@ -160,9 +160,27 @@ async def test_skill_blackboard_grants_read_view():
 
 
 async def test_skill_blackboard_read_only_cannot_write():
+    # The gate is closed on the view a skill receives, not on the facade's repo —
+    # that one is shared by every skill and stays writable.
     store, bus, bb = await _blackboard()
-    perms = SkillPermissions.from_mapping({"memory": "read"})
-    # Wire the repo's write gate from the permission (mirrors how make_deps wires it).
-    bb.memory._can_write = perms.can_write("memory")  # type: ignore[attr-defined]
+    view = SkillBlackboard(bb, SkillPermissions.from_mapping({"memory": "read"}))
     with pytest.raises(PermissionError):
-        await bb.memory.write("k", "v")
+        await view.memory.write("k", "v")
+    await bb.memory.write("k", "v")
+    assert await view.memory.read("k") == "v"
+
+
+async def test_skill_blackboard_read_only_state_cannot_write():
+    store, bus, bb = await _blackboard()
+    view = SkillBlackboard(bb, SkillPermissions.from_mapping({"state": "read"}))
+    with pytest.raises(PermissionError):
+        await view.state.append("notes", "x")
+    with pytest.raises(PermissionError):
+        await view.state.set_fact("k", "v")
+
+
+async def test_skill_blackboard_read_write_view_can_write():
+    store, bus, bb = await _blackboard()
+    view = SkillBlackboard(bb, SkillPermissions.from_mapping({"memory": "read_write"}))
+    await view.memory.write("k", "v")
+    assert await bb.memory.read("k") == "v"
