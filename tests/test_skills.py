@@ -619,6 +619,49 @@ async def test_delegate_task_memory_write_denied_still_returns_result(tmp_path: 
     result = await execute(ctx, {"persona": "web_researcher", "objective": "summarize X", "use_mock": True})
     assert json.loads(result)["status"] == "completed"
     assert await deps.blackboard.memory.read("delegate_task:web_researcher") is None
+
+
+async def test_delegate_task_rejects_escalating_access_without_model_call(tmp_path: Path, monkeypatch):
+    """Denied caller access never creates a delegated child."""
+    from deverino_v2.skills.system_skills.delegate_task.skill import execute
+
+    called = False
+
+    async def unexpected_run(**_kwargs):
+        nonlocal called
+        called = True
+        raise AssertionError("a denied delegation must not create a child")
+
+    monkeypatch.setattr(
+        "deverino_v2.skills.system_skills.delegate_task.skill.run_delegated_agent",
+        unexpected_run,
+    )
+    result = await execute(
+        _delegate_ctx(make_deps(tmp_path)),
+        {"persona": "unknown", "objective": "inspect", "access": "repo_read", "use_mock": True},
+    )
+
+    assert json.loads(result)["status"] == "blocked"
+    assert called is False
+
+
+async def test_delegate_task_returns_result_when_memory_record_is_too_large(
+    tmp_path: Path, monkeypatch
+):
+    """Memory persistence failure leaves a completed delegated result intact."""
+    from deverino_v2.blackboard.memory import MemoryRepo
+    from deverino_v2.skills.system_skills.delegate_task.skill import execute
+
+    async def reject_oversized_record(_self, _key: str, _payload: str) -> None:
+        raise ValueError("memory record exceeds its size limit")
+
+    monkeypatch.setattr(MemoryRepo, "write", reject_oversized_record)
+    result = await execute(
+        _delegate_ctx(make_deps(tmp_path)),
+        {"persona": "researcher", "objective": "summarize", "use_mock": True},
+    )
+
+    assert json.loads(result)["status"] == "completed"
 async def test_delegate_task_execute_requires_persona_and_objective(tmp_path: Path):
     """execute raises ValueError on a missing required argument (contract pin)."""
     from deverino_v2.skills.system_skills.delegate_task.skill import execute
