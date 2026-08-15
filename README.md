@@ -151,8 +151,9 @@ network call.
 
 ## arXiv → Vespa retrieval
 
-An optional corpus the agent searches through the `search_papers` skill. Nothing else in
-the harness depends on it; skip this section to run the agent alone.
+An optional corpus the agent searches through the `search_papers` skill and reads through
+`read_paper`, which serves the parsed text straight off disk and needs no index. Nothing
+else in the harness depends on it; skip this section to run the agent alone.
 
 ```bash
 docker compose up -d vespa                      # 8090 query/feed, 19081 config server

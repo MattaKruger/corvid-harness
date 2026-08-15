@@ -14,6 +14,7 @@ something a reader or a model can reason about.
 from __future__ import annotations
 
 import logging
+import re
 from typing import Any
 
 from deverino_v2.skills import SkillContext
@@ -27,6 +28,13 @@ _MAX_TOP_K = 20
 # Passages shown per paper. More than a couple is scroll, not evidence.
 _PASSAGES_PER_PAPER = 2
 _PASSAGE_CHARS = 400
+
+# The index stores the bare id in ``paper_id`` and the version beside it in ``version``
+# (``vespa/app/schemas/paper_chunk.sd:9-19``), but every id the model has seen is versioned:
+# results render ``arXiv:2605.19337v1`` and ``read_paper`` requires that form. Passing one
+# through unchanged matched nothing at all, so the version is stripped here, at the boundary
+# where a model-supplied id arrives.
+_VERSION_SUFFIX = re.compile(r"v\d+$")
 
 
 def _render(paper: PaperResult) -> str:
@@ -64,7 +72,12 @@ async def execute(ctx: SkillContext, arguments: dict[str, Any]) -> str:
 
     top_k = min(int(arguments.get("top_k") or _DEFAULT_TOP_K), _MAX_TOP_K)
     categories = tuple(str(item) for item in arguments.get("categories") or ())
-    paper_ids = tuple(str(item) for item in arguments.get("paper_ids") or ())
+    # ponytail: the version is dropped, not filtered on. The corpus holds one version per
+    # paper, and a hit renders its own versioned id, so a scoped search that crossed versions
+    # would say so. Add `version` to the clause if a second version is ever ingested.
+    paper_ids = tuple(
+        _VERSION_SUFFIX.sub("", str(item)) for item in arguments.get("paper_ids") or ()
+    )
     filters = (
         QueryFilters(categories=categories, paper_ids=paper_ids)
         if categories or paper_ids

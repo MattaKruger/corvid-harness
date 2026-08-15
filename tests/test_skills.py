@@ -1432,7 +1432,13 @@ async def test_search_papers_warns_that_vector_ranking_never_returns_nothing(
 
 
 async def test_search_papers_scopes_a_query_to_named_papers(tmp_path: Path):
-    """paper_ids is what turns corpus search into interrogation of one paper."""
+    """paper_ids is what turns corpus search into interrogation of one paper.
+
+    The versioned id is the only form the model ever holds: results render
+    ``arXiv:2409.00872v2`` and ``read_paper`` requires it. The index keys chunks by the bare
+    id, so passing the versioned form through unchanged matched nothing against a real
+    corpus. The skill strips the version, and this asserts the form that reaches the index.
+    """
     from deverino_v2.skills.system_skills.search_papers.skill import execute
 
     deps = make_deps(tmp_path)
@@ -1444,8 +1450,23 @@ async def test_search_papers_scopes_a_query_to_named_papers(tmp_path: Path):
     )
 
     filters = retrieval.calls[0]["filters"]
-    assert filters.paper_ids == ("2409.00872v2",)
+    assert filters.paper_ids == ("2409.00872",)
     assert filters.categories == ()
+
+
+async def test_search_papers_accepts_a_bare_paper_id_unchanged(tmp_path: Path):
+    """Stripping must not eat an id that never carried a version."""
+    from deverino_v2.skills.system_skills.search_papers.skill import execute
+
+    deps = make_deps(tmp_path)
+    retrieval = _StubRetrieval([_paper_result("A Paper")])
+
+    await execute(
+        _search_ctx(deps, retrieval),
+        {"query": "memory eviction", "paper_ids": ["2409.00872"]},
+    )
+
+    assert retrieval.calls[0]["filters"].paper_ids == ("2409.00872",)
 
 
 async def test_search_papers_sends_no_filters_when_none_are_given(tmp_path: Path):
