@@ -28,13 +28,13 @@ from __future__ import annotations
 
 import json
 import logging
-from typing import Any, Literal
+from typing import Any
 
-from pydantic import BaseModel, Field
 from pydantic_ai import Agent
 from pydantic_ai.models.test import TestModel
 
 from deverino_v2.skills import SkillContext
+from deverino_v2.skills.delegation import DelegatedTaskOutput
 from deverino_v2.skills.personas import persona_body
 
 _log = logging.getLogger(__name__)
@@ -46,17 +46,6 @@ _DEFAULT_PERSONA = (
 )
 
 
-class DelegatedTaskOutput(BaseModel):
-    status: Literal["completed", "failed", "blocked"] = "completed"
-    summary: str
-    artifacts: dict[str, Any] = Field(default_factory=dict)
-
-
-# The skill is imported by file path under a synthetic module name; pydantic can't resolve
-# the forward refs (``Any``/``Literal``) in that namespace without an explicit rebuild. This
-# mirrors the old harness's ``model_rebuild`` call. ``localns`` makes the referenced types
-# resolvable from the synthetic module's frame.
-DelegatedTaskOutput.model_rebuild(_types_namespace={"Any": Any, "Literal": Literal})
 
 
 async def execute(ctx: SkillContext, arguments: dict[str, Any]) -> str:
