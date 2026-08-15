@@ -1612,3 +1612,95 @@ async def test_read_paper_requires_a_paper_id(tmp_path: Path):
 
     with pytest.raises(ValueError, match="paper_id"):
         await execute(_read_paper_ctx(make_deps(tmp_path)), {"paper_id": " "})
+
+
+async def test_read_paper_reads_a_section_by_exact_path(tmp_path: Path):
+    from deverino_v2.skills.system_skills.read_paper.skill import execute
+
+    deps = make_deps(tmp_path)
+    _corpus(tmp_path, sections=[("", "Title."), ("3 Method > 3.1 Memory", "Slots evict on age.")])
+
+    result = await execute(
+        _read_paper_ctx(deps), {"paper_id": "2409.00872v2", "section": "3 Method > 3.1 Memory"}
+    )
+
+    assert "Slots evict on age." in result
+    assert "arXiv:2409.00872v2" in result  # the version is stated on a section read too
+
+
+async def test_read_paper_matches_a_section_by_case_insensitive_suffix(tmp_path: Path):
+    from deverino_v2.skills.system_skills.read_paper.skill import execute
+
+    deps = make_deps(tmp_path)
+    _corpus(tmp_path, sections=[("", "Title."), ("3 Method > 3.1 Memory", "Slots evict on age.")])
+
+    result = await execute(
+        _read_paper_ctx(deps), {"paper_id": "2409.00872v2", "section": "3.1 memory"}
+    )
+
+    assert "Slots evict on age." in result
+
+
+async def test_read_paper_lists_candidates_rather_than_picking_one(tmp_path: Path):
+    """Suffix collisions occur in 11 of 87 corpus papers; guessing would be silent."""
+    from deverino_v2.skills.system_skills.read_paper.skill import execute
+
+    deps = make_deps(tmp_path)
+    _corpus(
+        tmp_path,
+        sections=[("2 Related > Memory", "Prior work."), ("3 Method > Memory", "Ours.")],
+    )
+
+    result = await execute(
+        _read_paper_ctx(deps), {"paper_id": "2409.00872v2", "section": "Memory"}
+    )
+
+    assert "2 Related > Memory" in result
+    assert "3 Method > Memory" in result
+    assert "Prior work." not in result
+    assert "Ours." not in result
+
+
+async def test_read_paper_reaches_a_disambiguated_section(tmp_path: Path):
+    """The path the outline printed is the path that reads it, repeats included."""
+    from deverino_v2.skills.system_skills.read_paper.skill import execute
+
+    deps = make_deps(tmp_path)
+    _corpus(tmp_path, sections=[("D Reference > }", "First."), ("D Reference > }", "Second.")])
+
+    result = await execute(
+        _read_paper_ctx(deps), {"paper_id": "2409.00872v2", "section": "D Reference > } (2)"}
+    )
+
+    assert "Second." in result
+    assert "First." not in result
+
+
+async def test_read_paper_reports_an_unknown_section(tmp_path: Path):
+    from deverino_v2.skills.system_skills.read_paper.skill import execute
+
+    deps = make_deps(tmp_path)
+    _corpus(tmp_path)
+
+    result = await execute(
+        _read_paper_ctx(deps), {"paper_id": "2409.00872v2", "section": "Appendix C"}
+    )
+
+    assert "no section" in result
+    assert "1 Introduction" in result  # the outline's own format, so the model can retry
+
+
+async def test_read_paper_caps_a_runaway_section(tmp_path: Path):
+    """The largest section in the corpus is 96,562 chars, about 24k tokens in one return."""
+    from deverino_v2.skills.system_skills.read_paper.skill import _SECTION_CHARS, execute
+
+    deps = make_deps(tmp_path)
+    _corpus(tmp_path, sections=[("", "Title."), ("3 Method", "x" * (_SECTION_CHARS + 500))])
+
+    result = await execute(
+        _read_paper_ctx(deps), {"paper_id": "2409.00872v2", "section": "3 Method"}
+    )
+
+    assert len(result) < _SECTION_CHARS + 1_000
+    assert "truncated" in result
+    assert "paper_ids" in result  # the marker names the way to get the rest

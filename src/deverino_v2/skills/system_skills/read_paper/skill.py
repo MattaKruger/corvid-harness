@@ -29,6 +29,12 @@ from deverino_v2.skills import SkillContext
 
 _OUTLINE_HINT = "call read_paper again with `section=` to read one"
 
+# One section, capped. The largest section in the local corpus is 96,562 characters, roughly
+# 24k tokens in a single tool return, and 97.3% of sections are under this. `_MAX_PAYLOAD`
+# (`events/base.py:27`) does not cover it: that truncates what reaches the event log, and the
+# model still receives the whole string.
+_SECTION_CHARS = 8_000
+
 
 def _resolve_entry(
     manifest: CorpusManifest, raw: str
@@ -67,6 +73,20 @@ def _rendered_paths(document: ParsedDocument) -> list[str]:
         seen[path] = seen.get(path, 0) + 1
         rendered.append(path if seen[path] == 1 else f"{path} ({seen[path]})")
     return rendered
+
+
+def _match_section(paths: Sequence[str], wanted: str) -> list[int]:
+    """Exact path first, then case-insensitive suffix on the rendered path.
+
+    Exact wins outright so a path that is also the tail of a longer one stays addressable.
+    Ordinals were measured and rejected: fewer than half the corpus's section leaves carry a
+    numeric label, so ``"3.1"`` is unavailable in most papers.
+    """
+    exact = [i for i, path in enumerate(paths) if path == wanted]
+    if exact:
+        return exact
+    needle = wanted.casefold()
+    return [i for i, path in enumerate(paths) if path.casefold().endswith(needle)]
 
 
 def _listing(
@@ -137,7 +157,32 @@ async def execute(ctx: SkillContext, arguments: dict[str, Any]) -> str:
     document = ParsedDocument.model_validate(raw)
     paths = _rendered_paths(document)
 
-    return _outline(entry, document, paths)
+    wanted = str(arguments.get("section") or "").strip()
+    if not wanted:
+        return _outline(entry, document, paths)
+
+    matches = _match_section(paths, wanted)
+    if not matches:
+        listing = _listing(document, paths, range(len(paths)))
+        return (
+            f"read_paper: no section of arXiv:{entry.key} matches {wanted!r}. "
+            f"Sections ({_OUTLINE_HINT}):\n{listing}"
+        )
+    if len(matches) > 1:
+        return (
+            f"read_paper: {wanted!r} matches more than one section of arXiv:{entry.key}. "
+            f"Pass one of these paths exactly:\n{_listing(document, paths, matches)}"
+        )
+
+    index = matches[0]
+    body = document.sections[index].text
+    if len(body) > _SECTION_CHARS:
+        body = (
+            f"{body[:_SECTION_CHARS]}\n\n[truncated at {_SECTION_CHARS:,} of {len(body):,} "
+            f'characters. Use search_papers with paper_ids=["{entry.key}"] to reach the rest '
+            "of this section.]"
+        )
+    return f"{_header(entry)}\n\n{paths[index]}\n\n{body}"
 
 
 __all__ = ["execute"]
