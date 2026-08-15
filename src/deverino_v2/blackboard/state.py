@@ -16,16 +16,7 @@ from the event log on restart.
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
-from typing import Literal
-
-StateSection = Literal[
-    "notes",
-    "decisions",
-    "next_actions",
-    "open_questions",
-    "constraints",
-    "changelog",
-]
+from ..events.base import StateSection
 
 _LIST_SECTIONS: tuple[StateSection, ...] = (
     "notes",

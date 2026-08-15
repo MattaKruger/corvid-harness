@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING
 
 from ..events import FactSet, StateAppended, SummarySet
 from ..events.base import EventEnvelope
-from .state import StatePayload
+from .state import StatePayload, StateSection
 
 if TYPE_CHECKING:
     from ..events.bus import EventBus
@@ -42,7 +42,7 @@ class StateRepo:
 
     # --- Writer ---------------------------------------------------------------
 
-    async def append(self, section: str, text: str) -> None:
+    async def append(self, section: StateSection, text: str) -> None:
         if not self._can_write:
             msg = f"skill has state=none|read — cannot append to section {section!r}"
             raise PermissionError(msg)

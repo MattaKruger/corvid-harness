@@ -21,6 +21,7 @@ if TYPE_CHECKING:
     from .context_map import ContextMap
     from .control import RunControl
     from .prompts import ToolPolicy
+    from .retrieval import RetrievalService
     from .skills import SkillRegistry
 
 
@@ -33,7 +34,8 @@ class Deps:
     projection (subscribed to the bus); ``tool_policy`` is the mutable per-run guard held by
     reference so the enforcement hooks can mutate it across a run; ``run_control`` is the
     control-plane projection (consecutive-failure count, derived from the log) the circuit
-    breaker reads; ``blackboard`` is the Feature 2 projection facade.
+    breaker reads; ``blackboard`` is the Feature 2 projection facade; ``retrieval`` is the
+    arXiv corpus search service (embedder + Vespa index).
     """
 
     workspace: Path
@@ -44,6 +46,7 @@ class Deps:
     skills: SkillRegistry
     blackboard: Blackboard
     context_map: ContextMap
+    retrieval: RetrievalService
 
 
 def make_deps(workspace: Path) -> Deps:
@@ -61,8 +64,11 @@ def make_deps(workspace: Path) -> Deps:
     from .config import settings  # noqa: PLC0415
     from .context_map import ContextMap  # noqa: PLC0415
     from .control import RunControl  # noqa: PLC0415
+    from .embeddings import VllmEmbedder  # noqa: PLC0415
     from .prompts import ToolPolicy  # noqa: PLC0415
+    from .retrieval import RetrievalService  # noqa: PLC0415
     from .skills import SkillRegistry  # noqa: PLC0415
+    from .vespa import HttpVespaIndex  # noqa: PLC0415
 
     if settings.database_url:
         from .storage import SqlEventStore  # noqa: PLC0415
@@ -82,8 +88,22 @@ def make_deps(workspace: Path) -> Deps:
         ]
     )
     skills.discover()
-    blackboard = Blackboard(bus)
+    blackboard = Blackboard(
+        bus,
+        memory_max_record_chars=settings.memory_max_record_chars,
+        memory_max_hits=settings.memory_max_hits,
+    )
     context_map = ContextMap(bus, token_budget=settings.context_map_token_budget)
+    # Constructed unconditionally: both are lazy HTTP clients that connect on first use, so
+    # an agent run that never searches never touches Vespa or the embedding server.
+    retrieval = RetrievalService(
+        VllmEmbedder(
+            base_url=settings.vllm_base_url,
+            model=settings.embedding_model,
+            dimension=settings.embedding_dimension,
+        ),
+        HttpVespaIndex(settings.vespa_url),
+    )
     bus.subscribe(state.apply)
     bus.subscribe(run_control.apply)
     bus.subscribe(context_map.apply)
@@ -96,6 +116,7 @@ def make_deps(workspace: Path) -> Deps:
         skills=skills,
         blackboard=blackboard,
         context_map=context_map,
+        retrieval=retrieval,
     )
 
 

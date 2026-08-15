@@ -1,96 +1,195 @@
 # deverino-v2
 
-A pydantic-ai-harness-native, **event-sourced** agent harness. Fresh start grounded on
-[`pydantic-ai-harness`](https://github.com/pydantic/pydantic-ai-harness) for generic
-infrastructure (filesystem, shell, …), with only domain-specific value built bespoke and an
-append-only event log as the single source of truth.
+A `pydantic-ai-harness`-native, **event-sourced** agent harness. Generic infrastructure
+(filesystem, shell, capabilities, hooks, usage limits) comes from
+[`pydantic-ai-harness`](https://github.com/pydantic/pydantic-ai-harness); only
+domain-specific value is bespoke, and an append-only event log is the single source of
+truth.
 
-See [`docs/20260808-harness-rewrite-on-pydantic-ai.md`](docs/20260808-harness-rewrite-on-pydantic-ai.md)
-for the design and phased roadmap.
+Design and phased roadmap:
+[`docs/20260808-harness-rewrite-on-pydantic-ai.md`](docs/20260808-harness-rewrite-on-pydantic-ai.md).
 
 ## Status
 
-The event spine, blackboard projections, skill registry, control plane, and TUI are in
-place. PostgreSQL can persist the production event log; PEEK remains future work.
+In place: the event spine (17 registered event types over one bus), the blackboard
+(session scratchpad, durable state, and the typed supersedable agent-memory layer), the
+skill registry with progressive disclosure, the control plane, data-driven prompt
+composition, the workspace context map, PostgreSQL persistence for the log, and both
+frontends (REPL and Textual TUI). The arXiv retrieval pipeline runs end to end behind the
+`search_papers` skill.
 
-## Architecture (so far)
+Not built yet: automatic memory extraction (a record exists because a skill wrote it,
+nothing distills memory from a conversation), a real sub-agent runtime (`delegate_task`
+spawns a plain `Agent` with no tools of its own), pgvector-backed document storage, and the
+framework orchestration capabilities (planning, compaction, step persistence).
+
+## Architecture
 
 ```mermaid
 graph TD
-    Run["agent.run (pydantic-ai)"] -->|Hooks| Bus
-    Bus["EventBus — the only write path"] -->|append| Store["EventStore / SqlEventStore"]
-    Bus -->|dispatch envelope| Proj["SessionState · RunControl · Blackboard"]
+    Frontend["REPL · TUI<br/>run_repl · agent.iter"] --> Run
+    Run["Agent[Deps, str]<br/>build_agent"] -->|Hooks| Bus
+    Run -->|load_capability| Skills["SkillCatalog<br/>deferred skill tools"]
+    Skills -->|tool closure| Run
+    Bus["EventBus.publish<br/>the only write path"] -->|append| Store[("EventStore<br/>SqlEventStore")]
+    Bus -->|dispatch envelope| Proj["SessionState · RunControl<br/>Blackboard · ContextMap"]
     Store -->|startup replay| Bus
+    Proj -->|STATE block · context map| Run
 ```
 
-- **One** typed `BaseEvent` hierarchy (pydantic, immutable) + one registry.
-- `EventBus.publish(event)` is the **only** write path: appends (assigning a monotonic
-  offset) then dispatches the envelope to subscribers in order, under a lock. No code
-  writes events bypassing the bus.
-- Projections derive read models from the log; startup replays the complete log before
-  publishing the first event in a process.
-- The agent run is wired to the bus via `Hooks` (lifecycle interception, not hand-wrapped
-  tools): `before_run` → `SessionStarted`, `before_tool_execute`/`after_tool_execute` →
-  `ToolCalled`/`ToolReturned`, `after_run` → `AssistantResponded`.
+Six diagrams covering tool dispatch, the write path, the control plane, and skill
+disclosure live in [`docs/diagrams.md`](docs/diagrams.md), each anchored to the code it
+describes.
+
+The load-bearing invariants:
+
+- One typed `BaseEvent` hierarchy (Pydantic, frozen) and one registry. Events carry domain
+  payload only; the log position lives on `EventEnvelope`.
+- `EventBus.publish()` is the only write path. It appends (assigning a monotonic offset)
+  then dispatches the envelope to subscribers in subscription order, all under one lock.
+- Projections derive read models from the log and hold no authoritative state. `replay()`
+  runs once per process, wired as a `before_run` hook, before the first live publish.
+- Events are scoped by `workspace_key`. The bus stamps a blank one and rejects a foreign
+  one, so one store can back several workspaces without leaking between them.
+- `build_agent(deps)` is the one construction path and `Deps` the one injection seam,
+  assembled in `make_deps()`. No module-global agent, no second deps-less path.
+- Lifecycle interception is `Hooks`, never hand-wrapped tool decorators.
+
+A turn runs eight capabilities in order: `FileSystem`, `Shell`, replay, context-map
+refresh and injection, event publication, tool-policy enforcement, the stop signal, and the
+circuit breaker, plus the deferred `SkillCatalog` when any skill was discovered. Run
+budgets (requests, tokens, tool calls) are the framework's `UsageLimits` and surface as
+`UsageLimitExceeded`. The bespoke breaker owns only what the framework does not cover,
+consecutive tool failures and the human-in-loop stop signal, both raising `RunPaused`.
+
+The system prompt is composed from ordered blocks rather than an inline string: the soul
+charter, context-map guidance, a dynamic STATE block reading the session projection plus
+durable blackboard state, and the tool-policy, tool-budget, and truncation policies. Pass
+`assembly=` to `build_agent` to vary it.
 
 ## Layout
 
 ```
 src/deverino_v2/
-  config.py          # Settings (pydantic-settings) — PROVIDER + AZURE_OPENAI_* / ANTHROPIC_* from .env
-  deps.py            # Deps(workspace, bus) + make_deps() wiring factory
-  agent.py           # build_agent(deps) — harness caps + event hooks; azure/anthropic/default_model()
-  __init__.py        # main() / chat() / run_repl() — interactive REPL entry point
-  events/
-    base.py          # BaseEvent, EventEnvelope, concrete events, registry, (de)serialization
-    store.py         # EventStore — in-memory append-only log
-    bus.py           # EventBus — write boundary (publish = append + dispatch)
-    projections.py   # SessionState — live session projection
-  blackboard/        # Memory and durable-state projections
-  storage/           # SqlEventStore + SQLAlchemy/Alembic persistence
-tests/
-  test_smoke.py      # harness capability wiring + end-to-end event sequence
-  test_events.py     # store, bus, registry, projection
+  config.py        Settings (pydantic-settings) + usage_limits()
+  deps.py          Deps (the injection seam) + make_deps() composition root
+  agent.py         build_agent(deps): capabilities + hooks; azure/anthropic model builders
+  __init__.py      main() / chat() / run_repl(), the REPL entry point
+  tui.py           Textual app driving agent.iter(), with a provider selector
+  context_map.py   Distiller sub-agent + the bounded workspace map injected per request
+  log.py           File logging under <workspace>/deverino/logs/
+  retrieval.py     RetrievalService: bm25 / dense / hybrid over the corpus
+  events/          BaseEvent hierarchy + registry, EventStore, EventBus, SessionState
+  blackboard/      MemoryRepo, StateRepo, AgentMemory + per-skill repo permissions
+  skills/          SkillRegistry, SkillCatalog capability, personas, system skills
+  control/         RunPaused, RunControl, stop-signal + circuit-breaker hooks
+  prompts/         soul.md, data-driven prompt blocks, tool-policy enforcement hooks
+  storage/         SqlEventStore, SQLAlchemy models, Alembic migrations
+  documents/       arXiv acquisition, PyMuPDF extraction, chunking, corpus manifest
+  embeddings/      Embedder protocol + local vLLM client
+  vespa/           VespaIndex client + the deployed application package
+tests/             one module per area, mirroring src/
+evaluation/        retrieval evaluation harness (see evaluation/README.md)
+```
+
+The harness reads and writes one runtime directory, gitignored in full:
+
+```
+<workspace>/deverino/
+  logs/deverino.log        INFO from the deverino_v2 loggers, plus crash tracebacks
+  skills/<name>/SKILL.md   project skills, discovered after the bundled ones
+  personas/<name>.md       delegate_task personas; these override the bundled set
+  corpus/                  ingested papers + manifest.jsonl
 ```
 
 ## Run
 
 ```bash
-cp .env.example .env        # then fill in your Azure OpenAI values (gitignored)
-uv run deverino-v2          # interactive chat REPL against the configured Azure model
-uv run pytest -q            # full suite (no API key needed — tests use model='test')
+uv sync
+cp .env.example .env                   # fill in your provider values (gitignored)
+docker compose up -d postgres          # DATABASE_URL points here by default
+DATABASE_URL=postgresql+asyncpg://deverino:deverino@localhost:55432/deverino \
+  uv run alembic -c src/deverino_v2/storage/migrations/alembic.ini upgrade head
+uv run deverino-v2                     # interactive REPL
+uv run deverino-tui                    # Textual UI
 ```
 
-Configuration lives in ``.env`` (see ``.env.example``) and is read by
-``src/deverino_v2/config.py`` (pydantic-settings). ``PROVIDER`` selects the backend
-(``azure`` default, or ``anthropic``):
+Alembic reads `DATABASE_URL` straight from the environment and never loads `.env`, so the
+migration command needs the variable passed or exported. The agent itself reads `.env`
+through pydantic-settings and needs no prefix.
 
-- Azure OpenAI: ``AZURE_OPENAI_BASE_URL``, ``AZURE_OPENAI_API_KEY``,
-  ``AZURE_OPENAI_API_VERSION`` (blank for /v1 endpoints), ``AZURE_OPENAI_DEPLOYMENT``
-  → model id ``azure:<deployment>``.
-- Anthropic: ``ANTHROPIC_API_KEY``, ``ANTHROPIC_MODEL`` (e.g. ``claude-sonnet-4-6``).
+Both frontends take `--session NAME`, which names the conversation so it can be resumed.
+Without it a fresh id is minted per process and anything written at `scope="session"`
+becomes unreadable once the process ends.
 
-The active provider's model is built in ``agent.py`` (``azure_model()`` /
-``anthropic_model()`` / ``default_model()``).
+`DATABASE_URL` defaults to the Compose PostgreSQL service, so the log is durable out of the
+box. Setting the variable to an empty value does not fall back to the in-memory store
+(`env_ignore_empty=True` makes an empty value invisible to pydantic-settings); point it at a
+throwaway database instead. The test suite blanks the setting in `tests/conftest.py`.
 
-The REPL carries conversation history across turns (``message_history``), publishes
-the full event sequence per turn, and prints the derived ``SessionState`` tally after
-each reply. Blank line, ``exit``/``quit``, or Ctrl-D ends the session.
+Checks, all of which `just check` runs together:
+
+```bash
+uv run pytest -q               # full suite, no provider credentials needed
+uv run ruff check .            # lint; the baseline is zero
+uv run ty check src            # static type check; the baseline is zero
+uv run ruff format --check .
+```
+
+`just --list` covers the rest: `just run`, `just tui`, `just services-up`, `just memories`
+(every agent-memory event straight out of the log), `just ingest`, `just eval`.
+
+`PROVIDER` selects the model backend, and the active provider's model is built in
+`agent.py` (`azure_model()` / `anthropic_model()` / `default_model()`):
+
+- Azure OpenAI: `AZURE_OPENAI_BASE_URL`, `AZURE_OPENAI_API_KEY`,
+  `AZURE_OPENAI_API_VERSION` (blank for `/v1` endpoints), `AZURE_OPENAI_DEPLOYMENT`.
+- Anthropic: `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`.
+
+The TUI offers exactly the providers whose credentials are present, resolved without any
+network call.
+
+## arXiv → Vespa retrieval
+
+An optional corpus the agent searches through the `search_papers` skill. Nothing else in
+the harness depends on it; skip this section to run the agent alone.
+
+```bash
+docker compose up -d vespa                      # 8090 query/feed, 19081 config server
+uv run python -m deverino_v2.vespa.deploy       # deploy the application package
+vllm-mlx serve --embedding-model mlx-community/Qwen3-Embedding-0.6B-8bit   # or any
+                                                # OpenAI-compatible /v1/embeddings server
+uv run deverino-ingest --query "cat:cs.IR" --limit 200   # fetch a snapshot from arXiv
+uv run deverino-ingest --pdf-dir deverino/papers          # or adopt PDFs already on disk
+uv run python evaluation/run.py --pool          # then label, then run without --pool
+```
+
+`--pdf-dir` takes files named by arXiv id (`2605.18747.pdf`, `2508.08322v1.pdf`, or
+`anything__2605.18747.pdf`) and still resolves their metadata from arXiv, so papers keep
+readable titles instead of being indexed under a number. Files it cannot match to an
+identifier are skipped and logged.
+
+Ingestion is arXiv metadata → PDF → PyMuPDF extraction → section-aware chunks → local
+embeddings → Vespa, resumable from `<workspace>/deverino/corpus/manifest.jsonl`. It runs
+without the agent by design; the skill is only an adapter over `RetrievalService`
+(`src/deverino_v2/retrieval.py`). The three rank profiles (`bm25`, `dense`, `hybrid`) live
+in `src/deverino_v2/vespa/app/schemas/paper_chunk.sd`, and `EMBEDDING_DIMENSION` must match
+its tensor width. Design: [`docs/handover/vespa-handover.md`](docs/handover/vespa-handover.md).
 
 ## Conventions
 
-- One agent-construction path: `Agent[Deps, Output]` via `build_agent(deps)`. No module
-  globals, no second deps-less path.
-- `name=` on every `Agent` (Logfire span labeling).
-- Generic infra from the harness via `capabilities=[...]`; domain tools appended in
-  `build_agent` as features land.
-- The event log is the source of truth; projections are derived, never mutated blobs.
-- Tests use `FunctionModel` (zero/controlled tool calls) — not `TestModel`, which would
-  auto-call every tool with dummy args and mutate the workspace.
+- One agent-construction path, `Agent[Deps, Output]` via `build_agent(deps)`, with `name=`
+  set on every `Agent` for span labeling.
+- Generic infrastructure arrives through `capabilities=[...]`. Skills reach the model as a
+  deferred capability behind `load_capability`, not as eagerly registered tools.
+- The event log is the source of truth; projections are derived and never mutated in place.
+- Pydantic models for anything validated, serialized, or persisted; frozen slotted
+  dataclasses for in-process wiring values. There is no central `models` package.
+- Skill permissions are per repo and safe by default: unknown, missing, or invalid grants
+  resolve to `none`.
+- Tests use `FunctionModel` under `agent.override`, never `TestModel`, which auto-calls
+  every registered tool with dummy arguments and mutates the real workspace through the
+  attached `FileSystem` and `Shell`.
 
-## Note on type checking
-
-`pyrefly` (installed here) reports 0 errors. The editor's bundled Python LSP (pyright-like)
-may show false positives on pydantic model constructors (e.g. "required parameter `type`")
-because it lacks pydantic `__init__` inference. These are static-analysis artifacts only;
-runtime and pyrefly are clean.
+Working agreements for changes to this repo are in [`CLAUDE.md`](CLAUDE.md) and
+[`AGENTS.md`](AGENTS.md).

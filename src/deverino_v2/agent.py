@@ -38,13 +38,21 @@ from .prompts.blocks import PromptBlock
 _log = logging.getLogger(__name__)
 _CONTEXT_MAP_METADATA = "deverino_v2.context_map"
 
+def model_label(provider: str) -> str:
+    """The display name for a provider's configured model.
+
+    A label only. ``azure:<deployment>`` is not a usable model string here — inferring it
+    would construct a bare ``AzureProvider`` that reads ``AZURE_OPENAI_ENDPOINT``, while this
+    repo configures ``AZURE_OPENAI_BASE_URL``. Use :func:`build_model` to get a real model.
+    """
+    if provider == "azure":
+        return f"azure:{settings.azure_openai_deployment}"
+    return settings.anthropic_model or "anthropic"
+
+
 # The default model is selected by ``settings.provider`` (``azure`` or ``anthropic``).
 # Pass ``model`` to ``build_agent`` (e.g. ``'test'``) to override; tests do this.
-default_model_name = (
-    f"azure:{settings.azure_openai_deployment}"
-    if settings.provider == "azure"
-    else settings.anthropic_model or "anthropic"
-)
+default_model_name = model_label(settings.provider)
 DEFAULT_MODEL = default_model_name
 
 # The system prompt is composed from data-driven blocks (Feature 5, Seam A) registered
@@ -124,11 +132,30 @@ def anthropic_model() -> Model:
     return AnthropicModel(settings.anthropic_model, provider=provider)
 
 
-def default_model() -> Model:
-    """Return the configured provider's model (selected by ``settings.provider``)."""
-    if settings.provider == "anthropic":
+def configured_providers() -> list[str]:
+    """Providers whose credentials are present, in fixed order.
+
+    The TUI's model selector offers exactly these. Resolution is deterministic and does no
+    network work, so an unconfigured provider is never offered rather than failing mid-run.
+    """
+    providers = []
+    if settings.azure_openai_base_url and settings.azure_openai_api_key:
+        providers.append("azure")
+    if settings.anthropic_api_key:
+        providers.append("anthropic")
+    return providers
+
+
+def build_model(provider: str) -> Model:
+    """Build the model for ``provider``. Dispatches at call time so callers can patch it."""
+    if provider == "anthropic":
         return anthropic_model()
     return azure_model()
+
+
+def default_model() -> Model:
+    """Return the configured provider's model (selected by ``settings.provider``)."""
+    return build_model(settings.provider)
 
 
 def _event_replay_hooks() -> Hooks:
@@ -140,6 +167,23 @@ def _event_replay_hooks() -> Hooks:
         await ctx.deps.bus.replay()
 
     return hooks
+
+
+def _user_turn_index(messages: list[ModelMessage]) -> int:
+    """Index of the last request carrying a user prompt, else the last message.
+
+    The context map is anchored there rather than at ``messages[-1]``: after a tool call
+    the final request holds only tool returns, and appending the map to it made the map the
+    newest user turn — the model then answered *it* ("Context map received…") instead of the
+    question. The fallback covers a history trimmed of its user prompt.
+    """
+    for index in range(len(messages) - 1, -1, -1):
+        message = messages[index]
+        if isinstance(message, ModelRequest) and any(
+            isinstance(part, UserPromptPart) for part in message.parts
+        ):
+            return index
+    return len(messages) - 1
 
 
 def _context_map_hooks() -> Hooks:
@@ -187,12 +231,13 @@ def _context_map_hooks() -> Hooks:
 
         rendered = ctx.deps.context_map.render()
         if rendered:
-            final_request = messages[-1]
-            assert isinstance(final_request, ModelRequest)
-            messages[-1] = replace(
-                final_request,
+            index = _user_turn_index(messages)
+            anchor = messages[index]
+            assert isinstance(anchor, ModelRequest)
+            messages[index] = replace(
+                anchor,
                 parts=[
-                    *final_request.parts,
+                    *anchor.parts,
                     UserPromptPart(
                         content=[TextContent(rendered, metadata=_CONTEXT_MAP_METADATA)]
                     ),
@@ -256,4 +301,10 @@ def build_agent(
     return agent
 
 
-__all__ = ["DEFAULT_MODEL", "build_agent"]
+__all__ = [
+    "DEFAULT_MODEL",
+    "build_agent",
+    "build_model",
+    "configured_providers",
+    "model_label",
+]

@@ -17,11 +17,16 @@ dependencies = [
     "alembic>=1.13.0",
     "asyncpg>=0.29.0",
     "semble[mcp]>=0.5.5",
+    # PDF extraction for the arXiv corpus. AGPL-3.0 (or commercial from Artifex) — the
+    # obligation reaches a parsing step inside a pipeline, which is acceptable for a
+    # research harness and a licensing decision if any of this ever ships.
+    "pymupdf4llm>=0.0.17",
 ]
 
 [project.scripts]
 deverino-v2 = "deverino_v2:main"
 deverino-tui = "deverino_v2.tui:main"
+deverino-ingest = "deverino_v2.documents.ingest:main"
 
 [build-system]
 requires = ["uv_build>=0.12.1,<0.13.0"]
@@ -62,4 +67,5 @@ dev = [
     "aiosqlite>=0.20.0",
     "greenlet>=3.0.0",
     "ruff>=0.16.3",
+    "ty>=0.0.49",
 ]

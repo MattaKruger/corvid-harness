@@ -247,19 +247,22 @@ class VespaIndex(Protocol):
     ) -> list[SearchHit]: ...
 ```
 
-Suggested layout:
+Implemented layout:
 
 ```text
 src/deverino_v2/vespa/
-    client.py
-    models.py
-    schema/
-        paper_chunk.sd
-    ranking/
-        hybrid_profile.sd
-    feed.py
-    query.py
+    client.py           VespaIndex protocol + HttpVespaIndex (feed + query)
+    models.py           IndexedChunk / SearchHit / PaperResult / FeedReport
+    deploy.py           zips app/ and POSTs it to the config server
+    app/
+        services.xml
+        hosts.xml
+        schemas/
+            paper_chunk.sd
 ```
+
+Ranking profiles live inside `paper_chunk.sd` as `rank-profile` blocks. An earlier draft of
+this document put them in a sibling `ranking/hybrid_profile.sd`; Vespa has no such file.
 
 The initial Vespa document should represent one chunk. Paper-level grouping can happen in result aggregation.
 
@@ -332,35 +335,23 @@ load_capability("skills")
 
 This is implemented by `src/deverino_v2/skills/capability.py:73-92`.
 
-Potential project skills:
+`search_papers` ships as a **system** skill rather than a project-local one, because it is
+wired to a service on `Deps` and travels with the code that owns it:
 
 ```text
-de v erino/skills/
-    ingest_arxiv/
-        SKILL.md
-        skill.py
-    index_documents/
-        SKILL.md
-        skill.py
-    search_papers/
-        SKILL.md
-        skill.py
-    evaluate_retrieval/
-        SKILL.md
-        skill.py
+src/deverino_v2/skills/system_skills/search_papers/
+    SKILL.md
+    skill.py
 ```
 
-The spacing in the previous example should be normalized to the actual path:
+Project-local skills still live under `<workspace>/deverino/skills/`. An earlier draft of
+this document printed that path with stray spaces (`de v erino/`) and then a second broken
+variant while trying to correct itself; neither is a path.
 
-```text
-de verino/skills/  # not an actual path
-```
-
-Use this actual path instead:
-
-```text
-<workspace>/deverino/skills/
-```
+`ingest_arxiv` was considered and left out: ingestion is a terminal command
+(`deverino-ingest`), and giving the model a tool that downloads a few hundred PDFs is a
+budget hazard with no matching benefit. `evaluate_retrieval` is likewise a script
+(`evaluation/run.py`), not a tool.
 
 Skills should be thin agent-facing adapters. Deterministic ingestion, parsing, embedding, feeding, and evaluation should remain callable as ordinary Python services independently of the agent.
 

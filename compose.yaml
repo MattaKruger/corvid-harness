@@ -17,5 +17,26 @@ services:
       start_period: 5s
     restart: unless-stopped
 
+  # Single-node Vespa for the arXiv retrieval corpus. Published on 8090/19081 rather than
+  # Vespa's own 8080/19071: the v1 harness runs its own Vespa on the defaults, and two
+  # corpora sharing an index is worse than two ports to remember.
+  # Vespa wants >=4GB dedicated to Docker; raise Docker Desktop's allocation if the config
+  # server never turns healthy.
+  vespa:
+    image: vespaengine/vespa
+    ports:
+      - "${VESPA_PORT:-8090}:8080"
+      - "${VESPA_CONFIG_PORT:-19081}:19071"
+    volumes:
+      - vespa_data:/opt/vespa/var
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:19071/state/v1/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+    restart: unless-stopped
+
 volumes:
   postgres_data:
+  vespa_data:

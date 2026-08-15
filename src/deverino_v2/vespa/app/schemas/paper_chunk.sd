@@ -1,0 +1,118 @@
+schema paper_chunk {
+
+    document paper_chunk {
+
+        field chunk_id type string {
+            indexing: summary | attribute
+        }
+
+        field paper_id type string {
+            indexing: summary | attribute
+            attribute: fast-search
+        }
+
+        field version type int {
+            indexing: summary | attribute
+        }
+
+        field ordinal type int {
+            indexing: summary | attribute
+        }
+
+        # The readable identity of a hit. Indexed as well as summarised: a query naming a
+        # paper by its title should find it, and an arXiv id in a result list tells a
+        # reader nothing.
+        field title type string {
+            indexing: summary | index
+            index: enable-bm25
+        }
+
+        field authors type array<string> {
+            indexing: summary | attribute
+        }
+
+        field categories type array<string> {
+            indexing: summary | attribute
+            attribute: fast-search
+        }
+
+        field section_path type string {
+            indexing: summary | attribute
+        }
+
+        field chunk_text type string {
+            indexing: summary | index
+            index: enable-bm25
+        }
+
+        field published type long {
+            indexing: summary | attribute
+        }
+
+        # Provenance. Not searchable — present so a corpus fed by an older parser or
+        # chunker is identifiable in the index rather than only in the manifest.
+        field parser_version type string {
+            indexing: summary | attribute
+        }
+
+        field chunking_version type string {
+            indexing: summary | attribute
+        }
+
+        # Inside the document clause, not a synthetic field: the vector is fed with the
+        # document. A synthetic field would need an `embed` expression, which is the
+        # Vespa-native embedder path this design deliberately does not take.
+        # Width must match Settings.embedding_dimension (Qwen3-Embedding-0.6B: 1024).
+        field embedding type tensor<float>(x[1024]) {
+            indexing: attribute | index
+            attribute {
+                distance-metric: angular
+            }
+            index {
+                hnsw {
+                    max-links-per-node: 16
+                    neighbors-to-explore-at-insert: 200
+                }
+            }
+        }
+    }
+
+    fieldset default {
+        fields: title, chunk_text
+    }
+
+    rank-profile bm25 {
+        first-phase {
+            expression: bm25(title) + bm25(chunk_text)
+        }
+    }
+
+    rank-profile dense {
+        inputs {
+            query(q) tensor<float>(x[1024])
+        }
+        first-phase {
+            expression: closeness(field, embedding)
+        }
+    }
+
+    # The weights are calibration points, not settled values: run evaluation/run.py and
+    # move them. bm25 is unbounded while closeness is 0..1, so the scores are normalized
+    # before combining rather than summed raw.
+    rank-profile hybrid inherits dense {
+        inputs {
+            query(q) tensor<float>(x[1024])
+            query(bm25_weight) double: 0.4
+            query(dense_weight) double: 0.6
+        }
+        first-phase {
+            expression {
+                query(bm25_weight) * (1 - 1 / (1 + bm25(title) + bm25(chunk_text)))
+                + query(dense_weight) * closeness(field, embedding)
+            }
+        }
+    }
+
+    # No `bolding: on` on chunk_text. Highlighting wraps matched terms in <hi> tags, and
+    # the consumer here is a language model reading passages, not a browser rendering them.
+}

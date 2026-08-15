@@ -7,18 +7,26 @@ all come from the framework; this module only *renders* them.
 
 Layout::
 
-    ┌─ Header (model label) ────────────────────────────┐
-    │ transcript (RichLog): user, tool calls, results,  │
+    ┌─ Header ───────────────────────────────────────────┐
+    │ transcript (RichLog): user, tool calls, results,   │
     │                       pauses, final assistant text │
-    ├─ stream (Static):    live assistant text/thinking  │
-    ├─ Input:              prompt entry                  │
-    └─ status (Static):    tools · offset · failures      │
+    ├─ think (Static):     live thinking deltas          │
+    ├─ stream (Markdown):  live assistant text           │
+    ├─ model (Select):     provider for the next turn    │
+    ├─ TextArea:           multiline prompt entry        │
+    └─ status (Static):    tools · offset · failures     │
 
-This is a prototype: the live ``stream`` widget shows deltas as they arrive; the
+This is a prototype: the live widgets show deltas as they arrive; the
 ``transcript`` keeps the durable record (tool calls, results, pauses, and the
 final output from ``run.result.output``). Intermediate text produced before a
 tool call is shown live but only the final output is retained in the transcript
 — a deliberate scope cut for the prototype.
+
+Assistant prose is markdown, so it is rendered as markdown rather than flat text:
+live through Textual's ``Markdown`` widget driven by ``Markdown.get_stream()``
+(which re-parses only from the last parsed line, so a delta is cheap), and in the
+transcript through ``rich.markdown.Markdown``. Harness chrome — tool calls,
+results, pauses, errors — stays plain ``Text``.
 
 The existing ``run_repl``/``chat``/``main`` REPL is untouched; this adds a
 parallel entry point (``deverino-tui``) and a ``run_tui`` function.
@@ -26,8 +34,9 @@ parallel entry point (``deverino-tui``) and a ``run_tui`` function.
 
 from __future__ import annotations
 
+from contextlib import suppress
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 from pydantic_ai import (
     Agent,
@@ -41,20 +50,30 @@ from pydantic_ai import (
 )
 from pydantic_ai.exceptions import UsageLimitExceeded
 from pydantic_ai.messages import TextPart, ThinkingPart
+from pydantic_ai.models import Model
+from rich.markdown import Markdown as RichMarkdown
 from rich.text import Text
 from textual import app, on
 from textual.app import ComposeResult
-from textual.widgets import Header, Input, RichLog, Static
+from textual.binding import Binding
+from textual.css.query import NoMatches
+from textual.widgets import Header, Markdown, RichLog, Select, Static, TextArea
+from textual.widgets.markdown import MarkdownStream
 
-from .agent import DEFAULT_MODEL, build_agent
+from .agent import (
+    DEFAULT_MODEL,
+    build_agent,
+    build_model,
+    configured_providers,
+    model_label,
+)
 from .config import usage_limits
 from .control import RunPaused
 from .deps import Deps, make_deps
 
-# Sentinels for the two part *styles* we render live. Keeping these as the first
-# character of the live buffer lets us switch style on part boundaries.
+# Prefix marking live thinking output, so a thinking part is distinguishable from
+# assistant prose at a glance.
 _THINK = "✻ "
-_REPLY = ""
 
 
 class DeverinoTUI(app.App[None]):
@@ -64,12 +83,17 @@ class DeverinoTUI(app.App[None]):
     drive it with :meth:`run_tui`, or headless via :meth:`_execute` in tests.
     """
 
+    BINDINGS: ClassVar = [Binding("ctrl+enter", "submit_prompt", "Submit prompt", show=False)]
+
     CSS = """
     Screen { layout: vertical; }
     #transcript { border: round $primary; height: 1fr; }
-    #stream { height: auto; min-height: 1; padding: 0 1; color: $text-muted; }
-    #stream:empty { display: none; }
-    #prompt { dock: bottom; }
+    #think { height: auto; min-height: 1; padding: 0 1; color: $text-muted; }
+    #think:empty { display: none; }
+    #stream { height: auto; max-height: 15; overflow-y: auto; padding: 0 1; background: $surface; }
+    #prompt { dock: bottom; height: 5; }
+    #model { height: 1; border: none; background: $boost; color: $text-muted; }
+    #model:focus { background: $primary; color: $text; }
     #status { dock: bottom; height: 1; padding: 0 1; background: $boost; color: $text-muted; }
     """
 
@@ -79,35 +103,65 @@ class DeverinoTUI(app.App[None]):
         deps: Deps,
         *,
         label: str = "deverino",
+        session: str | None = None,
     ) -> None:
         super().__init__()
         self.agent = agent
         self.deps = deps
         self.label = label
+        # ``None`` means a fresh conversation for this process; a name resumes one
+        # (docs/20260815-memory-scope-and-provenance.md §1).
+        self.session = session
         self.history: list[Any] = []
         self._limits = usage_limits()
+        # ``None`` means "use the model the agent was built with". A selection replaces it
+        # with a concrete ``Model`` passed per turn to ``agent.iter()`` — no rebuild, so the
+        # single agent-construction path stays intact.
+        self.model: Model | None = None
+        # The live markdown appender, created on the first text fragment of a part and
+        # stopped when the pane is cleared — a stopped stream cannot be written to again.
+        self._md_stream: MarkdownStream | None = None
 
     # --- layout ----------------------------------------------------------------
 
     def compose(self) -> ComposeResult:
         yield Header()
         yield RichLog(id="transcript", wrap=True, markup=True, auto_scroll=True)
-        yield Static("", id="stream", markup=True)
+        yield Static("", id="think", markup=True)
+        # ``Markdown`` always holds child block widgets, so ``:empty`` never matches it —
+        # visibility is toggled explicitly in ``_live_clear``/``_live_stream``.
+        yield Markdown("", id="stream")
+        # In the vertical flow rather than docked: the docked prompt and status already
+        # overlap by a row, and a third dock lands on top of the status line.
+        #
+        # Starts unselected, showing the model the agent was built with. Preselecting the
+        # configured provider would fire ``Changed`` on mount and build a second model for no
+        # reason; ``allow_blank`` also covers the unconfigured case, where there are no options.
+        yield Select(
+            [(model_label(provider), provider) for provider in configured_providers()],
+            id="model",
+            prompt=self.label,
+            allow_blank=True,
+        )
         yield Static(self._status_text(), id="status")
-        yield Input(id="prompt", placeholder="type a message, or blank to quit")
+        yield TextArea(id="prompt", placeholder="type a message; Ctrl+Enter to send")
 
     def on_mount(self) -> None:
-        self.query_one("#prompt", Input).focus()
+        self.query_one("#prompt", TextArea).focus()
+        self.query_one("#stream", Markdown).display = False
         import uuid  # noqa: PLC0415
 
         # Feature 2: stable conversation id for the durable blackboard (the TUI is
-        # one conversation across turns; ctx.run_id changes each turn).
-        self.deps.blackboard.set_session(str(uuid.uuid4()))
+        # one conversation across turns; ctx.run_id changes each turn). A named
+        # session makes it survive the process too.
+        self.deps.blackboard.set_session(self.session or str(uuid.uuid4()))
         self._banner()
 
     def _banner(self) -> None:
         log = self.query_one("#transcript", RichLog)
         log.write(Text(f"deverino-v2 ({self.label}) — Textual TUI. blank/exit to quit.", style="bold cyan"))
+        if self.session:
+            log.write(Text(f"session: {self.session}", style="cyan"))
 
     # --- status ----------------------------------------------------------------
 
@@ -124,20 +178,47 @@ class DeverinoTUI(app.App[None]):
 
     # --- input -----------------------------------------------------------------
 
-    @on(Input.Submitted, "#prompt")
-    async def _on_submit(self, event: Input.Submitted) -> None:
-        prompt = event.value.strip()
-        event.input.value = ""
-        if not prompt or prompt.lower() in {"exit", "quit"}:
+    async def action_submit_prompt(self) -> None:
+        """Submit the multiline prompt buffer on Ctrl+Enter."""
+        editor = self.query_one("#prompt", TextArea)
+        prompt = editor.text
+        stripped = prompt.strip()
+        editor.text = ""
+        if not stripped or stripped.lower() in {"exit", "quit"}:
             self.exit()
             return
-        event.input.disabled = True
+        selector = self.query_one("#model", Select)
+        editor.disabled = True
+        selector.disabled = True
         try:
             await self._execute(prompt)
         finally:
-            event.input.disabled = False
-            event.input.focus()
+            editor.disabled = False
+            selector.disabled = False
+            editor.focus()
             self._refresh_status()
+
+    @on(Select.Changed, "#model")
+    def _on_model_changed(self, event: Select.Changed) -> None:
+        """Route the next turn to the chosen provider.
+
+        The model is built here rather than at request time so a bad endpoint surfaces on the
+        selection instead of aborting a turn. On failure the widget reverts and the previous
+        model stays in force.
+        """
+        provider = event.value
+        if not isinstance(provider, str):  # Select.NULL — the unselected state
+            return
+        log = self.query_one("#transcript", RichLog)
+        try:
+            self.model = build_model(provider)
+        except Exception as exc:  # noqa: BLE001 — a bad provider config must not kill the app
+            log.write(Text(f"[cannot use {provider}: {exc}]", style="bold red"))
+            event.select.clear()
+            return
+        self.label = model_label(provider)
+        log.write(Text(f"[model: {self.label}]", style="bold cyan"))
+        self._refresh_status()
 
     # --- the run: native agent.iter() event stream -----------------------------
 
@@ -148,18 +229,16 @@ class DeverinoTUI(app.App[None]):
         headless tests; :meth:`_on_submit` awaits it on the main thread.
         """
         log = self.query_one("#transcript", RichLog)
-        stream = self.query_one("#stream", Static)
 
         log.write(Text(f"> {prompt}", style="bold green"))
-        self._stream_clear(stream)
+        await self._live_clear()
         self.query_one("#status", Static).update(
             f"working · refreshing context / waiting for model · {self._status_text()}"
         )
 
-        # Per-turn buffers for the live widget. ``buf`` carries the accumulated
-        # text/thinking for the *current* part; we switch style on part start.
-        buf = ""
-        style: str | None = None  # "think" | "reply" | None
+        # Accumulated thinking text for the *current* thinking part; assistant prose needs
+        # no buffer here because ``MarkdownStream`` accumulates it in the widget.
+        think = ""
 
         try:
             async with self.agent.iter(
@@ -167,6 +246,7 @@ class DeverinoTUI(app.App[None]):
                 deps=self.deps,
                 message_history=self.history,
                 usage_limits=self._limits,
+                model=self.model,
             ) as run:
                 async for node in run:
                     if Agent.is_user_prompt_node(node):
@@ -175,9 +255,9 @@ class DeverinoTUI(app.App[None]):
                         async with node.stream(run.ctx) as request_stream:
                             async for event in request_stream:
                                 if isinstance(event, PartStartEvent):
-                                    buf, style = self._on_part_start(event, stream, buf, style)
+                                    think = await self._on_part_start(event, think)
                                 elif isinstance(event, PartDeltaEvent):
-                                    buf = self._on_part_delta(event, stream, buf, style)
+                                    think = await self._on_part_delta(event, think)
                                 elif isinstance(event, FinalResultEvent):
                                     # The model is producing the final result; the
                                     # remaining text deltas stream until the node ends.
@@ -201,69 +281,67 @@ class DeverinoTUI(app.App[None]):
                             self.history = result.all_messages()
                             output = str(result.output)
                             if output.strip():
-                                log.write(Text(output, style="white"))
-            self._stream_clear(stream)
+                                log.write(RichMarkdown(output))
         except RunPaused as pause:
-            self._stream_clear(stream)
             self._render_pause(log, pause)
         except UsageLimitExceeded as exhausted:
-            self._stream_clear(stream)
             log.write(Text(f"[budget exhausted: {exhausted}]", style="bold red"))
         finally:
+            await self._live_clear()
             self._refresh_status()
 
     # --- live part rendering ---------------------------------------------------
 
-    def _on_part_start(
-        self,
-        event: PartStartEvent,
-        stream: Static,
-        buf: str,
-        style: str | None,
-    ) -> tuple[str, str | None]:
+    async def _on_part_start(self, event: PartStartEvent, think: str) -> str:
         part = event.part
         if isinstance(part, TextPart):
-            new_style: str | None = "reply"
-            buf = part.content
+            # A new text part restarts the live markdown document, matching the
+            # per-part reset the plain-text renderer had.
+            await self._live_clear()
+            await self._write_markdown(part.content)
         elif isinstance(part, ThinkingPart):
-            new_style = "think"
-            buf = f"{_THINK}{part.content}"
-        else:
-            # Tool calls form here but we render them at CallToolsNode; ignore.
-            return buf, style
-        self._stream_render(stream, buf, new_style)
-        return buf, new_style
+            think = f"{_THINK}{part.content}"
+            self._render_thinking(think)
+        # Tool calls form here too, but they are rendered at CallToolsNode; ignore.
+        return think
 
-    def _on_part_delta(
-        self,
-        event: PartDeltaEvent,
-        stream: Static,
-        buf: str,
-        style: str | None,
-    ) -> str:
+    async def _on_part_delta(self, event: PartDeltaEvent, think: str) -> str:
         delta = event.delta
         if isinstance(delta, TextPartDelta):
-            chunk = delta.content_delta or ""
-            buf += chunk
-            self._stream_render(stream, buf, "reply")
+            await self._write_markdown(delta.content_delta or "")
         elif isinstance(delta, ThinkingPartDelta):
-            chunk = delta.content_delta or ""
-            buf += chunk
-            self._stream_render(stream, buf, "think")
+            think += delta.content_delta or ""
+            self._render_thinking(think)
         # ToolCallPartDelta (args streaming) is ignored — rendered at CallToolsNode.
-        return buf
+        return think
 
-    def _stream_render(self, stream: Static, buf: str, style: str | None) -> None:
-        if not buf:
-            stream.update("")
+    async def _write_markdown(self, fragment: str) -> None:
+        """Append a fragment to the live markdown document, starting a stream on demand."""
+        if not fragment:
             return
-        if style == "think":
-            stream.update(Text(buf, style="dim italic"))
-        else:
-            stream.update(Text(buf))
+        stream = self.query_one("#stream", Markdown)
+        if self._md_stream is None:
+            self._md_stream = Markdown.get_stream(stream)
+        stream.display = True
+        await self._md_stream.write(fragment)
 
-    def _stream_clear(self, stream: Static) -> None:
-        stream.update("")
+    def _render_thinking(self, think: str) -> None:
+        self.query_one("#think", Static).update(Text(think, style="dim italic"))
+
+    async def _live_clear(self) -> None:
+        """Reset both live panes.
+
+        Runs in ``_execute``'s ``finally``, which can fire while the app is tearing down
+        (quit during a turn) — the widgets are gone by then, and there is nothing to clear.
+        """
+        if self._md_stream is not None:
+            await self._md_stream.stop()
+            self._md_stream = None
+        with suppress(NoMatches):
+            stream = self.query_one("#stream", Markdown)
+            await stream.update("")
+            stream.display = False
+            self.query_one("#think", Static).update("")
 
     # --- pause surfacing -------------------------------------------------------
 
@@ -277,23 +355,28 @@ class DeverinoTUI(app.App[None]):
             log.write(Text(f"[run paused: {pause.reason.value}{thr}]", style="bold yellow"))
 
 
-def run_tui(model: str | None = None) -> None:
-    """Launch the Textual TUI. Defaults to the configured provider model."""
+def run_tui(model: str | None = None, session: str | None = None) -> None:
+    """Launch the Textual TUI. Defaults to the configured provider model.
+
+    ``session`` names the conversation so it can be resumed; omitted, it ends with the
+    process (see :class:`DeverinoTUI`).
+    """
     deps = make_deps(Path.cwd())
     agent = build_agent(deps, model=model)
     label = model if isinstance(model, str) else DEFAULT_MODEL
-    DeverinoTUI(agent, deps, label=label).run()
+    DeverinoTUI(agent, deps, label=label, session=session).run()
 
 
 def main() -> None:
     import sys  # noqa: PLC0415
     from pathlib import Path  # noqa: PLC0415
 
+    from . import _session_arg  # noqa: PLC0415
     from .log import configure_logging, get_logger  # noqa: PLC0415
 
     log_path = configure_logging(Path.cwd())
     try:
-        run_tui()
+        run_tui(session=_session_arg("deverino-tui"))
     except KeyboardInterrupt:
         get_logger("deverino_v2.tui").info("interrupted by user")
     except Exception as exc:

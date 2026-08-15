@@ -1,0 +1,419 @@
+uv run ty check src
+error[missing-argument]: No argument provided for required parameter `type`
+  --> src/deverino_v2/agent.py:74:13
+   |
+74 |             SessionStarted(session_id=_session_id(ctx), prompt=str(ctx.prompt or ""))
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[missing-argument]: No argument provided for required parameter `type`
+  --> src/deverino_v2/agent.py:82:13
+   |
+82 | /             ToolCalled(
+83 | |                 session_id=_session_id(ctx),
+84 | |                 tool_name=call.tool_name,
+85 | |                 args=_truncate(str(args)),
+86 | |             )
+   | |_____________^
+
+error[missing-argument]: No argument provided for required parameter `type`
+  --> src/deverino_v2/agent.py:95:13
+   |
+95 | /             ToolReturned(
+96 | |                 session_id=_session_id(ctx),
+97 | |                 tool_name=call.tool_name,
+98 | |                 result=_truncate(str(result)),
+99 | |             )
+   | |_____________^
+
+error[missing-argument]: No argument provided for required parameter `type`
+   --> src/deverino_v2/agent.py:106:13
+    |
+106 |             AssistantResponded(session_id=_session_id(ctx), output=str(result.output))
+    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[missing-argument]: No argument provided for required parameter `type`
+   --> src/deverino_v2/blackboard/agent_memory.py:144:13
+    |
+144 | /             MemoryRecorded(
+145 | |                 session_id=self.session_id,
+146 | |                 memory_id=memory_id,
+147 | |                 scope=request.scope,
+148 | |                 scope_key=self._scope_key(request.scope),
+149 | |                 kind=request.kind,
+150 | |                 content=request.content,
+151 | |                 stable_key=request.stable_key,
+152 | |                 valid_from=request.valid_from,
+153 | |                 valid_to=request.valid_to,
+154 | |                 source_event_ids=request.source_event_ids,
+155 | |             )
+    | |_____________^
+
+error[missing-argument]: No argument provided for required parameter `type`
+   --> src/deverino_v2/blackboard/agent_memory.py:172:13
+    |
+172 | /             MemorySuperseded(
+173 | |                 session_id=self.session_id,
+174 | |                 memory_id=memory_id,
+175 | |                 superseded_by=superseded_by,
+176 | |                 status=status,
+177 | |             )
+    | |_____________^
+
+error[unresolved-attribute]: Object of type `BaseEvent` has no attribute `memory_id`
+   --> src/deverino_v2/blackboard/agent_memory.py:218:27
+    |
+218 |             self._records[event.memory_id] = MemoryRecord(
+    |                           ^^^^^^^^^^^^^^^
+
+error[unresolved-attribute]: Object of type `BaseEvent` has no attribute `memory_id`
+   --> src/deverino_v2/blackboard/agent_memory.py:219:27
+    |
+219 |                 memory_id=event.memory_id,
+    |                           ^^^^^^^^^^^^^^^
+
+error[unresolved-attribute]: Object of type `BaseEvent` has no attribute `stable_key`
+   --> src/deverino_v2/blackboard/agent_memory.py:220:28
+    |
+220 |                 stable_key=event.stable_key,
+    |                            ^^^^^^^^^^^^^^^^
+
+error[unresolved-attribute]: Object of type `BaseEvent` has no attribute `scope`
+   --> src/deverino_v2/blackboard/agent_memory.py:221:23
+    |
+221 |                 scope=event.scope,
+    |                       ^^^^^^^^^^^
+
+error[unresolved-attribute]: Object of type `BaseEvent` has no attribute `scope_key`
+   --> src/deverino_v2/blackboard/agent_memory.py:222:27
+    |
+222 |                 scope_key=event.scope_key,
+    |                           ^^^^^^^^^^^^^^^
+
+error[unresolved-attribute]: Object of type `BaseEvent` has no attribute `kind`
+   --> src/deverino_v2/blackboard/agent_memory.py:223:22
+    |
+223 |                 kind=event.kind,
+    |                      ^^^^^^^^^^
+
+error[unresolved-attribute]: Object of type `BaseEvent` has no attribute `content`
+   --> src/deverino_v2/blackboard/agent_memory.py:224:25
+    |
+224 |                 content=event.content,
+    |                         ^^^^^^^^^^^^^
+
+error[unresolved-attribute]: Object of type `BaseEvent` has no attribute `valid_from`
+   --> src/deverino_v2/blackboard/agent_memory.py:225:28
+    |
+225 |                 valid_from=event.valid_from,
+    |                            ^^^^^^^^^^^^^^^^
+
+error[unresolved-attribute]: Object of type `BaseEvent` has no attribute `valid_to`
+   --> src/deverino_v2/blackboard/agent_memory.py:226:26
+    |
+226 |                 valid_to=event.valid_to,
+    |                          ^^^^^^^^^^^^^^
+
+error[unresolved-attribute]: Object of type `BaseEvent` has no attribute `source_event_ids`
+   --> src/deverino_v2/blackboard/agent_memory.py:227:34
+    |
+227 |                 source_event_ids=event.source_event_ids,
+    |                                  ^^^^^^^^^^^^^^^^^^^^^^
+
+error[unresolved-attribute]: Object of type `BaseEvent` has no attribute `memory_id`
+   --> src/deverino_v2/blackboard/agent_memory.py:233:39
+    |
+233 |             prior = self._records.get(event.memory_id)
+    |                                       ^^^^^^^^^^^^^^^
+
+error[unresolved-attribute]: Object of type `BaseEvent` has no attribute `memory_id`
+   --> src/deverino_v2/blackboard/agent_memory.py:235:31
+    |
+235 |                 self._records[event.memory_id] = replace(
+    |                               ^^^^^^^^^^^^^^^
+
+error[unresolved-attribute]: Object of type `BaseEvent` has no attribute `status`
+   --> src/deverino_v2/blackboard/agent_memory.py:236:35
+    |
+236 |                     prior, status=event.status, superseded_by=event.superseded_by
+    |                                   ^^^^^^^^^^^^
+
+error[unresolved-attribute]: Object of type `BaseEvent` has no attribute `superseded_by`
+   --> src/deverino_v2/blackboard/agent_memory.py:236:63
+    |
+236 |                     prior, status=event.status, superseded_by=event.superseded_by
+    |                                                               ^^^^^^^^^^^^^^^^^^^
+
+error[missing-argument]: No argument provided for required parameter `type`
+  --> src/deverino_v2/blackboard/memory.py:52:13
+   |
+52 |             MemoryWritten(session_id=self.session_id, key=key, payload=body)
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[unresolved-attribute]: Object of type `BaseEvent` has no attribute `key`
+  --> src/deverino_v2/blackboard/memory.py:68:59
+   |
+68 |             self._values.setdefault(event.session_id, {})[event.key] = event.payload
+   |                                                           ^^^^^^^^^
+
+error[unresolved-attribute]: Object of type `BaseEvent` has no attribute `payload`
+  --> src/deverino_v2/blackboard/memory.py:68:72
+   |
+68 |             self._values.setdefault(event.session_id, {})[event.key] = event.payload
+   |                                                                        ^^^^^^^^^^^^^
+
+error[invalid-assignment]: Invalid subscript assignment with key of type `str` and value of type `str` on object of type `dict[str, Literal["none", "read", "read_write"]]`
+  --> src/deverino_v2/blackboard/permissions.py:70:13
+   |
+70 |             grants[key] = value if value in _VALID else "none"  # type: ignore[assignment]
+   |             ^^^^^^^^^^^^^^------------------------------------
+   |                           |
+   |                           Expected value of type `Literal["none", "read", "read_write"]`, got `str`
+
+error[missing-argument]: No argument provided for required parameter `type`
+  --> src/deverino_v2/blackboard/state_repo.py:50:13
+   |
+50 |             StateAppended(session_id=self.session_id, section=section, text=text)
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[missing-argument]: No argument provided for required parameter `type`
+  --> src/deverino_v2/blackboard/state_repo.py:57:32
+   |
+57 |         await self.bus.publish(FactSet(session_id=self.session_id, key=key, value=value))
+   |                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[missing-argument]: No argument provided for required parameter `type`
+  --> src/deverino_v2/blackboard/state_repo.py:63:32
+   |
+63 |         await self.bus.publish(SummarySet(session_id=self.session_id, summary=summary))
+   |                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[unresolved-attribute]: Object of type `BaseEvent` has no attribute `section`
+  --> src/deverino_v2/blackboard/state_repo.py:76:59
+   |
+76 |             self._payloads[event.session_id] = cur.append(event.section, event.text)  # type: ignore[arg-type]
+   |                                                           ^^^^^^^^^^^^^
+
+error[unresolved-attribute]: Object of type `BaseEvent` has no attribute `text`
+  --> src/deverino_v2/blackboard/state_repo.py:76:74
+   |
+76 |             self._payloads[event.session_id] = cur.append(event.section, event.text)  # type: ignore[arg-type]
+   |                                                                          ^^^^^^^^^^
+
+error[unresolved-attribute]: Object of type `BaseEvent` has no attribute `key`
+  --> src/deverino_v2/blackboard/state_repo.py:79:61
+   |
+79 |             self._payloads[event.session_id] = cur.set_fact(event.key, event.value)
+   |                                                             ^^^^^^^^^
+
+error[unresolved-attribute]: Object of type `BaseEvent` has no attribute `value`
+  --> src/deverino_v2/blackboard/state_repo.py:79:72
+   |
+79 |             self._payloads[event.session_id] = cur.set_fact(event.key, event.value)
+   |                                                                        ^^^^^^^^^^^
+
+error[unresolved-attribute]: Object of type `BaseEvent` has no attribute `summary`
+  --> src/deverino_v2/blackboard/state_repo.py:82:64
+   |
+82 |             self._payloads[event.session_id] = cur.set_summary(event.summary)
+   |                                                                ^^^^^^^^^^^^^
+
+error[unresolved-attribute]: Object of type `BaseEvent` has no attribute `observations`
+   --> src/deverino_v2/context_map.py:103:28
+    |
+103 |         for observation in event.observations:
+    |                            ^^^^^^^^^^^^^^^^^^
+
+error[unresolved-attribute]: Object of type `BaseEvent` has no attribute `processed_through_offset`
+   --> src/deverino_v2/context_map.py:112:41
+    |
+112 |         self.processed_through_offset = event.processed_through_offset
+    |                                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[missing-argument]: No argument provided for required parameter `type`
+   --> src/deverino_v2/context_map.py:146:13
+    |
+146 | /             ContextMapDistilled(
+147 | |                 session_id=session_id,
+148 | |                 observations=result.output.observations,
+149 | |                 processed_through_offset=selected[-1][0].offset,
+150 | |             )
+    | |_____________^
+
+error[unresolved-attribute]: Object of type `BaseEvent` has no attribute `failed`
+   --> src/deverino_v2/context_map.py:172:16
+    |
+172 |             if event.failed or not event.result:
+    |                ^^^^^^^^^^^^
+
+error[unresolved-attribute]: Object of type `BaseEvent` has no attribute `result`
+   --> src/deverino_v2/context_map.py:172:36
+    |
+172 |             if event.failed or not event.result:
+    |                                    ^^^^^^^^^^^^
+
+error[unresolved-attribute]: Object of type `BaseEvent` has no attribute `tool_name`
+   --> src/deverino_v2/context_map.py:174:68
+    |
+174 |             return f"{prefix}tool_returned tool={_bounded_metadata(event.tool_name)}: ", event.result
+    |                                                                    ^^^^^^^^^^^^^^^
+
+error[unresolved-attribute]: Object of type `BaseEvent` has no attribute `result`
+   --> src/deverino_v2/context_map.py:174:90
+    |
+174 |             return f"{prefix}tool_returned tool={_bounded_metadata(event.tool_name)}: ", event.result
+    |                                                                                          ^^^^^^^^^^^^
+
+error[unresolved-attribute]: Object of type `BaseEvent` has no attribute `section`
+   --> src/deverino_v2/context_map.py:176:72
+    |
+176 |             return f"{prefix}state_appended section={_bounded_metadata(event.section)}: ", event.text
+    |                                                                        ^^^^^^^^^^^^^
+
+error[unresolved-attribute]: Object of type `BaseEvent` has no attribute `text`
+   --> src/deverino_v2/context_map.py:176:92
+    |
+176 |             return f"{prefix}state_appended section={_bounded_metadata(event.section)}: ", event.text
+    |                                                                                            ^^^^^^^^^^
+
+error[unresolved-attribute]: Object of type `BaseEvent` has no attribute `key`
+   --> src/deverino_v2/context_map.py:178:62
+    |
+178 |             return f"{prefix}fact_set key={_bounded_metadata(event.key)}: ", event.value
+    |                                                              ^^^^^^^^^
+
+error[unresolved-attribute]: Object of type `BaseEvent` has no attribute `value`
+   --> src/deverino_v2/context_map.py:178:78
+    |
+178 |             return f"{prefix}fact_set key={_bounded_metadata(event.key)}: ", event.value
+    |                                                                              ^^^^^^^^^^^
+
+error[unresolved-attribute]: Object of type `BaseEvent` has no attribute `summary`
+   --> src/deverino_v2/context_map.py:180:46
+    |
+180 |             return f"{prefix}summary_set: ", event.summary
+    |                                              ^^^^^^^^^^^^^
+
+error[unresolved-attribute]: Object of type `BaseEvent` has no attribute `failed`
+  --> src/deverino_v2/control/pause.py:67:16
+   |
+67 |             if event.failed:
+   |                ^^^^^^^^^^^^
+
+error[missing-argument]: No argument provided for required parameter `type`
+   --> src/deverino_v2/documents/ingest.py:273:13
+    |
+273 | /             CorpusSnapshotCreated(
+274 | |                 session_id=session_id,
+275 | |                 query=f"pdf_dir:{pdf_dir}",
+276 | |                 paper_count=len(entries),
+277 | |             )
+    | |_____________^
+
+error[missing-argument]: No argument provided for required parameter `type`
+   --> src/deverino_v2/documents/ingest.py:280:13
+    |
+280 | /             DocumentsFetched(
+281 | |                 session_id=session_id, downloaded=len(entries), failed=unresolved
+282 | |             )
+    | |_____________^
+
+error[missing-argument]: No argument provided for required parameter `type`
+   --> src/deverino_v2/documents/ingest.py:286:13
+    |
+286 | /             DocumentsParsed(
+287 | |                 session_id=session_id,
+288 | |                 parser=PARSER,
+289 | |                 parser_version=PARSER_VERSION,
+290 | |                 parsed=parsed,
+291 | |                 degraded=degraded,
+292 | |             )
+    | |_____________^
+
+error[missing-argument]: No argument provided for required parameter `type`
+   --> src/deverino_v2/documents/ingest.py:298:9
+    |
+298 | /         CorpusSnapshotCreated(
+299 | |             session_id=session_id, query=query, paper_count=len(entries)
+300 | |         )
+    | |_________^
+
+error[missing-argument]: No argument provided for required parameter `type`
+   --> src/deverino_v2/documents/ingest.py:322:13
+    |
+322 | /             DocumentsFetched(
+323 | |                 session_id=session_id, downloaded=downloaded, failed=failures
+324 | |             )
+    | |_____________^
+
+error[missing-argument]: No argument provided for required parameter `type`
+   --> src/deverino_v2/documents/ingest.py:328:13
+    |
+328 | /             DocumentsParsed(
+329 | |                 session_id=session_id,
+330 | |                 parser=PARSER,
+331 | |                 parser_version=PARSER_VERSION,
+332 | |                 parsed=parsed,
+333 | |                 degraded=degraded,
+334 | |             )
+    | |_____________^
+
+error[missing-argument]: No argument provided for required parameter `type`
+   --> src/deverino_v2/documents/ingest.py:350:13
+    |
+350 |             VespaFeedFailed(session_id=session_id, error=f"{type(exc).__name__}: {exc}")
+    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[missing-argument]: No argument provided for required parameter `type`
+   --> src/deverino_v2/documents/ingest.py:355:9
+    |
+355 | /         ChunksEmbedded(
+356 | |             session_id=session_id,
+357 | |             model=deps.retrieval.model_name,
+358 | |             chunk_count=chunks,
+359 | |         )
+    | |_________^
+
+error[missing-argument]: No argument provided for required parameter `type`
+   --> src/deverino_v2/documents/ingest.py:362:9
+    |
+362 |         VespaFeedCompleted(session_id=session_id, fed=fed, failed=failed)
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[invalid-type-form]: Variable of type `type[BaseEvent]` is not allowed in a return type annotation
+   --> src/deverino_v2/events/base.py:227:42
+    |
+227 |     def unique_observation_keys(self) -> ContextMapDistilled:
+    |                                          ^^^^^^^^^^^^^^^^^^^
+
+error[unresolved-attribute]: Object of type `BaseEvent` has no attribute `output`
+  --> src/deverino_v2/events/projections.py:34:32
+   |
+34 |             self.last_output = event.output
+   |                                ^^^^^^^^^^^^
+
+error[missing-argument]: No argument provided for required parameter `type`
+   --> src/deverino_v2/prompts/enforcement.py:103:17
+    |
+103 | /                 ToolReturned(
+104 | |                     session_id=ctx.run_id or "",
+105 | |                     tool_name=call.tool_name,
+106 | |                     result=refusal,
+107 | |                     failed=True,
+108 | |                 )
+    | |_________________^
+
+warning[redundant-cast]: Value is already of type `Literal["bm25", "dense", "hybrid"]`
+  --> src/deverino_v2/skills/system_skills/search_papers/skill.py:63:12
+   |
+63 |     mode = cast(RankProfile, raw_mode)
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+help: Remove the redundant `cast`
+   |
+62 |     # validation, so narrowing to the rank-profile literal here is sound.
+   -     mode = cast(RankProfile, raw_mode)
+63 +     mode = raw_mode
+64 |
+   |
+
+Found 58 diagnostics
+error: Recipe `type-check` failed on line 28 with exit code 1

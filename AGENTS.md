@@ -10,6 +10,7 @@ Application code lives in `src/deverino_v2/`. Keep domain code in its existing p
 - `uv run pytest -q` runs the full test suite without model-provider credentials.
 - `uv run pytest tests/test_events.py -q` runs one focused module while iterating.
 - `uv run ruff check .` checks imports and Python style.
+- `uv run ty check src` runs the default static type checker on application code.
 - `uv run deverino-v2` starts the interactive REPL; `uv run deverino-tui` starts the Textual interface.
 - `DATABASE_URL=... uv run alembic -c src/deverino_v2/storage/migrations/alembic.ini upgrade head` applies blackboard migrations.
 

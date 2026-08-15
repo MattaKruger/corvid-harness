@@ -200,7 +200,7 @@ async def test_bus_replays_every_projection():
 def test_events_are_immutable():
     e = SessionStarted(session_id="s", prompt="hi")
     with pytest.raises(ValidationError):
-        e.prompt = "nope"  # pyrefly: ignore  # frozen model: assignment must raise
+        e.prompt = "nope"  # ty: ignore  # frozen model: assignment must raise
 
 
 def test_registry_roundtrip():

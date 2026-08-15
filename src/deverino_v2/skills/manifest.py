@@ -17,7 +17,7 @@ Schema (``docs/20260809-feature-4-skill-registry.md``):
 | ``parameters`` | no | ``{type: object, properties: {}}`` | JSON Schema for the tool |
 | ``entrypoint`` | no | ``{module: "skill", function: "execute"}`` | points to ``skill.py`` |
 | ``aliases`` | no | ``[]`` | load-bearing — alternate names that resolve to this skill |
-| ``permissions`` | no | ``{}`` | parsed, unenforced until Feature 2 |
+| ``permissions`` | no | ``{}`` | per-repo grants, enforced by ``SkillBlackboard`` |
 """
 
 from __future__ import annotations

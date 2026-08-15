@@ -17,12 +17,16 @@ What it carries today (what exists in ``Deps``):
   :class:`SkillBlackboard` built from ``Deps.blackboard`` + the skill's
   :class:`SkillPermissions`, granting per-repo ``Reader``/``Writer`` views. This
   unblocks the deferred ``delegate_task`` memory write.
+- ``retrieval`` — the arXiv corpus :class:`RetrievalService`, so ``search_papers`` stays a
+  formatting adapter over a service that runs equally well with no agent present.
 - ``run_id``, ``skill_name``, ``arguments`` — per-call identity + the validated kwargs.
 
 What it does NOT carry (unbuilt — returns with Feature 2 blackboard / Phase 2 caps):
-- ``BlackboardDatabase`` / memory writes (Feature 2).
+- ``BlackboardDatabase`` (the blackboard is projected from the log, not a second store).
 - ``HarnessConfig`` / ``LLMConfig`` (the sub-agent builds its own model via ``build_agent``).
-- ``SkillPermissions`` (parsed on the manifest, unenforced until Feature 2).
+- ``SkillPermissions`` as a field — the manifest's grants are applied when the tool
+  closure builds ``blackboard``, so a skill sees an already-permitted view rather than a
+  policy object it could consult and ignore.
 
 Skill entrypoints return their model-visible value directly; the registry stringifies it.
 """
@@ -39,6 +43,7 @@ if TYPE_CHECKING:
     from ..blackboard.permissions import SkillBlackboard, SkillPermissions
     from ..deps import Deps
     from ..events import EventBus, SessionState
+    from ..retrieval import RetrievalService
     from .registry import SkillRegistry
 
 @dataclass(frozen=True, slots=True)
@@ -57,6 +62,7 @@ class SkillContext:
     skill_name: str
     arguments: Mapping[str, Any]
     blackboard: SkillBlackboard
+    retrieval: RetrievalService
 
     @classmethod
     def from_run(
@@ -87,6 +93,7 @@ class SkillContext:
             skill_name=skill_name,
             arguments=arguments,
             blackboard=SkillBlackboard(deps.blackboard, perms),
+            retrieval=deps.retrieval,
         )
 
 

@@ -35,9 +35,10 @@ blackboard and everything downstream. Concretely, in `src/deverino_v2/`:
   or `anthropic`. Azure: `AZURE_OPENAI_*` → `OpenAIChatModel(deployment, AzureProvider(...))`.
   Anthropic: `ANTHROPIC_API_KEY`/`ANTHROPIC_MODEL` → `AnthropicModel(model, AnthropicProvider)`.
   `default_model()` dispatches; `build_agent(model=None)` uses it.
-- **Conversational REPL** (`__init__.py`): `run_repl(agent, deps, inputs=, out=)` threads
+- **Conversational REPL** (`__init__.py`): `run_repl(agent, deps, inputs=, session=, out=)` threads
   `message_history` across turns; `chat()` wraps it with stdin/stdout; `main()` is the
-  console entry with a clear "provider not configured" message.
+  console entry with a clear "provider not configured" message. Both console scripts take
+  `--session NAME` to resume a conversation (`docs/20260815-memory-scope-and-provenance.md` §1).
 - **Test harness** (`tests/`): `FunctionModel` for controlled/zero-tool runs (we use it over
   `TestModel` — `TestModel` auto-calls every tool with dummy args, which mutates the real
   workspace via FileSystem/Shell). 16 tests pass; `pyrefly` clean (0 errors).
@@ -72,7 +73,7 @@ blackboard and everything downstream. Concretely, in `src/deverino_v2/`:
   `RichLog` transcript, a live-stream `Static`, an `Input`, and a status `Static`. `_execute`
   streams `PartStartEvent`/`PartDeltaEvent` (`TextPartDelta`/`ThinkingPartDelta`) to the live
   stream and `FunctionToolCallEvent`/`FunctionToolResultEvent` to the transcript; the final
-  output lands at the `EndNode`. `RunPaused`/`UsageLimitExceeded` are caught. `run_tui(model=)` +
+  output lands at the `EndNode`. `RunPaused`/`UsageLimitExceeded` are caught. `run_tui(model=, session=)` +
   `main()`; the `deverino-tui` console script in `pyproject.toml`. `textual==8.2.8` added. 3
   headless tests via `app.run_test()` with `FunctionModel(stream_function=...)`.
 - **Feature 4a — Skill registry parser + registry** (`skills/`): one frontmatter parser

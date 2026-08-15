@@ -16,3 +16,8 @@ wheels/
 # Workspace runtime dir (logs + project-local skills)
 deverino/
 .ruff_cache/
+
+# Generated retrieval evaluation artefacts (corpus-specific, not portable)
+evaluation/qrels.jsonl
+evaluation/pool.jsonl
+evaluation/run_*.jsonl

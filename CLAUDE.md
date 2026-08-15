@@ -266,7 +266,7 @@ uv sync                        # install, including the dev group
 uv run pytest                  # full test suite
 uv run pytest tests/test_x.py  # one module
 uv run ruff check .            # lint; must be clean (config pinned in pyproject.toml)
-pyrefly check                  # type check (this repo's checker; not mypy — installed globally)
+uv run ty check src            # type check application code
 docker compose up -d postgres  # PostgreSQL 18 on port 55432 for durable events
 uv run alembic -c src/deverino_v2/storage/migrations/alembic.ini upgrade head
 uv run deverino-v2             # interactive REPL
@@ -281,10 +281,9 @@ Before considering a behavior-changing task complete:
 * Confirm the new or changed test fails against the previous behavior when practical.
 * Run `uv run ruff check .` and confirm it passes. The baseline is zero; do not add
   `noqa` to silence a new finding without a stated reason.
-* Run `pyrefly check` and confirm it reports zero errors. Suppressions are `# pyrefly:
-  ignore` with a reason on the same line, and they are reserved for code that is
-  deliberately unsound — a negative-path test passing an invalid value to prove the
-  constraint fires. Do not suppress a real defect.
+* Run `uv run ty check src` and confirm it reports zero errors. Suppressions are `# ty: ignore`
+  with a reason on the same line, and they are reserved for code that is deliberately
+  unsound. Do not suppress a real defect.
 * Execute the changed code through a realistic path — the REPL, the TUI, or a driving test.
 * Inspect the actual output or side effect, including the resulting event sequence when the
   change touches the spine.

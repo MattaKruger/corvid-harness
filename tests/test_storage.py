@@ -17,11 +17,12 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
 
-from deverino_v2.blackboard import Blackboard
+from deverino_v2.blackboard import Blackboard, MemorySearchRequest, MemoryWriteRequest
 from deverino_v2.events import (
     ContextMapDistilled,
     ContextObservation,
     EventBus,
+    EventStore,
     FactSet,
     MemoryWritten,
 )
@@ -187,3 +188,35 @@ async def test_sql_blackboard_multi_session_isolation(tmp_path: Path):
     assert await fresh.memory.read("k") == "from-conv1"
     fresh.set_session("conv2")
     assert await fresh.memory.read("k") == "from-conv2"
+
+
+async def test_sql_agent_memory_rebuilds_the_same_state_as_in_memory(tmp_path: Path):
+    """The definition of done: identical projections from an in-memory and a SQL log."""
+    sm = await _sqlite_sm(tmp_path)
+    sql_bb = Blackboard(bus=EventBus(SqlEventStore(sm), "/workspace"))
+    memory_bb = Blackboard(bus=EventBus(EventStore(), "/workspace"))
+    writes = [
+        MemoryWriteRequest(kind="decision", content="use uv", stable_key="build-tool"),
+        MemoryWriteRequest(kind="constraint", content="tests run offline"),
+        MemoryWriteRequest(kind="decision", content="use uv 0.9", stable_key="build-tool"),
+    ]
+    for bb in (sql_bb, memory_bb):
+        bb.set_session("conv1")
+        for request in writes:
+            await bb.agent_memory.write(request)
+
+    rebuilt = Blackboard(bus=EventBus(SqlEventStore(sm), "/workspace"))
+    rebuilt.set_session("conv1")
+    await rebuilt.bus.replay()
+
+    def shape(bb: Blackboard) -> list[tuple]:
+        return sorted(
+            (record.stable_key or "", record.kind, record.content, record.status)
+            for record in bb.agent_memory._records.values()
+        )
+
+    assert shape(rebuilt) == shape(memory_bb)
+    assert [hit.memory.content for hit in await rebuilt.agent_memory.search(MemorySearchRequest())] == [
+        "tests run offline",
+        "use uv 0.9",
+    ]

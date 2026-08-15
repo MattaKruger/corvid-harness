@@ -18,7 +18,7 @@ from __future__ import annotations
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Literal
+from typing import Literal, TypeVar
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -54,9 +54,10 @@ class EventEnvelope:
 # --- Registry ----------------------------------------------------------------
 
 EVENT_REGISTRY: dict[str, type[BaseEvent]] = {}
+_EventClass = TypeVar("_EventClass", bound=type[BaseEvent])
 
 
-def register_event(cls: type[BaseEvent]) -> type[BaseEvent]:
+def register_event(cls: _EventClass) -> _EventClass:
     """Register an event subclass by its ``type`` discriminator default."""
     default = cls.model_fields["type"].default
     if not isinstance(default, str):
@@ -113,6 +114,16 @@ class AssistantResponded(BaseEvent):
 # read models. Payloads are small (``_truncate``); bulk content lives in blackboard
 # side tables, not here.
 
+StateSection = Literal[
+    "notes",
+    "decisions",
+    "next_actions",
+    "open_questions",
+    "constraints",
+    "changelog",
+]
+
+
 @register_event
 class MemoryWritten(BaseEvent):
     type: Literal["memory_written"] = "memory_written"
@@ -120,10 +131,66 @@ class MemoryWritten(BaseEvent):
     payload: str = ""
 
 
+# --- Agent memory (MindMemOS layer, Phase 1) ---------------------------------
+# A typed, provenance-linked, supersedable record layer. Distinct from
+# ``MemoryWritten`` above, which stays a session-scoped latest-wins scratchpad:
+# widening that event would change the meaning of every one already in the log.
+# See docs/20260815-mindmemos-memory-layer-spec.md §4.4.1.
+
+MemoryKind = Literal[
+    "fact",
+    "preference",
+    "decision",
+    "procedure",
+    "constraint",
+    "episode",
+    "correction",
+    "result",
+]
+MemoryScope = Literal["workspace", "session"]
+
+
+@register_event
+class MemoryRecorded(BaseEvent):
+    """One accepted memory record — never a batch.
+
+    The payload is an exact superset of the record's log-derived fields, because a
+    projection rebuilt from the log alone must reproduce the record. ``created_at``
+    comes from :attr:`BaseEvent.timestamp`; ``status``/``superseded_by`` are derived
+    from :class:`MemorySuperseded`. ``scope_key`` cannot be derived from
+    ``session_id`` (which carries the conversation id here, not ``ctx.run_id``), so
+    it is explicit.
+    """
+
+    type: Literal["memory_recorded"] = "memory_recorded"
+    memory_id: uuid.UUID
+    scope_key: str
+    kind: MemoryKind
+    content: str
+    scope: MemoryScope = "workspace"
+    stable_key: str | None = None
+    valid_from: datetime | None = None
+    valid_to: datetime | None = None
+    source_event_ids: tuple[uuid.UUID, ...] = ()
+    # How the record was produced. ``extracted`` arrives with model-backed extraction;
+    # only ``explicit`` is published today.
+    method: Literal["explicit", "extracted"] = "explicit"
+
+
+@register_event
+class MemorySuperseded(BaseEvent):
+    """Retires a record without deleting it. ``superseded_by`` is unset for obsolescence."""
+
+    type: Literal["memory_superseded"] = "memory_superseded"
+    memory_id: uuid.UUID
+    superseded_by: uuid.UUID | None = None
+    status: Literal["superseded", "obsolete"] = "superseded"
+
+
 @register_event
 class StateAppended(BaseEvent):
     type: Literal["state_appended"] = "state_appended"
-    section: str
+    section: StateSection
     text: str
 
 
@@ -175,6 +242,62 @@ class ContextMapDistilled(BaseEvent):
         return self
 
 
+# --- Retrieval pipeline events (arXiv → Vespa) --------------------------------
+# Lifecycle signals only. The handover is explicit that the log records status, not
+# content: papers, chunks, and vectors live in the corpus directory and in Vespa, and the
+# log carries identifiers and counts so an ingest run stays observable and resumable
+# without the log becoming a bulk data store
+# (``docs/handover/vespa-handover.md:282-315``).
+#
+# No projection consumes these yet. That is deliberate — a projection with no reader is
+# state nobody derives anything from. Add one when something needs to answer a question
+# about the corpus from the log rather than from the manifest.
+
+@register_event
+class CorpusSnapshotCreated(BaseEvent):
+    type: Literal["corpus_snapshot_created"] = "corpus_snapshot_created"
+    query: str
+    paper_count: int = 0
+
+
+@register_event
+class DocumentsFetched(BaseEvent):
+    type: Literal["documents_fetched"] = "documents_fetched"
+    downloaded: int = 0
+    failed: int = 0
+
+
+@register_event
+class DocumentsParsed(BaseEvent):
+    type: Literal["documents_parsed"] = "documents_parsed"
+    parser: str = ""
+    parser_version: str = ""
+    parsed: int = 0
+    # Papers that fell back to abstract-only. A rising count is the signal that extraction
+    # is broken for a class of PDFs, which a plain success count would hide.
+    degraded: int = 0
+
+
+@register_event
+class ChunksEmbedded(BaseEvent):
+    type: Literal["chunks_embedded"] = "chunks_embedded"
+    model: str = ""
+    chunk_count: int = 0
+
+
+@register_event
+class VespaFeedCompleted(BaseEvent):
+    type: Literal["vespa_feed_completed"] = "vespa_feed_completed"
+    fed: int = 0
+    failed: int = 0
+
+
+@register_event
+class VespaFeedFailed(BaseEvent):
+    type: Literal["vespa_feed_failed"] = "vespa_feed_failed"
+    error: str = ""
+
+
 def _truncate(value: str, limit: int = _MAX_PAYLOAD) -> str:
     return value if len(value) <= limit else value[: limit - 1] + "…"
 
@@ -183,16 +306,27 @@ __all__ = [
     "EVENT_REGISTRY",
     "AssistantResponded",
     "BaseEvent",
+    "ChunksEmbedded",
     "ContextMapDistilled",
     "ContextObservation",
+    "CorpusSnapshotCreated",
+    "DocumentsFetched",
+    "DocumentsParsed",
     "EventEnvelope",
     "FactSet",
+    "MemoryKind",
+    "MemoryRecorded",
+    "MemoryScope",
+    "MemorySuperseded",
     "MemoryWritten",
     "SessionStarted",
     "StateAppended",
+    "StateSection",
     "SummarySet",
     "ToolCalled",
     "ToolReturned",
+    "VespaFeedCompleted",
+    "VespaFeedFailed",
     "_truncate",
     "deserialize_event",
     "register_event",

@@ -49,6 +49,7 @@ One clean **registry → `Tool`** mapper, written natively on pydantic-ai, that:
 - `skill_manage` (agent-authored create/patch/delete of skills). YAGNI; a later feature.
 - Blackboard permission enforcement (`permissions: {blackboard: read_write}`). The
   frontmatter field is parsed and carried; enforcement waits for Feature 2 (Blackboard).
+  *(Landed since: reads with Feature 2, writes on 2026-08-15. See the schema section.)*
 - Sub-agent skills (`delegate_task`'s nested agent). `delegate_task` becomes a regular
   skill whose `execute` builds an `Agent[Deps]` the standard way — but wiring sub-agent
   *capabilities* (the harness `SubAgents` cap) is Phase 2, not this feature. The skill can
@@ -134,7 +135,7 @@ One parser, one schema. The fields the old harness had, minus what we cut:
 | `parameters` | JSON Schema (dict) | no | `{type: object, properties: {}}` | the tool's `json_schema` |
 | `entrypoint` | `{module, function}` | no | `{module: "skill", function: "execute"}` | points to `skill.py` |
 | `aliases` | list[str] | no | `[]` | **load-bearing now** — alternate names that resolve to this skill |
-| `permissions` | `{blackboard, workspace, ...}` | no | `{}` | parsed, **unenforced** until Feature 2 |
+| `permissions` | `{<repo>: none\|read\|read_write}` | no | `{}` | **enforced** since 2026-08-15 (see below) |
 
 Changes from the old schema:
 - `auto_invokable` default flips to `True` (the old default `False` meant most skills were
@@ -142,7 +143,17 @@ Changes from the old schema:
   opt *out* — explicit over silent).
 - `aliases` becomes the single source of truth for alias resolution (replacing the
   hardcoded `_resolve_alias` dict).
-- `permissions` is carried but not enforced (Feature 2).
+- `permissions` was carried but not enforced when this was written. It is enforced now, and
+  the keys are blackboard repo names, not the `{blackboard, workspace}` sketch above.
+  `_KNOWN_REPOS` (`blackboard/permissions.py:42`) is a closed frozenset — `memory`,
+  `agent_memory`, `state`, `docs`, `context_map` — and a new repo needs an edit there.
+  `registry.py:218` builds `SkillPermissions.from_mapping` from the manifest and passes it
+  into the `SkillContext`; `SkillBlackboard._view` (`permissions.py:101-106`) raises
+  `PermissionError` on an ungranted read and returns a `replace(view, _can_write=False)` copy
+  when the grant is `read`, so the `Writer` methods raise too. Unknown, missing or invalid
+  resolves to `none`. The write half landed on 2026-08-15; until then a skill declaring
+  `memory: read` could write, because nothing in `src/` ever set `_can_write`
+  (`docs/20260815-mindmemos-memory-layer-spec.md` §4.4).
 
 ### `type` — the branching axis
 

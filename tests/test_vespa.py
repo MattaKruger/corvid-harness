@@ -1,0 +1,340 @@
+"""Tests for the Vespa boundary: query composition, feeding, response parsing."""
+
+from __future__ import annotations
+
+import json
+import zipfile
+
+import httpx
+import pytest
+
+from deverino_v2.documents.models import Chunk
+from deverino_v2.vespa.client import HttpVespaIndex, build_query_body
+from deverino_v2.vespa.deploy import APP_DIR, package
+from deverino_v2.vespa.models import IndexedChunk, PaperResult, QueryFilters
+
+
+def _chunk(ordinal: int = 0) -> IndexedChunk:
+    return IndexedChunk(
+        chunk=Chunk(
+            chunk_id=f"2301.01234v2#{ordinal}",
+            paper_id="2301.01234",
+            version=2,
+            ordinal=ordinal,
+            title="Retrieval Over Scientific Abstracts",
+            section_path="Method",
+            text="We index one document per chunk.",
+            chunking_version="1",
+            parser_version="1",
+        ),
+        embedding=(0.1, 0.2, 0.3),
+        authors=("Ada Lovelace",),
+        categories=("cs.IR",),
+        published=1672768800,
+    )
+
+
+# --- Query composition -------------------------------------------------------
+
+
+def test_bm25_query_is_lexical_only():
+    body = build_query_body(
+        "dense retrieval", embedding=None, rank_profile="bm25", filters=None, top_k=5
+    )
+
+    assert body["ranking.profile"] == "bm25"
+    assert body["yql"].startswith("select * from paper_chunk where userQuery() |")
+    assert body["query"] == "dense retrieval"
+    assert "input.query(q)" not in body
+
+
+def test_dense_query_uses_the_nearest_neighbour_operator():
+    body = build_query_body(
+        "dense retrieval",
+        embedding=[0.1, 0.2],
+        rank_profile="dense",
+        filters=None,
+        top_k=5,
+    )
+
+    assert body["ranking.profile"] == "dense"
+    assert "nearestNeighbor(embedding, q)" in body["yql"]
+    assert "userQuery()" not in body["yql"]
+    assert body["input.query(q)"] == [0.1, 0.2]
+
+
+def test_hybrid_query_combines_both_retrieval_arms():
+    body = build_query_body(
+        "dense retrieval",
+        embedding=[0.1],
+        rank_profile="hybrid",
+        filters=None,
+        top_k=5,
+    )
+
+    assert body["ranking.profile"] == "hybrid"
+    assert "userQuery() or" in body["yql"]
+    assert "nearestNeighbor(embedding, q)" in body["yql"]
+    assert body["input.query(q)"] == [0.1]
+
+
+def test_filters_restrict_the_where_clause():
+    body = build_query_body(
+        "x",
+        embedding=None,
+        rank_profile="bm25",
+        filters=QueryFilters(categories=("cs.IR", "cs.CL"), paper_ids=("2301.01234",)),
+        top_k=5,
+    )
+
+    assert 'categories contains "cs.IR"' in body["yql"]
+    assert 'categories contains "cs.CL"' in body["yql"]
+    assert 'paper_id contains "2301.01234"' in body["yql"]
+
+
+def test_every_profile_groups_to_papers_in_vespa():
+    """Grouping is what makes ``top_k`` mean papers; a flat page under-delivers."""
+    for profile, embedding in (("bm25", None), ("dense", [0.1]), ("hybrid", [0.1])):
+        body = build_query_body(
+            "x", embedding=embedding, rank_profile=profile, filters=None, top_k=7
+        )
+
+        assert "| all(group(paper_id) max(7) order(-max(relevance()))" in body["yql"]
+        assert "output(max(relevance()) as(best))" in body["yql"]
+        assert "each(output(summary()))" in body["yql"]
+        # Every hit arrives inside the group tree; a flat page beside it is dead payload.
+        assert body["hits"] == 0
+
+
+def test_the_neighbour_operand_keeps_its_own_parentheses():
+    """Without them the ``or`` stops parsing once the grouping clause follows it."""
+    body = build_query_body(
+        "x", embedding=[0.1], rank_profile="hybrid", filters=None, top_k=5
+    )
+
+    assert "(userQuery() or ({targetHits:20}nearestNeighbor(embedding, q)))" in body["yql"]
+
+
+def test_a_filter_restricts_recall_rather_than_the_grouping():
+    body = build_query_body(
+        "x",
+        embedding=None,
+        rank_profile="bm25",
+        filters=QueryFilters(categories=("cs.IR",)),
+        top_k=5,
+    )
+    where, _, grouping = body["yql"].partition("|")
+
+    assert 'categories contains "cs.IR"' in where
+    assert "group(paper_id)" in grouping
+
+
+def test_a_vector_mode_without_an_embedding_is_rejected():
+    with pytest.raises(ValueError, match="requires a query embedding"):
+        build_query_body(
+            "x", embedding=None, rank_profile="dense", filters=None, top_k=5
+        )
+
+
+# --- Feeding -----------------------------------------------------------------
+
+
+async def test_feed_uses_a_derived_document_id_so_refeeding_overwrites():
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(f"{request.method} {request.url}")
+        return httpx.Response(200, json={"id": "ok"})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        index = HttpVespaIndex("http://localhost:8080", client=client)
+        report = await index.feed_chunks([_chunk(0), _chunk(0)])
+
+    assert report.fed == 2
+    assert report.ok
+    # The same chunk feeds to the same id twice — an overwrite, not a duplicate.
+    assert len(set(seen)) == 1
+    # POST, not PUT: PUT is /document/v1's partial-update verb and rejects a whole
+    # document field by field.
+    assert seen[0] == (
+        "POST http://localhost:8080/document/v1/deverino/paper_chunk"
+        "/docid/2301.01234v2-0"
+    )
+
+
+async def test_feed_reports_partial_failure_instead_of_aborting():
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("-1"):
+            return httpx.Response(400, json={"message": "Expected start of JSON object"})
+        return httpx.Response(200, json={"id": "ok"})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        index = HttpVespaIndex("http://localhost:8080", client=client)
+        report = await index.feed_chunks([_chunk(0), _chunk(1), _chunk(2)])
+
+    assert report.fed == 2
+    assert report.failed == 1
+    assert not report.ok
+    assert any("2301.01234v2-1" in error for error in report.errors)
+    # Vespa's reason must survive into the report; the status code alone is undebuggable.
+    assert any("Expected start of JSON object" in error for error in report.errors)
+
+
+async def test_feed_of_nothing_does_not_call_vespa():
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise AssertionError("an empty feed must not reach Vespa")
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        report = await HttpVespaIndex("http://x", client=client).feed_chunks([])
+
+    assert report.fed == 0
+
+
+def test_fed_fields_carry_the_readable_identity():
+    fields = _chunk().to_fields()
+
+    assert fields["title"] == "Retrieval Over Scientific Abstracts"
+    assert fields["authors"] == ["Ada Lovelace"]
+    assert fields["categories"] == ["cs.IR"]
+    # An indexed dense tensor is fed as an object, not a bare array — Vespa rejects the
+    # array with a message that names neither the field nor the cause.
+    assert fields["embedding"] == {"values": [0.1, 0.2, 0.3]}
+    assert fields["parser_version"] == "1"
+
+
+# --- Response parsing --------------------------------------------------------
+
+
+def _chunk_hit(paper: str, ordinal: int, relevance: float, title: str) -> dict:
+    return {
+        "id": f"id:deverino:paper_chunk::{paper}v2-{ordinal}",
+        "relevance": relevance,
+        "fields": {
+            "chunk_id": f"{paper}v2#{ordinal}",
+            "paper_id": paper,
+            "version": 2,
+            "title": title,
+            "authors": ["Ada Lovelace"],
+            "categories": ["cs.IR"],
+            "section_path": "Results",
+            "chunk_text": f"passage {ordinal}",
+        },
+    }
+
+
+def _grouped_response(*groups: dict) -> dict:
+    """Vespa's grouping tree: root → group:root → grouplist:paper_id → one group per paper."""
+    return {
+        "root": {
+            "id": "toplevel",
+            "children": [
+                {
+                    "id": "group:root:0",
+                    "children": [
+                        {"id": "grouplist:paper_id", "label": "paper_id", "children": [*groups]}
+                    ],
+                }
+            ],
+        }
+    }
+
+
+def _group(paper: str, best: float, hits: list[dict]) -> dict:
+    return {
+        "id": f"group:string:{paper}",
+        "value": paper,
+        "fields": {"best": best},
+        "children": [{"id": "hitlist:hits", "label": "hits", "children": hits}],
+    }
+
+
+async def test_search_parses_the_grouping_tree_into_papers():
+    response = _grouped_response(
+        _group(
+            "2301.01234",
+            0.87,
+            [
+                _chunk_hit("2301.01234", 3, 0.87, "Retrieval Over Scientific Abstracts"),
+                _chunk_hit("2301.01234", 9, 0.41, "Retrieval Over Scientific Abstracts"),
+            ],
+        ),
+        _group("2302.00001", 0.55, [_chunk_hit("2302.00001", 0, 0.55, "Dense Retrieval")]),
+    )
+
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(lambda r: httpx.Response(200, json=response))
+    ) as client:
+        papers = await HttpVespaIndex("http://localhost:8080", client=client).search(
+            "hybrid recall", embedding=[0.1], rank_profile="hybrid"
+        )
+
+    assert [paper.paper_id for paper in papers] == ["2301.01234", "2302.00001"]
+    top = papers[0]
+    assert isinstance(top, PaperResult)
+    assert top.title == "Retrieval Over Scientific Abstracts"
+    assert top.versioned_id == "2301.01234v2"
+    # The group's ``best`` aggregate ranks a paper by its strongest passage.
+    assert top.relevance == pytest.approx(0.87)
+    # Provenance survives the collapse: the matched passages ride along with the paper.
+    assert [hit.relevance for hit in top.hits] == [pytest.approx(0.87), pytest.approx(0.41)]
+    assert top.hits[0].section_path == "Results"
+    assert top.hits[0].rank_profile == "hybrid"
+    assert top.authors == ("Ada Lovelace",)
+
+
+async def test_a_query_matching_nothing_returns_no_papers():
+    """An empty result has no levels below the root, so index lookups would raise."""
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(
+            lambda r: httpx.Response(200, json={"root": {"id": "toplevel"}})
+        )
+    ) as client:
+        papers = await HttpVespaIndex("http://x", client=client).search(
+            "nothing", rank_profile="bm25"
+        )
+
+    assert papers == []
+
+
+async def test_search_posts_to_the_search_endpoint():
+    seen: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append({"url": str(request.url), "body": json.loads(request.content)})
+        return httpx.Response(200, json=_grouped_response())
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        await HttpVespaIndex("http://localhost:8080/", client=client).search(
+            "x", rank_profile="bm25"
+        )
+
+    assert seen[0]["url"] == "http://localhost:8080/search/"
+    assert seen[0]["body"]["ranking.profile"] == "bm25"
+
+
+# --- Application package -----------------------------------------------------
+
+
+def test_application_package_contains_the_schema_and_services():
+    import io
+
+    with zipfile.ZipFile(io.BytesIO(package())) as archive:
+        names = set(archive.namelist())
+        schema = archive.read("schemas/paper_chunk.sd").decode()
+
+    assert "services.xml" in names
+    assert "schemas/paper_chunk.sd" in names
+    # The three profiles the retrieval service selects between must exist in the schema,
+    # or a mode silently falls back to Vespa's default ranking.
+    for profile in ("rank-profile bm25", "rank-profile dense", "rank-profile hybrid"):
+        assert profile in schema
+
+
+def test_schema_tensor_width_matches_the_configured_dimension():
+    """A mismatch here is a feed-time rejection with an unhelpful message."""
+    from deverino_v2.config import Settings
+
+    schema = (APP_DIR / "schemas" / "paper_chunk.sd").read_text(encoding="utf-8")
+    dimension = Settings(_env_file=None).embedding_dimension
+
+    assert f"tensor<float>(x[{dimension}])" in schema

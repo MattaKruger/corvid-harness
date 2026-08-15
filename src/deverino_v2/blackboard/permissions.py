@@ -8,6 +8,7 @@ per-repo, parsed from the manifest's ``permissions:`` mapping:
 
     permissions:
       memory: read_write
+      agent_memory: read
       state: read
       docs: read
 
@@ -31,11 +32,16 @@ if TYPE_CHECKING:
 
 RepoPermission = Literal["none", "read", "read_write"]
 
-_VALID: frozenset[str] = frozenset({"none", "read", "read_write"})
+_VALID: frozenset[RepoPermission] = frozenset({"none", "read", "read_write"})
 # Repos a manifest may grant. ``docs``/``context_map`` are 2b/Feature 3 — accepted
 # now so the parser does not reject a forward-looking manifest, but they resolve
 # to ``none`` until the repos exist on the facade.
-_KNOWN_REPOS: frozenset[str] = frozenset({"memory", "state", "docs", "context_map"})
+# ``agent_memory`` is the typed memory layer, a separate grant from ``memory`` (the
+# session scratchpad) because they are separate projections with separate lifecycles.
+# See docs/20260815-mindmemos-memory-layer-spec.md §4.4.1.
+_KNOWN_REPOS: frozenset[str] = frozenset(
+    {"memory", "agent_memory", "state", "docs", "context_map"}
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -47,6 +53,7 @@ class SkillPermissions:
     """
 
     memory: RepoPermission = "none"
+    agent_memory: RepoPermission = "none"
     state: RepoPermission = "none"
     docs: RepoPermission = "none"
     context_map: RepoPermission = "none"
@@ -60,7 +67,7 @@ class SkillPermissions:
         for key, value in raw.items():
             if key not in _KNOWN_REPOS:
                 continue  # ignore unknown repos (e.g. the legacy `blackboard`/`workspace` keys)
-            grants[key] = value if value in _VALID else "none"  # type: ignore[assignment]
+            grants[key] = value if value in _VALID else "none"
         return cls(**grants)  # type: ignore[arg-type]
 
     def can_read(self, repo: str) -> bool:
@@ -101,6 +108,10 @@ class SkillBlackboard:
     @property
     def memory(self):
         return self._view("memory", "memory")
+
+    @property
+    def agent_memory(self):
+        return self._view("agent_memory", "agent_memory")
 
     @property
     def state(self):

@@ -1,4 +1,4 @@
-"""Runtime configuration for the agent's model provider.
+"""Runtime configuration for the agent's model provider and retrieval services.
 
 Values are read from the environment (or a local ``.env`` file, gitignored) via
 pydantic-settings. Copy ``.env.example`` to ``.env`` and fill in the placeholders.
@@ -11,6 +11,9 @@ Field names mirror their environment variables (with an empty env prefix), so e.
   ``azure_openai_api_version`` (blank for /v1 endpoints), ``azure_openai_deployment``
   → model id ``azure:<deployment>``.
 - Anthropic: ``anthropic_api_key``, ``anthropic_model`` (e.g. ``claude-sonnet-4-6``).
+- Retrieval: ``vespa_url``/``vespa_config_url`` (the Compose Vespa service),
+  ``vllm_base_url``/``embedding_model``/``embedding_dimension`` (the local embedding
+  server). See ``docs/handover/vespa-handover.md``.
 """
 
 from __future__ import annotations
@@ -50,6 +53,24 @@ class Settings(BaseSettings):
     max_tool_calls: int | None = None
 
     context_map_token_budget: int = Field(default=1024, gt=0)
+
+    # Agent memory (docs/20260815-mindmemos-memory-layer-spec.md §9). Two settings,
+    # because two are read: a write over the char limit is rejected before publication,
+    # and a search returns at most ``memory_max_hits``.
+    memory_max_record_chars: int = Field(default=800, gt=0)
+    memory_max_hits: int = Field(default=8, gt=0)
+
+    # --- arXiv → Vespa retrieval pipeline ---
+    # ``vespa_url`` is the container endpoint (feed + query); ``vespa_config_url`` is the
+    # config server the application package deploys to. ``vllm_base_url`` is an
+    # OpenAI-compatible embeddings server run *outside* this project — vllm-metal needs
+    # arm64 Python 3.12 and this repo pins >=3.14, so the boundary is HTTP, not an import.
+    # ``embedding_dimension`` must match the tensor width in ``paper_chunk.sd``.
+    vespa_url: str = "http://localhost:8090"
+    vespa_config_url: str = "http://localhost:19081"
+    vllm_base_url: str = "http://localhost:8000"
+    embedding_model: str = "mlx-community/Qwen3-Embedding-0.6B-8bit"
+    embedding_dimension: int = Field(default=1024, gt=0)
 
 
 settings = Settings()

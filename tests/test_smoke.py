@@ -12,12 +12,13 @@ tool calls, exercising the run loop + deps injection safely.
 from __future__ import annotations
 
 import asyncio
+import sys
 
 from pydantic_ai import ModelResponse, TextPart
 from pydantic_ai.messages import ToolCallPart
 from pydantic_ai.models.function import FunctionModel
 
-from deverino_v2 import run_repl
+from deverino_v2 import _session_arg, run_repl
 from deverino_v2.agent import build_agent
 from deverino_v2.blackboard import Blackboard
 from deverino_v2.config import settings
@@ -170,3 +171,42 @@ def test_repl_threads_history_across_turns(tmp_path):
 
     # Second turn's reply must reflect both user messages (history was threaded).
     assert any("turn sees 2 user msg(s)" in line for line in captured), captured
+
+
+# --- session identity ---------------------------------------------------------
+
+
+def _run_one_turn(deps, session: str | None):
+    agent = build_agent(deps, model="test")
+    out = type("_Out", (), {"write": staticmethod(lambda _line: None)})()
+    with agent.override(model=FunctionModel(_no_tool_calls_model)):
+        run_repl(agent, deps, inputs=["hi"], session=session, out=out)
+
+
+def test_repl_names_the_conversation_when_a_session_is_given(tmp_path):
+    """``--session`` is what makes a session-scoped record reachable after a restart."""
+    deps = make_deps(tmp_path)
+
+    _run_one_turn(deps, "conv-a")
+
+    assert deps.blackboard.agent_memory.session_id == "conv-a"
+    assert deps.blackboard.memory.session_id == "conv-a"
+
+
+def test_repl_mints_a_fresh_conversation_id_without_a_session(tmp_path):
+    first, second = make_deps(tmp_path), make_deps(tmp_path)
+
+    _run_one_turn(first, None)
+    _run_one_turn(second, None)
+
+    ids = (first.blackboard.agent_memory.session_id, second.blackboard.agent_memory.session_id)
+    assert all(ids)
+    assert ids[0] != ids[1]
+
+
+def test_session_arg_defaults_to_none(monkeypatch):
+    monkeypatch.setattr(sys, "argv", ["deverino-v2"])
+    assert _session_arg("deverino-v2") is None
+
+    monkeypatch.setattr(sys, "argv", ["deverino-v2", "--session", "conv-a"])
+    assert _session_arg("deverino-v2") == "conv-a"

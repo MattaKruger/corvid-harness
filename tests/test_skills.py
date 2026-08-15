@@ -11,7 +11,7 @@ from pydantic_ai.models.function import FunctionModel
 
 from deverino_v2.agent import build_agent
 from deverino_v2.deps import Deps, make_deps
-from deverino_v2.events import ToolReturned
+from deverino_v2.events import MemoryRecorded, ToolReturned
 from deverino_v2.skills import SkillRegistry, parse_skill_frontmatter
 
 # --- Frontmatter parsing ------------------------------------------------------
@@ -353,6 +353,7 @@ def _write_full_skill(
     skill_py: str,
     description: str = "A test skill.",
     type: str = "skill",
+    permissions: str = "{}",
 ) -> Path:
     """Write a SKILL.md + skill.py under ``root/<name>/`` (full skill, with executable)."""
     skill_dir = root / name
@@ -363,6 +364,7 @@ def _write_full_skill(
         f"description: {description!r}\n"
         f"type: {type!r}\n"
         f"parameters: {parameters}\n"
+        f"permissions: {permissions}\n"
         "---\n"
         f"body for {name}\n"
     )
@@ -498,6 +500,84 @@ def test_skill_execution_receives_skill_context(tmp_path: Path):
     assert "args=x" in returns[0].result
 
 
+_AGENT_MEMORY_SKILL_PY = '''\
+from __future__ import annotations
+from typing import Any
+from deverino_v2.blackboard import MemorySearchRequest, MemoryWriteRequest
+from deverino_v2.skills import SkillContext
+
+async def execute(ctx: SkillContext, arguments: dict[str, Any]) -> str:
+    """Write when granted, then read back — reporting whichever half is refused."""
+    memory = ctx.blackboard.agent_memory
+    try:
+        await memory.write(MemoryWriteRequest(kind="decision", content=arguments["content"]))
+        wrote = "ok"
+    except PermissionError as exc:
+        wrote = f"refused:{exc}"
+    hits = await memory.search(MemorySearchRequest())
+    return f"wrote={wrote}|read={[hit.memory.content for hit in hits]}"
+'''
+
+
+def _run_agent_memory_skill(tmp_path: Path, permissions: str):
+    """Drive the skill through the registry closure — the path production uses."""
+    _write_full_skill(
+        tmp_path / "deverino" / "skills",
+        "remember",
+        parameters='{"type": "object", "properties": {"content": {"type": "string"}}, "required": ["content"]}',
+        skill_py=_AGENT_MEMORY_SKILL_PY,
+        permissions=permissions,
+    )
+    deps = make_deps(tmp_path)
+    agent = build_agent(deps, model="test")
+    step = {"i": 0}
+
+    async def model(messages, info):
+        step["i"] += 1
+        if step["i"] == 1:
+            return ModelResponse(parts=[ToolCallPart(tool_name="load_capability", args={"id": "skills"})])
+        if step["i"] == 2:
+            return ModelResponse(parts=[ToolCallPart(tool_name="remember", args={"content": "use uv"})])
+        return ModelResponse(parts=[TextPart(content="ok")])
+
+    with agent.override(model=FunctionModel(model)):
+        agent.run_sync("go", deps=deps)
+
+    returns = [
+        e.event
+        for e in deps.bus.store._events
+        if isinstance(e.event, ToolReturned) and e.event.tool_name == "remember"
+    ]
+    assert returns
+    return deps, returns[0].result
+
+
+def test_skill_writes_agent_memory_when_granted(tmp_path: Path):
+    deps, result = _run_agent_memory_skill(tmp_path, "{agent_memory: read_write}")
+    assert result == "wrote=ok|read=['use uv']"
+    assert [r.content for r in deps.blackboard.agent_memory._records.values()] == ["use uv"]
+
+
+def test_skill_agent_memory_write_is_refused_on_a_read_grant(tmp_path: Path):
+    # The exit criterion that Feature 2 lacked: an unpermitted *write* raises, and
+    # the refusal reaches the skill rather than being silently dropped.
+    deps, result = _run_agent_memory_skill(tmp_path, "{agent_memory: read}")
+    assert result.startswith("wrote=refused:")
+    assert "cannot record a decision memory" in result
+    assert result.endswith("|read=[]")
+    # Refused before publication: nothing entered the log or the projection.
+    assert not any(isinstance(e.event, MemoryRecorded) for e in deps.bus.store._events)
+    assert deps.blackboard.agent_memory._records == {}
+
+
+def test_skill_agent_memory_read_is_refused_without_a_grant(tmp_path: Path):
+    # A grant on the `memory` scratchpad does not open the typed layer. The skill
+    # catches PermissionError only around `write`, so the denied attribute access
+    # propagates out of the run: a skill's own memory call fails loud (spec §7).
+    with pytest.raises(PermissionError, match="cannot read blackboard repo 'agent_memory'"):
+        _run_agent_memory_skill(tmp_path, "{memory: read_write}")
+
+
 # --- Enforcement parity ------------------------------------------------------
 #
 # A skill called twice with identical args is refused by ToolPolicy and a failed
@@ -570,6 +650,7 @@ def _delegate_ctx(deps, **arguments):
         skill_name="delegate_task",
         arguments=arguments,
         blackboard=SkillBlackboard(deps.blackboard, perms),
+        retrieval=deps.retrieval,
     )
 
 async def test_delegate_task_execute_returns_json_in_mock_mode(tmp_path: Path):
@@ -615,6 +696,7 @@ async def test_delegate_task_memory_write_denied_still_returns_result(tmp_path: 
         run_id="t", skill_name="delegate_task",
         arguments={"persona": "web_researcher", "objective": "summarize X"},
         blackboard=SkillBlackboard(deps.blackboard, perms),
+        retrieval=deps.retrieval,
     )
     result = await execute(ctx, {"persona": "web_researcher", "objective": "summarize X", "use_mock": True})
     assert json.loads(result)["status"] == "completed"
@@ -1196,3 +1278,154 @@ def _deps_with_skills(deps: Deps, registry: SkillRegistry) -> Deps:
     import dataclasses
 
     return dataclasses.replace(deps, skills=registry)
+
+
+# --- search_papers -----------------------------------------------------------
+
+
+def _search_ctx(deps: Deps, retrieval, **arguments):
+    """Build a search_papers SkillContext over a supplied retrieval service."""
+    from deverino_v2.blackboard.permissions import SkillBlackboard, SkillPermissions
+    from deverino_v2.skills import SkillContext
+
+    perms = SkillPermissions.from_mapping({"memory": "read_write", "state": "read"})
+    deps.blackboard.set_session("t")
+    return SkillContext(
+        workspace=deps.workspace,
+        bus=deps.bus,
+        state=deps.state,
+        skills=deps.skills,
+        run_id="t",
+        skill_name="search_papers",
+        arguments=arguments,
+        blackboard=SkillBlackboard(deps.blackboard, perms),
+        retrieval=retrieval,
+    )
+
+
+class _StubRetrieval:
+    """Stands in for RetrievalService; records the call and returns fixed papers."""
+
+    def __init__(self, papers=(), error: Exception | None = None):
+        self.papers = list(papers)
+        self.error = error
+        self.calls: list[dict] = []
+
+    async def search(self, query, *, mode="hybrid", filters=None, top_k=10):
+        self.calls.append(
+            {"query": query, "mode": mode, "filters": filters, "top_k": top_k}
+        )
+        if self.error is not None:
+            raise self.error
+        return self.papers
+
+
+def _paper_result(title: str, relevance: float = 0.9):
+    from deverino_v2.vespa.models import PaperResult, SearchHit
+
+    hit = SearchHit(
+        chunk_id="2301.01234v2#3",
+        paper_id="2301.01234",
+        version=2,
+        title=title,
+        section_path="3 Results",
+        text="The hybrid profile improves recall at ten over BM25.",
+        relevance=relevance,
+    )
+    return PaperResult(
+        paper_id="2301.01234",
+        version=2,
+        title=title,
+        authors=("Ada Lovelace", "Alan Turing"),
+        categories=("cs.IR",),
+        relevance=relevance,
+        hits=(hit,),
+    )
+
+
+async def test_search_papers_renders_titles_not_bare_identifiers(tmp_path: Path):
+    """A result a model can reason about names the paper, not just its arXiv id."""
+    from deverino_v2.skills.system_skills.search_papers.skill import execute
+
+    deps = make_deps(tmp_path)
+    retrieval = _StubRetrieval([_paper_result("Retrieval Over Scientific Abstracts")])
+
+    result = await execute(_search_ctx(deps, retrieval), {"query": "hybrid ranking"})
+
+    assert "Retrieval Over Scientific Abstracts" in result
+    assert "Ada Lovelace, Alan Turing" in result
+    assert "arXiv:2301.01234v2" in result
+    assert "[cs.IR]" in result
+    assert "3 Results: The hybrid profile improves recall" in result
+
+
+async def test_search_papers_passes_mode_filters_and_top_k_through(tmp_path: Path):
+    from deverino_v2.skills.system_skills.search_papers.skill import execute
+
+    deps = make_deps(tmp_path)
+    retrieval = _StubRetrieval([_paper_result("A Paper")])
+
+    await execute(
+        _search_ctx(deps, retrieval),
+        {"query": "x", "mode": "bm25", "categories": ["cs.IR"], "top_k": 3},
+    )
+
+    call = retrieval.calls[0]
+    assert call["mode"] == "bm25"
+    assert call["top_k"] == 3
+    assert call["filters"].categories == ("cs.IR",)
+
+
+async def test_search_papers_rejects_an_unknown_mode(tmp_path: Path):
+    from deverino_v2.skills.system_skills.search_papers.skill import execute
+
+    deps = make_deps(tmp_path)
+    ctx = _search_ctx(deps, _StubRetrieval())
+
+    with pytest.raises(ValueError, match="unknown mode"):
+        await execute(ctx, {"query": "x", "mode": "magic"})
+    with pytest.raises(ValueError, match="query"):
+        await execute(ctx, {"query": "  "})
+
+
+async def test_search_papers_says_the_corpus_is_empty_rather_than_the_field_is(
+    tmp_path: Path,
+):
+    from deverino_v2.skills.system_skills.search_papers.skill import execute
+
+    deps = make_deps(tmp_path)
+
+    result = await execute(_search_ctx(deps, _StubRetrieval()), {"query": "quasars"})
+
+    assert "lacks coverage" in result
+
+
+async def test_search_papers_survives_an_unreachable_index(tmp_path: Path):
+    """An index that is down is an answer to relay, not an exception to raise at the model."""
+    from deverino_v2.skills.system_skills.search_papers.skill import execute
+
+    deps = make_deps(tmp_path)
+    retrieval = _StubRetrieval(error=ConnectionError("connection refused"))
+
+    result = await execute(_search_ctx(deps, retrieval), {"query": "x"})
+
+    assert "could not be reached" in result
+    assert "deverino-ingest" in result
+
+
+async def test_search_papers_warns_that_vector_ranking_never_returns_nothing(
+    tmp_path: Path,
+):
+    """ANN always returns its k nearest, so weak matches must be labelled as weak."""
+    from deverino_v2.skills.system_skills.search_papers.skill import execute
+
+    deps = make_deps(tmp_path)
+    retrieval = _StubRetrieval([_paper_result("An Unrelated Paper", relevance=0.11)])
+
+    hybrid = await execute(_search_ctx(deps, retrieval), {"query": "quasars"})
+    lexical = await execute(
+        _search_ctx(deps, retrieval), {"query": "quasars", "mode": "bm25"}
+    )
+
+    assert "does not cover the query" in hybrid
+    assert "does not cover the query" not in lexical

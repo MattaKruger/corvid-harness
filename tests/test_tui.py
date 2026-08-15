@@ -14,16 +14,18 @@ from __future__ import annotations
 
 import asyncio
 import json
+import sys
 from collections.abc import AsyncIterator
 
 import pytest
 from pydantic_ai import ModelResponse, TextContent, TextPart
 from pydantic_ai.messages import UserPromptPart
 from pydantic_ai.models.function import DeltaThinkingPart, DeltaToolCall, FunctionModel
-from textual.widgets import RichLog, Static
+from textual.widgets import Markdown, RichLog, Select, Static, TextArea
 
 from deverino_v2 import tui
 from deverino_v2.agent import build_agent
+from deverino_v2.config import settings
 from deverino_v2.deps import make_deps
 from deverino_v2.events import StateAppended
 from deverino_v2.tui import DeverinoTUI
@@ -32,7 +34,7 @@ pytestmark = pytest.mark.asyncio
 
 # The exact union pydantic-ai's stream_function expects (per FunctionModel's
 # overload). We only emit ``str`` and tool-call dicts in these tests, but the
-# annotation must match the overload for pyrefly.
+# annotation must match the overload for ty.
 StreamItem = str | dict[int, DeltaToolCall] | dict[int, DeltaThinkingPart]
 
 
@@ -84,6 +86,79 @@ async def test_tui_renders_final_output(tmp_path):
     assert "> hi" in text
 
 
+async def test_textarea_enter_inserts_newline(tmp_path):
+    deps = make_deps(tmp_path)
+    app = DeverinoTUI(build_agent(deps, model="test"), deps, label="test")
+
+    async with app.run_test(size=(80, 24)) as pilot:
+        await pilot.pause()
+        editor = app.query_one("#prompt", TextArea)
+        editor.focus()
+        await pilot.press("a", "enter", "b")
+        assert editor.text == "a\nb"
+        assert editor.selection.end == (1, 1)
+
+
+async def test_textarea_ctrl_enter_submits_exact_multiline_prompt(tmp_path):
+    deps = make_deps(tmp_path)
+    agent = build_agent(deps, model="test")
+    prompts: list[str] = []
+    app = DeverinoTUI(agent, deps, label="test")
+
+    async def execute(prompt: str) -> None:
+        prompts.append(prompt)
+
+    app._execute = execute
+    async with app.run_test(size=(80, 24)) as pilot:
+        await pilot.pause()
+        editor = app.query_one("#prompt", TextArea)
+        editor.focus()
+        editor.text = "first line\n\n  second line  "
+        await pilot.press("ctrl+enter")
+        await pilot.pause()
+
+    assert prompts == ["first line\n\n  second line  "]
+
+
+async def test_tui_renders_markdown_live_and_in_the_transcript(tmp_path):
+    """Assistant prose is markdown: rendered while it streams and once it lands."""
+    deps = make_deps(tmp_path)
+    streamed = asyncio.Event()
+    release = asyncio.Event()
+    source = "# Heading\n\n- one\n- two"
+
+    async def stream_fn(messages, info) -> AsyncIterator[StreamItem]:
+        yield source
+        streamed.set()
+        await release.wait()
+
+    agent = build_agent(deps, model="test")
+    app = DeverinoTUI(agent, deps, label="test")
+    with agent.override(model=FunctionModel(stream_function=stream_fn)):
+        async with app.run_test(size=(80, 24)) as pilot:
+            await pilot.pause()
+            task = asyncio.create_task(app._execute("hi"))
+            await streamed.wait()
+            await pilot.pause()
+
+            live = app.query_one("#stream", Markdown)
+            try:
+                assert live.source == source
+                assert live.display
+            finally:
+                release.set()
+                await task
+
+            log = app.query_one("#transcript", RichLog)
+            text = "\n".join(strip.text for strip in log.lines)
+            # The live pane is reset once the turn ends; the transcript keeps the record.
+            assert not live.display
+
+    assert "Heading" in text
+    assert "# Heading" not in text  # rendered as a heading, not literal markdown
+    assert "• one" in text  # rendered as a bullet, not "- one"
+
+
 async def test_tui_shows_working_status_while_waiting_for_model(tmp_path):
     deps = make_deps(tmp_path)
     entered = asyncio.Event()
@@ -113,12 +188,32 @@ async def test_tui_shows_working_status_while_waiting_for_model(tmp_path):
 
 
 async def test_tui_main_handles_keyboard_interrupt(monkeypatch):
-    def interrupted() -> None:
+    def interrupted(session: str | None = None) -> None:
         raise KeyboardInterrupt
 
+    monkeypatch.setattr(sys, "argv", ["deverino-tui"])
     monkeypatch.setattr(tui, "run_tui", interrupted)
 
     tui.main()
+
+
+async def test_tui_names_the_conversation_when_a_session_is_given(tmp_path):
+    """Without ``--session`` the TUI's conversation ends with the process."""
+    deps = make_deps(tmp_path)
+    agent = build_agent(deps, model="test")
+
+    app = DeverinoTUI(agent, deps, label="test", session="conv-a")
+    async with app.run_test(size=(80, 24)) as pilot:
+        await pilot.pause()
+        assert deps.blackboard.agent_memory.session_id == "conv-a"
+        log = app.query_one("#transcript", RichLog)
+        assert any("session: conv-a" in strip.text for strip in log.lines)
+
+    unnamed = make_deps(tmp_path)
+    app = DeverinoTUI(build_agent(unnamed, model="test"), unnamed, label="test")
+    async with app.run_test(size=(80, 24)) as pilot:
+        await pilot.pause()
+        assert unnamed.blackboard.agent_memory.session_id not in ("", "conv-a")
 
 
 async def test_tui_history_preserves_one_marked_context_map_per_turn(tmp_path):
@@ -214,6 +309,63 @@ async def test_tui_renders_tool_call_and_result(tmp_path):
     assert "ping" in text  # tool-call line
     assert "pong" in text  # tool-result line
     assert "got pong" in text  # final output
+
+
+async def test_model_selector_offers_only_configured_providers(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "azure_openai_base_url", "https://example.openai.azure.com")
+    monkeypatch.setattr(settings, "azure_openai_api_key", "azure-key")
+    monkeypatch.setattr(settings, "azure_openai_deployment", "gpt-5.1")
+    monkeypatch.setattr(settings, "anthropic_api_key", "anthropic-key")
+    monkeypatch.setattr(settings, "anthropic_model", "claude-opus-4-5")
+
+    deps = make_deps(tmp_path)
+    agent = build_agent(deps, model=_stream_from(["unused"]))
+
+    async def labels() -> list[str]:
+        app = DeverinoTUI(agent, deps, label="test")
+        async with app.run_test(size=(80, 24)) as pilot:
+            await pilot.pause()
+            # ``_options`` carries a leading blank entry because ``allow_blank`` is on.
+            return [
+                str(label)
+                for label, value in app.query_one("#model", Select)._options
+                if isinstance(value, str)
+            ]
+
+    assert await labels() == ["azure:gpt-5.1", "claude-opus-4-5"]
+
+    monkeypatch.setattr(settings, "anthropic_api_key", "")
+    assert await labels() == ["azure:gpt-5.1"]
+
+
+async def test_selecting_a_model_routes_the_next_turn_to_it(tmp_path, monkeypatch):
+    """A selection must reach ``agent.iter(model=...)``, not just the status label.
+
+    The agent is built with one model and the selector hands back another; only the selected
+    one may answer. ``agent.override`` is deliberately not used — it wins over the run-level
+    model and would hide the very wiring under test.
+    """
+    monkeypatch.setattr(settings, "anthropic_api_key", "anthropic-key")
+    monkeypatch.setattr(settings, "anthropic_model", "claude-opus-4-5")
+    monkeypatch.setattr(tui, "build_model", lambda provider: _stream_from(["from the selection"]))
+
+    deps = make_deps(tmp_path)
+    agent = build_agent(deps, model=_stream_from(["from the built-in model"]))
+
+    app = DeverinoTUI(agent, deps, label="test")
+    async with app.run_test(size=(80, 24)) as pilot:
+        await pilot.pause()
+        app.query_one("#model", Select).value = "anthropic"
+        await pilot.pause()
+        await app._execute("hi")
+        await pilot.pause()
+        log = app.query_one("#transcript", RichLog)
+        text = "\n".join(strip.text for strip in log.lines)
+
+    assert "from the selection" in text
+    assert "from the built-in model" not in text
+    assert "[model: claude-opus-4-5]" in text
+    assert app.label == "claude-opus-4-5"
 
 
 async def test_tui_surfaces_run_paused(tmp_path):

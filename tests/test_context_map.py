@@ -39,7 +39,7 @@ def _observation(
 ) -> ContextObservation:
     return ContextObservation(
         key=key,
-        kind=kind,  # pyrefly: ignore  # helper param is str, field is a Literal
+        kind=kind,  # ty: ignore  # helper param is str, field is a Literal
         summary=summary,
         source_event_ids=[uuid.uuid4()],
     )
@@ -279,6 +279,57 @@ def test_runtime_replaces_context_map_between_model_requests(tmp_path):
         agent.run_sync("list", deps=deps)
 
     assert marker_counts == [1, 1]
+
+
+def test_runtime_anchors_the_context_map_to_the_user_turn(tmp_path):
+    """The tool-return request must stay clean — the map may not become the newest turn.
+
+    Appending it to ``messages[-1]`` put it after the tool result, where the model answered
+    the map instead of the question ("Context map received…").
+    """
+    deps = make_deps(tmp_path)
+    asyncio.run(
+        deps.bus.publish(
+            ContextMapDistilled(
+                session_id="prior",
+                observations=[_observation("architecture")],
+                processed_through_offset=0,
+            )
+        )
+    )
+    seen: list[list[ModelRequest]] = []
+
+    def has_map(message: ModelRequest) -> bool:
+        return any(
+            isinstance(content, TextContent) and content.metadata == "deverino_v2.context_map"
+            for part in message.parts
+            if isinstance(part, UserPromptPart) and not isinstance(part.content, str)
+            for content in part.content
+        )
+
+    def has_prompt(message: ModelRequest) -> bool:
+        return any(
+            isinstance(content, str) and content == "list"
+            for part in message.parts
+            if isinstance(part, UserPromptPart)
+            for content in ([part.content] if isinstance(part.content, str) else part.content)
+        )
+
+    def model(messages, _info):
+        seen.append([message for message in messages if isinstance(message, ModelRequest)])
+        if len(seen) == 1:
+            return ModelResponse(parts=[ToolCallPart(tool_name="list_directory", args={"path": "."})])
+        return ModelResponse(parts=[TextPart(content="ok")])
+
+    agent = build_agent(deps, model="test")
+    with agent.override(model=FunctionModel(model)):
+        agent.run_sync("list", deps=deps)
+
+    tool_return_request = seen[1][-1]
+    assert not has_map(tool_return_request)
+    carriers = [message for message in seen[1] if has_map(message)]
+    assert len(carriers) == 1
+    assert has_prompt(carriers[0])
 
 
 def test_runtime_refresh_failure_uses_the_last_good_map(tmp_path):
@@ -734,4 +785,4 @@ def test_context_map_token_budget_is_positive_and_defaults_to_1024(monkeypatch):
     assert Settings(_env_file=None).context_map_token_budget == 2048
 
     with pytest.raises(ValidationError):
-        Settings(_env_file=None, context_map_token_budget=0)  # pyrefly: ignore  # invalid on purpose: asserts the gt=0 constraint fires
+        Settings(_env_file=None, context_map_token_budget=0)  # ty: ignore  # invalid on purpose: asserts the gt=0 constraint fires

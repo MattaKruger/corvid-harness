@@ -43,8 +43,8 @@ def _extract_action_required(result: Any) -> str | None:
         return None
     if not parsed.get("orchestrator_action_required"):
         return None
-    content = parsed.get("content")
-    return content if isinstance(content, str) else None
+    content: str | None = parsed.get("content", None)
+    return content
 
 
 def stop_signal_hooks() -> Hooks:

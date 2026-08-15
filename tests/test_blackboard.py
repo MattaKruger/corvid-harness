@@ -11,11 +11,19 @@ import pytest
 
 from deverino_v2.blackboard import (
     Blackboard,
+    MemorySearchRequest,
+    MemoryWriteRequest,
     SkillBlackboard,
     SkillPermissions,
     StatePayload,
 )
-from deverino_v2.events import EventBus, EventStore, MemoryWritten, StateAppended
+from deverino_v2.events import (
+    EventBus,
+    EventStore,
+    MemoryRecorded,
+    MemoryWritten,
+    StateAppended,
+)
 
 
 async def _blackboard(session_id: str = "s1") -> tuple[EventStore, EventBus, Blackboard]:
@@ -184,3 +192,46 @@ async def test_skill_blackboard_read_write_view_can_write():
     view = SkillBlackboard(bb, SkillPermissions.from_mapping({"memory": "read_write"}))
     await view.memory.write("k", "v")
     assert await bb.memory.read("k") == "v"
+
+
+# --- Permissions / agent memory ----------------------------------------------
+# The typed layer is a separate grant from the `memory` scratchpad (spec §4.4.1),
+# so granting one must not open the other.
+
+
+async def test_agent_memory_is_denied_without_its_own_grant():
+    store, bus, bb = await _blackboard()
+    view = SkillBlackboard(bb, SkillPermissions.from_mapping({"memory": "read_write"}))
+    with pytest.raises(PermissionError):
+        _ = view.agent_memory
+
+
+async def test_agent_memory_read_only_view_reads_but_cannot_write():
+    store, bus, bb = await _blackboard()
+    written = await bb.agent_memory.write(MemoryWriteRequest(kind="fact", content="python 3.14"))
+    view = SkillBlackboard(bb, SkillPermissions.from_mapping({"agent_memory": "read"}))
+
+    hits = await view.agent_memory.search(MemorySearchRequest())
+    assert [hit.memory.memory_id for hit in hits] == [written.memory_id]
+
+    with pytest.raises(PermissionError):
+        await view.agent_memory.write(MemoryWriteRequest(kind="fact", content="denied"))
+    with pytest.raises(PermissionError):
+        await view.agent_memory.supersede(written.memory_id)
+
+    # A refused write leaves both the log and the projection untouched.
+    assert [type(e.event) for e in await store.read()] == [MemoryRecorded]
+    assert list(bb.agent_memory._records) == [written.memory_id]
+    # The facade's repo is shared by every skill and stays writable.
+    assert bb.agent_memory._can_write
+
+
+async def test_agent_memory_read_write_view_writes_through_to_the_facade():
+    store, bus, bb = await _blackboard()
+    view = SkillBlackboard(bb, SkillPermissions.from_mapping({"agent_memory": "read_write"}))
+    record = await view.agent_memory.write(
+        MemoryWriteRequest(kind="decision", content="use uv", stable_key="build-tool")
+    )
+    # One projection, reached from either side.
+    hits = await bb.agent_memory.search(MemorySearchRequest())
+    assert [hit.memory.memory_id for hit in hits] == [record.memory_id]
