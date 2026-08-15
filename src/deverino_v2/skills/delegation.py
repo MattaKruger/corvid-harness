@@ -125,6 +125,8 @@ def limits_for_profile(
     profile: CapabilityProfile, requested_max_tool_calls: int | None
 ) -> DelegatedRunLimits:
     """Return the fixed run limits for a profile and optional tool budget."""
+    if profile is not CapabilityProfile.context_only and profile is not CapabilityProfile.repo_read:
+        raise PolicyDenied(f"unsupported capability profile {profile!r}")
     if requested_max_tool_calls is not None and requested_max_tool_calls <= 0:
         msg = "requested_max_tool_calls must be positive"
         raise ValueError(msg)

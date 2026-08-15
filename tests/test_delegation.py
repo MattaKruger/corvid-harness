@@ -85,6 +85,12 @@ def test_unknown_capability_profile_is_rejected_at_request_boundary():
         DelegationRequest(persona="planner", objective="inspect", access="write")
 
 
+
+def test_runtime_invalid_profile_is_denied_by_limits_resolver():
+    """A bypassed runtime profile must not inherit repo-read limits."""
+    with pytest.raises(PolicyDenied, match="unsupported capability profile"):
+        limits_for_profile("write", None)  # type: ignore[arg-type]
+
 def test_repo_read_tool_budget_is_clamped_to_its_runtime_maximum():
     """A valid caller tool budget cannot exceed the repo-read allowance."""
     assert limits_for_profile(CapabilityProfile.repo_read, 99) == DelegatedRunLimits(
