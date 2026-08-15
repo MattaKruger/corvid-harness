@@ -21,6 +21,7 @@ This module is the one place that knows the persona roots + the frontmatter spli
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -67,7 +68,7 @@ def _roots(workspace: Path) -> list[Path]:
 
 
 def _delegation_metadata(
-    frontmatter: dict[object, object], source: Path
+    frontmatter: Mapping[str, object], source: Path
 ) -> tuple[CapabilityProfile | None, int | None]:
     """Validate the optional metadata that can only narrow delegated authority."""
     profile: CapabilityProfile | None = None

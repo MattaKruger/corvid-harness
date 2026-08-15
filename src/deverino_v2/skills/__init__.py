@@ -37,7 +37,6 @@ __all__ = [
     "SKILL_USAGE_INSTRUCTIONS",
     "PersonaManifest",
     "ResolvedPersona",
-    "resolve_persona",
     "SkillCatalog",
     "SkillContext",
     "SkillManifest",
@@ -46,4 +45,5 @@ __all__ = [
     "parse_skill_frontmatter",
     "persona_catalog_text",
     "read_skill",
+    "resolve_persona",
 ]

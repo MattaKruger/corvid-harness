@@ -41,9 +41,10 @@ Run a delegated task in an isolated runtime. The child returns a structured
 2. Resolve the request, persona policy, and runtime limits before a child starts. An
    optional `access` request may narrow the effective profile. Escalating access returns
    a blocked structured result without starting a child.
-3. Run the child in the isolated runtime. It has context only by default. The bounded
-   read-only repository profile is available only when the persona and runtime policy
-   permit it.
+3. Run the child in the isolated runtime. The only profiles are `context_only`, which
+   exposes no function tools, and `repo_read`, a bounded read-only profile. When persona
+   and runtime policy permit it, `repo_read` can list directories, find files by glob,
+   read files, and search text with a literal pattern.
 4. Return the structured result as a JSON string and persist it to
    `delegate_task:<persona>` when memory accepts the record. Persistence failures do not
    alter the returned result.
