@@ -25,12 +25,19 @@ from .capability import SkillCatalog, list_personas, read_skill
 from .catalog import SKILL_USAGE_INSTRUCTIONS
 from .context import SkillContext
 from .manifest import SkillManifest, parse_skill_frontmatter
-from .personas import PersonaManifest, persona_catalog_text
+from .personas import (
+    PersonaManifest,
+    ResolvedPersona,
+    persona_catalog_text,
+    resolve_persona,
+)
 from .registry import SkillRegistry
 
 __all__ = [
     "SKILL_USAGE_INSTRUCTIONS",
     "PersonaManifest",
+    "ResolvedPersona",
+    "resolve_persona",
     "SkillCatalog",
     "SkillContext",
     "SkillManifest",

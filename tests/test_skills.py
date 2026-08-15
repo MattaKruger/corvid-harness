@@ -727,6 +727,72 @@ def test_list_personas_workspace_override_shadows_bundled(tmp_path: Path):
     assert text.count("- researcher:") == 1
 
 
+
+def test_resolve_persona_exposes_a_context_only_narrowing_request(tmp_path: Path):
+    """A listable persona carries validated narrowing metadata to delegation."""
+    from deverino_v2.skills import resolve_persona
+
+    root = tmp_path / "deverino" / "personas"
+    root.mkdir(parents=True)
+    (root / "planner.md").write_text(
+        "---\nname: planner\ndescription: p\nwhen_to_use: p\n"
+        "capability_profile: context_only\nmax_tool_calls: 3\n---\nbody\n"
+    )
+
+    resolved = resolve_persona(tmp_path, "planner")
+
+    assert resolved is not None
+    assert resolved.body == "body"
+    assert resolved.persona_requested_profile.value == "context_only"
+    assert resolved.max_tool_calls == 3
+
+
+def test_resolve_persona_rejects_unknown_capability_profile(tmp_path: Path):
+    """An unknown metadata profile must not widen a delegated persona's authority."""
+    from deverino_v2.skills import resolve_persona
+
+    root = tmp_path / "deverino" / "personas"
+    root.mkdir(parents=True)
+    source = root / "planner.md"
+    source.write_text("---\ncapability_profile: repo_write\n---\nbody\n")
+
+    with pytest.raises(ValueError, match=rf"{source}.*capability_profile"):
+        resolve_persona(tmp_path, "planner")
+
+
+
+@pytest.mark.parametrize("raw_max_tool_calls", ["true", "0", '\"3\"'])
+def test_resolve_persona_rejects_malformed_tool_budget(
+    tmp_path: Path, raw_max_tool_calls: str
+):
+    """Tool budgets must be positive integers rather than YAML-coerced values."""
+    from deverino_v2.skills import resolve_persona
+
+    root = tmp_path / "deverino" / "personas"
+    root.mkdir(parents=True)
+    source = root / "planner.md"
+    source.write_text(f"---\nmax_tool_calls: {raw_max_tool_calls}\n---\nbody\n")
+
+    with pytest.raises(ValueError, match=rf"{source}.*max_tool_calls"):
+        resolve_persona(tmp_path, "planner")
+
+def test_resolve_persona_preserves_plain_text_personas(tmp_path: Path):
+    """A legacy frontmatter-less persona remains usable through both surfaces."""
+    from deverino_v2.skills import resolve_persona
+    from deverino_v2.skills.personas import persona_body
+
+    root = tmp_path / "deverino" / "personas"
+    root.mkdir(parents=True)
+    (root / "legacy.md").write_text("  plain persona body\n")
+
+    resolved = resolve_persona(tmp_path, "legacy")
+
+    assert resolved is not None
+    assert resolved.body == "plain persona body"
+    assert resolved.persona_requested_profile is None
+    assert resolved.max_tool_calls is None
+    assert persona_body(tmp_path, "legacy") == "plain persona body"
+
 def test_list_personas_empty_when_no_personas(tmp_path: Path):
     """With no bundled + no workspace personas, the listing says so (no error)."""
     import deverino_v2.skills.personas as personas_mod

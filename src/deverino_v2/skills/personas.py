@@ -24,6 +24,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
+from .delegation import CapabilityProfile
 from .manifest import _split_frontmatter
 
 # Bundled personas ship next to the delegate_task skill.
@@ -43,6 +44,17 @@ class PersonaManifest:
     when_to_use: str
     source: Path
     body: str = ""
+    persona_requested_profile: CapabilityProfile | None = None
+    max_tool_calls: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ResolvedPersona:
+    """One persona body and its validated delegation narrowing request."""
+
+    body: str
+    persona_requested_profile: CapabilityProfile | None
+    max_tool_calls: int | None
 
 
 def _workspace_dir(workspace: Path) -> Path:
@@ -54,19 +66,75 @@ def _roots(workspace: Path) -> list[Path]:
     return [_workspace_dir(workspace), _BUNDLED_DIR]
 
 
+def _delegation_metadata(
+    frontmatter: dict[object, object], source: Path
+) -> tuple[CapabilityProfile | None, int | None]:
+    """Validate the optional metadata that can only narrow delegated authority."""
+    profile: CapabilityProfile | None = None
+    if "capability_profile" in frontmatter:
+        raw_profile = frontmatter["capability_profile"]
+        if not isinstance(raw_profile, str):
+            raise ValueError(
+                f"persona {source}: capability_profile must be a capability profile string"
+            )
+        try:
+            profile = CapabilityProfile(raw_profile)
+        except ValueError as exc:
+            raise ValueError(
+                f"persona {source}: capability_profile {raw_profile!r} is not supported"
+            ) from exc
+
+    max_tool_calls: int | None = None
+    if "max_tool_calls" in frontmatter:
+        raw_max_tool_calls = frontmatter["max_tool_calls"]
+        if (
+            isinstance(raw_max_tool_calls, bool)
+            or not isinstance(raw_max_tool_calls, int)
+            or raw_max_tool_calls <= 0
+        ):
+            raise ValueError(
+                f"persona {source}: max_tool_calls must be a positive integer"
+            )
+        max_tool_calls = raw_max_tool_calls
+
+    return profile, max_tool_calls
+
+
+def _resolved_from_text(text: str, source: Path) -> ResolvedPersona:
+    """Parse one persona while preserving the plain-text compatibility path."""
+    try:
+        frontmatter, body = _split_frontmatter(text)
+    except ValueError:
+        return ResolvedPersona(
+            body=text.strip(), persona_requested_profile=None, max_tool_calls=None
+        )
+    profile, max_tool_calls = _delegation_metadata(frontmatter, source)
+    return ResolvedPersona(
+        body=body,
+        persona_requested_profile=profile,
+        max_tool_calls=max_tool_calls,
+    )
+
+
 def _parse(text: str, source: Path) -> PersonaManifest | None:
-    """Parse a persona file. Returns ``None`` if it has no frontmatter or is missing a
-    required field (``name``/``description``/``when_to_use``) — such a file is not
-    listable, though ``delegate_task`` may still use it verbatim.
+    """Parse a persona file when it has listing metadata.
+
+    Frontmatter-less personas remain delegation-only, while malformed delegation metadata
+    is rejected consistently by discovery and single-person resolution.
     """
     try:
-        fm, body = _split_frontmatter(text)
+        frontmatter, body = _split_frontmatter(text)
     except ValueError:
         return None
-    name = fm.get("name")
-    description = fm.get("description")
-    when_to_use = fm.get("when_to_use")
-    if not (isinstance(name, str) and isinstance(description, str) and isinstance(when_to_use, str)):
+    profile, max_tool_calls = _delegation_metadata(frontmatter, source)
+    name = frontmatter.get("name")
+    description = frontmatter.get("description")
+    when_to_use = frontmatter.get("when_to_use")
+    if not (
+        isinstance(name, str)
+        and isinstance(description, str)
+        and isinstance(when_to_use, str)
+    ):
         return None
     return PersonaManifest(
         name=name,
@@ -74,8 +142,9 @@ def _parse(text: str, source: Path) -> PersonaManifest | None:
         when_to_use=when_to_use,
         source=source,
         body=body,
+        persona_requested_profile=profile,
+        max_tool_calls=max_tool_calls,
     )
-
 
 def discover_personas(workspace: Path) -> dict[str, PersonaManifest]:
     """Discover personas from the workspace + bundled roots (workspace first-wins).
@@ -97,27 +166,20 @@ def discover_personas(workspace: Path) -> dict[str, PersonaManifest]:
     return out
 
 
-def persona_body(workspace: Path, name: str) -> str | None:
-    """Resolve a single persona's system-prompt body by name (workspace → bundled).
-
-    Returns ``None`` if no file matches — the caller (``delegate_task``) applies its
-    inline fallback. Frontmatter is stripped; a frontmatter-less file is used verbatim.
-    """
+def resolve_persona(workspace: Path, name: str) -> ResolvedPersona | None:
+    """Resolve one workspace-or-bundled persona and validate delegation metadata."""
     normalized = name.removesuffix(".md")
     for root in _roots(workspace):
         candidate = root / f"{normalized}.md"
         if candidate.is_file():
-            return _body_from_text(candidate.read_text(encoding="utf-8"))
+            return _resolved_from_text(candidate.read_text(encoding="utf-8"), candidate)
     return None
 
 
-def _body_from_text(text: str) -> str:
-    """Strip frontmatter, returning the body; a frontmatter-less file is used verbatim."""
-    try:
-        _fm, body = _split_frontmatter(text)
-    except ValueError:
-        return text.strip()
-    return body
+def persona_body(workspace: Path, name: str) -> str | None:
+    """Resolve a persona body while preserving the established caller contract."""
+    resolved = resolve_persona(workspace, name)
+    return resolved.body if resolved is not None else None
 
 
 def persona_catalog_text(workspace: Path) -> str:
@@ -138,4 +200,11 @@ def persona_catalog_text(workspace: Path) -> str:
     return "\n".join(lines)
 
 
-__all__ = ["PersonaManifest", "discover_personas", "persona_body", "persona_catalog_text"]
+__all__ = [
+    "PersonaManifest",
+    "ResolvedPersona",
+    "discover_personas",
+    "persona_body",
+    "persona_catalog_text",
+    "resolve_persona",
+]
