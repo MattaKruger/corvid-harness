@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass
-from typing import TypeAlias
 
 from pydantic_ai import (
     Agent,
@@ -75,7 +74,7 @@ class TurnCancelled:
     pass
 
 
-TurnEvent: TypeAlias = (
+type TurnEvent = (
     ProseStarted
     | ProseDelta
     | ThinkingChanged
@@ -156,15 +155,15 @@ class TurnRunner:
 
 
 __all__ = [
-    "ProseStarted",
     "ProseDelta",
+    "ProseStarted",
     "ThinkingChanged",
     "ToolCallStarted",
     "ToolResultReceived",
-    "TurnCompleted",
-    "TurnPaused",
-    "TurnExhausted",
     "TurnCancelled",
+    "TurnCompleted",
     "TurnEvent",
+    "TurnExhausted",
+    "TurnPaused",
     "TurnRunner",
 ]

@@ -35,7 +35,7 @@ from deverino_v2.agent import build_agent
 from deverino_v2.config import settings
 from deverino_v2.deps import make_deps
 from deverino_v2.events import StateAppended
-from deverino_v2.tui import DeverinoTUI
+from deverino_v2.tui import DeverinoTUI, TurnState
 
 pytestmark = pytest.mark.asyncio
 
@@ -91,21 +91,174 @@ async def _paced_out(pilot, block: Markdown, source: str, *, limit: float = 2.0)
         await pilot.pause(tui._TICK)
 
 
-async def _drive(agent, deps, prompt: str) -> str:
-    """Run one turn headless and return the transcript text.
+async def _submit(app: DeverinoTUI, pilot, prompt: str) -> None:
+    app.query_one("#prompt", TextArea).text = prompt
+    app.post_message(events.Key("ctrl+enter", None))
+    await pilot.pause()
+    deadline = time.monotonic() + 5
+    while app._turn_state is not TurnState.IDLE and time.monotonic() < deadline:
+        await pilot.pause()
+    assert app._turn_state is TurnState.IDLE
 
-    The transcript must be captured *inside* the ``run_test()`` block — once it
-    exits the app is unmounted and the widgets are gone.
-    """
+
+async def _drive(agent, deps, prompt: str) -> str:
     app = DeverinoTUI(agent, deps, label="test")
     async with app.run_test(size=(80, 24)) as pilot:
-        await pilot.pause()  # let compose() mount the widgets
-        await app._execute(prompt)
         await pilot.pause()
+        await _submit(app, pilot, prompt)
         return _transcript_text(app)
 
 
+def _app_with_held_stream(tmp_path, entered: asyncio.Event, release: asyncio.Event):
+    deps = make_deps(tmp_path)
+
+    async def stream_fn(messages, info) -> AsyncIterator[StreamItem]:
+        yield "partial"
+        entered.set()
+        await release.wait()
+        yield "finished"
+
+    agent = build_agent(deps, model="test")
+    return DeverinoTUI(agent, deps, label="test"), agent, FunctionModel(stream_function=stream_fn)
+
+
+async def _settle_cancelled(app: DeverinoTUI, pilot) -> None:
+    deadline = time.monotonic() + 5
+    while app._turn_state is not TurnState.IDLE and time.monotonic() < deadline:
+        await pilot.pause()
+    assert app._turn_state is TurnState.IDLE
+
+
 # --- tests -------------------------------------------------------------------
+
+
+async def test_transcript_scrolls_while_model_stream_is_active(tmp_path):
+    entered = asyncio.Event()
+    release = asyncio.Event()
+    app, agent, model = _app_with_held_stream(tmp_path, entered, release)
+
+    with agent.override(model=model):
+        async with app.run_test(size=(80, 24)) as pilot:
+            column = app.query_one("#transcript", VerticalScroll)
+            for line in range(80):
+                await column.mount(Static(f"history {line}"))
+            column.scroll_end(animate=False)
+            app.query_one("#prompt", TextArea).text = "go"
+            app.post_message(events.Key("ctrl+enter", None))
+            await entered.wait()
+            baseline = column.scroll_y
+            region = app.screen.find_widget(column).region
+            app.post_message(events.MouseScrollUp(
+                None, region.x + 1, region.y + 1, 0, -1, 0, False, False, False
+            ))
+            await pilot.pause()
+            assert column.scroll_y < baseline
+            release.set()
+            await _settle_cancelled(app, pilot)
+
+
+async def test_escape_cancels_active_turn_and_preserves_partial_prose(tmp_path):
+    entered = asyncio.Event()
+    release = asyncio.Event()
+    app, agent, model = _app_with_held_stream(tmp_path, entered, release)
+
+    with agent.override(model=model):
+        async with app.run_test(size=(80, 24)) as pilot:
+            await pilot.pause()
+            app.query_one("#prompt", TextArea).text = "go"
+            app.post_message(events.Key("ctrl+enter", None))
+            await entered.wait()
+            await pilot.press("escape")
+            release.set()
+            await _settle_cancelled(app, pilot)
+            assert "partial" in _transcript_text(app)
+            assert "[run cancelled]" in _transcript_text(app)
+            assert app.query_one("#prompt", TextArea).has_focus
+
+
+async def test_cancel_button_cancels_active_turn(tmp_path):
+    entered = asyncio.Event()
+    release = asyncio.Event()
+    app, agent, model = _app_with_held_stream(tmp_path, entered, release)
+
+    with agent.override(model=model):
+        async with app.run_test(size=(80, 24)) as pilot:
+            await pilot.pause()
+            app.query_one("#prompt", TextArea).text = "go"
+            app.post_message(events.Key("ctrl+enter", None))
+            await entered.wait()
+            await pilot.click("#cancel")
+            release.set()
+            await _settle_cancelled(app, pilot)
+            assert "[run cancelled]" in _transcript_text(app)
+            assert app._turn_state is TurnState.IDLE
+
+
+async def test_cancelled_turn_does_not_replace_completed_history(tmp_path):
+    entered = asyncio.Event()
+    release = asyncio.Event()
+    app, agent, model = _app_with_held_stream(tmp_path, entered, release)
+
+    calls = 0
+
+    async def stream_fn(messages, info) -> AsyncIterator[StreamItem]:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            yield "first complete"
+        else:
+            yield "partial"
+            entered.set()
+            await release.wait()
+
+    model = FunctionModel(stream_function=stream_fn)
+    with agent.override(model=model):
+        async with app.run_test(size=(80, 24)) as pilot:
+            await pilot.pause()
+            await _submit(app, pilot, "first")
+            completed_history = list(app.history)
+            app.query_one("#prompt", TextArea).text = "second"
+            app.post_message(events.Key("ctrl+enter", None))
+            await entered.wait()
+            await pilot.press("escape")
+            release.set()
+            await _settle_cancelled(app, pilot)
+            assert app.history == completed_history
+            assert "partial" in _transcript_text(app)
+            assert "[run cancelled]" in _transcript_text(app)
+
+
+async def test_second_submission_is_ignored_while_turn_is_active(tmp_path):
+    entered = asyncio.Event()
+    release = asyncio.Event()
+    app, agent, model = _app_with_held_stream(tmp_path, entered, release)
+    prompts: list[str] = []
+
+    async def stream_fn(messages, info) -> AsyncIterator[StreamItem]:
+        prompts.extend(
+            str(part.content)
+            for message in messages
+            for part in getattr(message, "parts", [])
+            if isinstance(getattr(part, "content", None), str)
+            and str(part.content) in {"first", "second"}
+        )
+        entered.set()
+        await release.wait()
+        yield "done"
+
+    model = FunctionModel(stream_function=stream_fn)
+    with agent.override(model=model):
+        async with app.run_test(size=(80, 24)) as pilot:
+            await pilot.pause()
+            app.query_one("#prompt", TextArea).text = "first"
+            app.post_message(events.Key("ctrl+enter", None))
+            await entered.wait()
+            app.query_one("#prompt", TextArea).text = "second"
+            app.post_message(events.Key("ctrl+enter", None))
+            await pilot.pause()
+            assert prompts == ["first"]
+            release.set()
+            await _settle_cancelled(app, pilot)
 
 
 async def test_tui_renders_final_output(tmp_path):
@@ -138,10 +291,11 @@ async def test_textarea_ctrl_enter_submits_exact_multiline_prompt(tmp_path):
     prompts: list[str] = []
     app = DeverinoTUI(agent, deps, label="test")
 
-    async def execute(prompt: str) -> None:
+    async def run(self, *, prompt, history, model, cancellation_token):
         prompts.append(prompt)
+        yield tui.TurnCompleted([], "")
 
-    app._execute = execute  # type: ignore
+    app._runner = type("Runner", (), {"run": run})()
     async with app.run_test(size=(80, 24)) as pilot:
         await pilot.pause()
         editor = app.query_one("#prompt", TextArea)
@@ -176,7 +330,8 @@ async def test_streamed_prose_stays_where_it_rendered(tmp_path):
     with agent.override(model=FunctionModel(stream_function=stream_fn)):
         async with app.run_test(size=(80, 24)) as pilot:
             await pilot.pause()
-            task = asyncio.create_task(app._execute("hi"))
+            app.query_one("#prompt", TextArea).text = "hi"
+            app.post_message(events.Key("ctrl+enter", None))
             await streamed.wait()
             await pilot.pause()
 
@@ -190,7 +345,8 @@ async def test_streamed_prose_stays_where_it_rendered(tmp_path):
                 assert mid_block in mid_column  # inside the bordered box, not under it
             finally:
                 release.set()
-                await task
+                while app._turn_state is not TurnState.IDLE:
+                    await pilot.pause()
             await pilot.pause()
 
             assert block.is_attached
@@ -311,7 +467,8 @@ async def test_tui_shows_working_status_while_waiting_for_model(tmp_path):
     with agent.override(model=FunctionModel(stream_function=stream_fn)):
         async with app.run_test(size=(80, 24)) as pilot:
             await pilot.pause()
-            task = asyncio.create_task(app._execute("hi"))
+            app.query_one("#prompt", TextArea).text = "hi"
+            app.post_message(events.Key("ctrl+enter", None))
             await entered.wait()
 
             status = app.query_one("#status", Static)
@@ -320,7 +477,8 @@ async def test_tui_shows_working_status_while_waiting_for_model(tmp_path):
                 assert "refreshing context" in str(status.content)
             finally:
                 release.set()
-                await task
+                while app._turn_state is not TurnState.IDLE:
+                    await pilot.pause()
             assert "working" not in str(status.content)
 
 
@@ -386,9 +544,9 @@ async def test_tui_history_preserves_one_marked_context_map_per_turn(tmp_path):
     with agent.override(model=FunctionModel(function, stream_function=stream_fn)):
         async with app.run_test(size=(80, 24)) as pilot:
             await pilot.pause()
-            await app._execute("first")
+            await _submit(app, pilot, "first")
             first_history = list(app.history)
-            await app._execute("second")
+            await _submit(app, pilot, "second")
             second_history = list(app.history)
             await pilot.pause()
 
@@ -443,7 +601,7 @@ async def test_tui_renders_tool_call_and_result(tmp_path):
     with agent.override(model=FunctionModel(stream_function=stream_fn)):
         async with app.run_test(size=(80, 24)) as pilot:
             await pilot.pause()
-            await app._execute("ping please")
+            await _submit(app, pilot, "ping please")
             await pilot.pause()
             text = _transcript_text(app)
             assert len(app.query(Collapsible)) == 0
@@ -476,7 +634,7 @@ async def test_tui_collapses_large_tool_result_with_unicode_byte_size(tmp_path):
     with agent.override(model=FunctionModel(stream_function=stream_fn)):
         async with app.run_test(size=(100, 30)) as pilot:
             await pilot.pause()
-            await app._execute("read the fixture")
+            await _submit(app, pilot, "read the fixture")
             await pilot.pause()
 
             result = app.query_one(Collapsible)
@@ -544,7 +702,7 @@ async def test_selecting_a_model_routes_the_next_turn_to_it(tmp_path, monkeypatc
         await pilot.pause()
         app.query_one("#model", Select).value = "anthropic"
         await pilot.pause()
-        await app._execute("hi")
+        await _submit(app, pilot, "hi")
         await pilot.pause()
         text = _transcript_text(app)
 

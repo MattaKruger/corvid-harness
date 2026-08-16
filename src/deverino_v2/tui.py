@@ -52,35 +52,26 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import suppress
+from enum import Enum, auto
 from math import ceil
 from pathlib import Path
 from typing import Any, ClassVar
 
-from pydantic_ai import (
-    Agent,
-    FinalResultEvent,
-    FunctionToolCallEvent,
-    FunctionToolResultEvent,
-    PartDeltaEvent,
-    PartStartEvent,
-    TextPartDelta,
-    ThinkingPartDelta,
-)
-from pydantic_ai.exceptions import UsageLimitExceeded
-from pydantic_ai.messages import TextPart, ThinkingPart
+from pydantic_ai import Agent, CancellationToken
 from pydantic_ai.models import Model
 from rich.text import Text
 from textual import app, on
 from textual.app import ComposeResult
 from textual.binding import Binding
-from textual.containers import VerticalScroll
+from textual.containers import Horizontal, VerticalScroll
 from textual.css.query import NoMatches
 from textual.geometry import Offset
 from textual.screen import Screen
 from textual.timer import Timer
 from textual.widget import Widget
-from textual.widgets import Collapsible, Header, Markdown, Select, Static, TextArea
+from textual.widgets import Button, Collapsible, Header, Markdown, Select, Static, TextArea
 from textual.widgets.markdown import MarkdownStream
+from textual.worker import Worker
 
 from .agent import (
     DEFAULT_MODEL,
@@ -92,6 +83,26 @@ from .agent import (
 from .config import usage_limits
 from .control import RunPaused
 from .deps import Deps, make_deps
+from .tui_turn import (
+    ProseDelta,
+    ProseStarted,
+    ThinkingChanged,
+    ToolCallStarted,
+    ToolResultReceived,
+    TurnCancelled,
+    TurnCompleted,
+    TurnEvent,
+    TurnExhausted,
+    TurnPaused,
+    TurnRunner,
+)
+
+
+class TurnState(Enum):
+    IDLE = auto()
+    RUNNING = auto()
+    CANCELLING = auto()
+
 
 # Prefix marking live thinking output, so a thinking part is distinguishable from
 # assistant prose at a glance.
@@ -165,15 +176,20 @@ class DeverinoTUI(app.App[None]):
     drive it with :meth:`run_tui`, or headless via :meth:`_execute` in tests.
     """
 
-    BINDINGS: ClassVar = [Binding("ctrl+enter", "submit_prompt", "Submit prompt", show=False)]
+    BINDINGS: ClassVar = [
+        Binding("ctrl+enter", "submit_prompt", "Submit prompt", show=False),
+        Binding("escape", "cancel_turn", "Cancel turn", show=False),
+    ]
 
     CSS = """
     Screen { layout: vertical; }
     #transcript { border: round $primary; height: 1fr; }
     #think { height: 1; padding: 0 1; color: $text-muted; }
     #prompt { dock: bottom; height: 5; }
-    #model { height: 1; border: none; background: $boost; color: $text-muted; }
+    #controls { height: 1; }
+    #model { width: 1fr; height: 1; border: none; background: $boost; color: $text-muted; }
     #model:focus { background: $primary; color: $text; }
+    #cancel { width: 10; height: 1; }
     #status { dock: bottom; height: 1; padding: 0 1; background: $boost; color: $text-muted; }
     """
 
@@ -208,6 +224,10 @@ class DeverinoTUI(app.App[None]):
         # the timer that releases it. Paused whenever the buffer is empty.
         self._pending = ""
         self._pacer: Timer | None = None
+        self._turn_state = TurnState.IDLE
+        self._turn_token: CancellationToken | None = None
+        self._turn_worker: Worker[None] | None = None
+        self._runner = TurnRunner(agent, deps, self._limits)
 
     # --- layout ----------------------------------------------------------------
 
@@ -230,12 +250,14 @@ class DeverinoTUI(app.App[None]):
         # Starts unselected, showing the model the agent was built with. Preselecting the
         # configured provider would fire ``Changed`` on mount and build a second model for no
         # reason; ``allow_blank`` also covers the unconfigured case, where there are no options.
-        yield Select(
-            [(model_label(provider), provider) for provider in configured_providers()],
-            id="model",
-            prompt=self.label,
-            allow_blank=True,
-        )
+        with Horizontal(id="controls"):
+            yield Select(
+                [(model_label(provider), provider) for provider in configured_providers()],
+                id="model",
+                prompt=self.label,
+                allow_blank=True,
+            )
+            yield Button("Cancel", id="cancel", disabled=True)
         yield Static(self._status_text(), id="status")
         yield TextArea(id="prompt", placeholder="type a message; Ctrl+Enter to send")
 
@@ -282,8 +304,29 @@ class DeverinoTUI(app.App[None]):
 
     # --- input -----------------------------------------------------------------
 
+    def _set_turn_state(self, state: TurnState) -> None:
+        self._turn_state = state
+        editor = self.query_one("#prompt", TextArea)
+        selector = self.query_one("#model", Select)
+        cancel = self.query_one("#cancel", Button)
+        busy = state is not TurnState.IDLE
+        editor.disabled = busy
+        selector.disabled = busy
+        cancel.disabled = state is not TurnState.RUNNING
+        if state is TurnState.RUNNING:
+            self.query_one("#status", Static).update(
+                f"working · refreshing context / waiting for model · {self._status_text()}"
+            )
+        elif state is TurnState.CANCELLING:
+            self.query_one("#status", Static).update(f"cancelling · {self._status_text()}")
+        else:
+            editor.focus()
+            self._refresh_status()
+
     async def action_submit_prompt(self) -> None:
         """Submit the multiline prompt buffer on Ctrl+Enter."""
+        if self._turn_state is not TurnState.IDLE:
+            return
         editor = self.query_one("#prompt", TextArea)
         prompt = editor.text
         stripped = prompt.strip()
@@ -291,16 +334,25 @@ class DeverinoTUI(app.App[None]):
         if not stripped or stripped.lower() in {"exit", "quit"}:
             self.exit()
             return
-        selector = self.query_one("#model", Select)
-        editor.disabled = True
-        selector.disabled = True
-        try:
-            await self._execute(prompt)
-        finally:
-            editor.disabled = False
-            selector.disabled = False
-            editor.focus()
-            self._refresh_status()
+        token = CancellationToken()
+        self._turn_token = token
+        self._set_turn_state(TurnState.RUNNING)
+        self._turn_worker = self.run_worker(
+            self._run_turn(prompt, token),
+            name="agent-turn",
+            group="agent-turn",
+            exit_on_error=True,
+        )
+
+    async def action_cancel_turn(self) -> None:
+        if self._turn_state is not TurnState.RUNNING or self._turn_token is None:
+            return
+        self._set_turn_state(TurnState.CANCELLING)
+        self._turn_token.cancel()
+
+    @on(Button.Pressed, "#cancel")
+    async def _on_cancel_pressed(self) -> None:
+        await self.action_cancel_turn()
 
     @on(Select.Changed, "#model")
     def _on_model_changed(self, event: Select.Changed) -> None:
@@ -323,102 +375,51 @@ class DeverinoTUI(app.App[None]):
         self._say(Text(f"[model: {self.label}]", style="bold cyan"))
         self._refresh_status()
 
-    # --- the run: native agent.iter() event stream -----------------------------
+    # --- the run: worker-backed turn event stream -----------------------------
 
-    async def _execute(self, prompt: str) -> None:
-        """Run one turn via ``agent.iter()`` and render the typed event stream.
-
-        ``_execute`` is a plain coroutine so it can be awaited directly in
-        headless tests; :meth:`_on_submit` awaits it on the main thread.
-        """
+    async def _run_turn(self, prompt: str, token: CancellationToken) -> None:
         self._say(Text(f"> {prompt}", style="bold green"))
         self._streamed = False
         await self._live_clear()
-        self.query_one("#status", Static).update(
-            f"working · refreshing context / waiting for model · {self._status_text()}"
-        )
-
-        # Accumulated thinking text for the *current* thinking part; assistant prose needs
-        # no buffer here because ``MarkdownStream`` accumulates it in the widget.
-        think = ""
-
         try:
-            async with self.agent.iter(
-                prompt,
-                deps=self.deps,
-                message_history=self.history,
-                usage_limits=self._limits,
+            async for event in self._runner.run(
+                prompt=prompt,
+                history=self.history,
                 model=self.model,
-            ) as run:
-                async for node in run:
-                    if Agent.is_user_prompt_node(node):
-                        continue
-                    if Agent.is_model_request_node(node):
-                        async with node.stream(run.ctx) as request_stream:
-                            async for event in request_stream:
-                                if isinstance(event, PartStartEvent):
-                                    think = await self._on_part_start(event, think)
-                                elif isinstance(event, PartDeltaEvent):
-                                    think = await self._on_part_delta(event, think)
-                                elif isinstance(event, FinalResultEvent):
-                                    # The model is producing the final result; the
-                                    # remaining text deltas stream until the node ends.
-                                    pass
-                    elif Agent.is_call_tools_node(node):
-                        # Finish the prose first: chrome mounted below a block that is still
-                        # draining would leave the rest of the answer growing above it.
-                        await self._close_prose()
-                        async with node.stream(run.ctx) as handle_stream:
-                            async for event in handle_stream:
-                                if isinstance(event, FunctionToolCallEvent):
-                                    part = event.part
-                                    self._say(
-                                        Text(f"⟡ {part.tool_name}({part.args})", style="yellow")
-                                    )
-                                elif isinstance(event, FunctionToolResultEvent):
-                                    result_text = getattr(event.part, "content", None)
-                                    self._say(_tool_result_widget(event.part.tool_name, result_text))
-                    elif Agent.is_end_node(node):
-                        result = run.result
-                        if result is not None:
-                            self.history = result.all_messages()
-                            output = str(result.output)
-                            # The final text already streamed into its own block; writing it
-                            # again is the jump this layout removes. Only an output that
-                            # never arrived as a text part still needs a home.
-                            if output.strip() and not self._streamed:
-                                await self._write_markdown(output)
-        except RunPaused as pause:
-            self._render_pause(pause)
-        except UsageLimitExceeded as exhausted:
-            self._say(Text(f"[budget exhausted: {exhausted}]", style="bold red"))
+                cancellation_token=token,
+            ):
+                await self._render_turn_event(event)
         finally:
             await self._live_clear()
-            self._refresh_status()
+            self._turn_token = None
+            self._turn_worker = None
+            self._set_turn_state(TurnState.IDLE)
+
+    async def _render_turn_event(self, event: TurnEvent) -> None:
+        if isinstance(event, ProseStarted):
+            await self._close_prose()
+            await self._write_markdown(event.content)
+        elif isinstance(event, ProseDelta):
+            await self._write_markdown(event.content)
+        elif isinstance(event, ThinkingChanged):
+            self._render_thinking(event.text)
+        elif isinstance(event, ToolCallStarted):
+            await self._close_prose()
+            self._say(Text(f"⟡ {event.name}({event.args})", style="yellow"))
+        elif isinstance(event, ToolResultReceived):
+            self._say(_tool_result_widget(event.name, event.content))
+        elif isinstance(event, TurnCompleted):
+            self.history = event.history
+            if event.output.strip() and not self._streamed:
+                await self._write_markdown(event.output)
+        elif isinstance(event, TurnPaused):
+            self._render_pause(event.pause)
+        elif isinstance(event, TurnExhausted):
+            self._say(Text(f"[budget exhausted: {event.error}]", style="bold red"))
+        elif isinstance(event, TurnCancelled):
+            self._say(Text("[run cancelled]", style="bold yellow"))
 
     # --- live part rendering ---------------------------------------------------
-
-    async def _on_part_start(self, event: PartStartEvent, think: str) -> str:
-        part = event.part
-        if isinstance(part, TextPart):
-            # Close the open block so this part gets its own; both stay in the column.
-            await self._close_prose()
-            await self._write_markdown(part.content)
-        elif isinstance(part, ThinkingPart):
-            think = part.content
-            self._render_thinking(think)
-        # Tool calls form here too, but they are rendered at CallToolsNode; ignore.
-        return think
-
-    async def _on_part_delta(self, event: PartDeltaEvent, think: str) -> str:
-        delta = event.delta
-        if isinstance(delta, TextPartDelta):
-            await self._write_markdown(delta.content_delta or "")
-        elif isinstance(delta, ThinkingPartDelta):
-            think += delta.content_delta or ""
-            self._render_thinking(think)
-        # ToolCallPartDelta (args streaming) is ignored — rendered at CallToolsNode.
-        return think
 
     async def _write_markdown(self, fragment: str) -> None:
         """Buffer a fragment for the open prose block, mounting one on demand.
