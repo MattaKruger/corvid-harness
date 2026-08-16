@@ -49,14 +49,15 @@ class Deps:
     retrieval: RetrievalService
 
 
-def make_deps(workspace: Path) -> Deps:
+def make_deps(workspace: Path, *, event_store: EventStore | None = None) -> Deps:
     """Wire the event-sourced spine (store + bus + state projection) and return ``Deps``.
 
     One place assembles the generic infra + domain projections. The ``SessionState``
     projection subscribes to the bus so it stays in sync with the log (read-your-writes).
     The ``SkillRegistry`` is constructed from the system + project skill roots and
-    discovered synchronously from the local filesystem. ``DATABASE_URL`` selects durable SQL event
-    storage; all projections remain in memory and rebuild from the event log at startup.
+    discovered synchronously from the local filesystem. A supplied ``event_store`` takes
+    precedence over ``DATABASE_URL``; otherwise the configured durable SQL store or an
+    in-memory store is selected as before.
     """
     # Late imports keep the composition root from participating in the domain modules'
     # annotation-only dependency on ``Deps``.
@@ -70,7 +71,9 @@ def make_deps(workspace: Path) -> Deps:
     from .skills import SkillRegistry  # noqa: PLC0415
     from .vespa import HttpVespaIndex  # noqa: PLC0415
 
-    if settings.database_url:
+    if event_store is not None:
+        store = event_store
+    elif settings.database_url:
         from .storage import SqlEventStore  # noqa: PLC0415
         from .storage.db import make_sessionmaker  # noqa: PLC0415
 

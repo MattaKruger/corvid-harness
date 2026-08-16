@@ -1,0 +1,23 @@
+name: agent-turns
+cases:
+  - name: list-workspace
+    inputs:
+      prompt: List the workspace root and state README.md exactly.
+      fixture: workspace-list
+    evaluators:
+      - Contains:
+          value: README.md
+          as_strings: true
+      - TrajectoryMatch:
+          expected_trajectory: [list_directory]
+          order: exact
+      - ArgumentCorrectness:
+          tool_name: list_directory
+          expected_arguments: {path: .}
+          match_mode: exact
+      - EventSequence:
+          expected_types: [SessionStarted, ToolCalled, ToolReturned, AssistantResponded]
+      - MaxToolCalls:
+          max_calls: 1
+      - MaxModelRequests:
+          max_requests: 2

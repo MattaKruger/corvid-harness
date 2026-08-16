@@ -364,6 +364,8 @@ dependencies = [
 dev = [
     { name = "aiosqlite" },
     { name = "greenlet" },
+    { name = "opentelemetry-sdk" },
+    { name = "pydantic-evals" },
     { name = "pytest" },
     { name = "pytest-asyncio" },
     { name = "ruff" },
@@ -388,6 +390,8 @@ requires-dist = [
 dev = [
     { name = "aiosqlite", specifier = ">=0.20.0" },
     { name = "greenlet", specifier = ">=3.0.0" },
+    { name = "opentelemetry-sdk", specifier = ">=1.44.0" },
+    { name = "pydantic-evals", specifier = ">=2.27.0" },
     { name = "pytest", specifier = ">=9.1.1" },
     { name = "pytest-asyncio", specifier = ">=1.4.0" },
     { name = "ruff", specifier = ">=0.16.3" },
