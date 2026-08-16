@@ -22,7 +22,7 @@ and `diagnoser` personas.
 
 Not built yet: automatic memory extraction (a record exists because a skill wrote it,
 nothing distills memory from a conversation), pgvector-backed document storage, and the
-framework orchestration capabilities (planning, compaction, step persistence).
+framework orchestration capabilities planning and step persistence.
 
 ## Architecture
 

@@ -7,7 +7,7 @@
 **Resolved decisions** (see [Open questions](#open-questions-to-iterate)):
 - Package location → **fresh repo** `deverino-v2` (was Open Q1).
 - Adopt `pydantic-ai-harness` **now** — version-compat confirmed: `pydantic-ai v2.27.0` +
-  `pydantic-ai-harness v0.18.0` (`pydantic-ai-slim>=2.18.0` satisfied) (was Open Q4).
+  `pydantic-ai-harness v0.18.1` (`pydantic-ai-slim>=2.18.0` satisfied) (was Open Q4).
 - Name/codename → **deverino-v2** / `deverino` (was Open Q6).
 
 ### What is implemented so far
@@ -137,17 +137,19 @@ Blackboard/Postgres (Feature 2) — **2a landed** (durable log + Session/State/M
 repos + per-repo permissions + the `delegate_task` memory write + the SQLAlchemy/Alembic
 storage seam, selected by `DATABASE_URL`); 2b (PEEK storage: Docs/ContextMap tables +
 pgvector) + PEEK logic (Feature 3) + orchestration (Phase 2 capabilities: SubAgents,
-Planning, compaction, StepPersistence, RepoContext) remain. Feature 5's *skeleton* + the
-*control plane* are landed (composition + enforcement + stop-signal + circuit breaker +
-`assembly=` seam). **Feature 4 is complete — Phases 4a + 4b + 4c + 4d landed** (parser +
-registry + manifest + the `SkillCatalog` capability + progressive disclosure + the
-`SkillContext` execution seam + a ported `delegate_task` + the `read_skill` knowledge-serving
-tool + polish/close-out). The deferred `skill_catalog` prompt block is **removed** from the
-todo — it is the `SkillCatalog` capability `description` (landed 4b). The deferred
-`context_map` block (Feature 3) still waits on its data source. The control plane's open
-sub-decision — whether to count tool *handler* exceptions (not just policy refusals) as
-failures — is deferred until a real failure mode needs it. All open questions are now
-resolved.
+Planning, StepPersistence, RepoContext) remain. History compaction landed on 2026-08-16 as
+one `TieredCompaction` capability; see
+[`docs/superpowers/specs/2026-08-16-history-compaction-design.md`](./superpowers/specs/2026-08-16-history-compaction-design.md).
+Feature 5's *skeleton* + the *control plane* are landed (composition + enforcement +
+stop-signal + circuit breaker + `assembly=` seam). **Feature 4 is complete — Phases 4a +
+4b + 4c + 4d landed** (parser + registry + manifest + the `SkillCatalog` capability +
+progressive disclosure + the `SkillContext` execution seam + a ported `delegate_task` + the
+`read_skill` knowledge-serving tool + polish/close-out). The deferred `skill_catalog` prompt
+block is **removed** from the todo — it is the `SkillCatalog` capability `description`
+(landed 4b). The deferred `context_map` block (Feature 3) still waits on its data source.
+The control plane's open sub-decision — whether to count tool *handler* exceptions (not just
+policy refusals) as failures — is deferred until a real failure mode needs it. All open
+questions are now resolved.
 
 ## Goals
 
@@ -194,7 +196,8 @@ These findings drive the design decisions below.
    in-place mutation with side-effect events.
 3. **Generic infrastructure comes from the framework.** Shell, filesystem, sub-agents,
    planning, compaction, tool-output limits, step persistence → `pydantic-ai-harness`
-   capabilities (pending version-compat check). Only domain-specific value is bespoke.
+   capabilities. Compatibility is verified with `pydantic-ai 2.27.0` and
+   `pydantic-ai-harness 0.18.0`; only domain-specific value is bespoke.
 4. **Apply the pydantic-ai skill conventions** (see [Framework conventions](#framework-conventions)).
 5. **Keep the concept, cut the ceremony.** ACDL → data-driven prompt blocks; compiler →
    decide its seam deliberately.
@@ -309,11 +312,12 @@ drop the custom DSL machinery.
   the model; the hook enforces. The framework owns the overall step limit; this owns the
   tool-call budget + dedup.
 
-**Still to do:** the deferred dynamic blocks — `context_map` (Feature 3, the conditional
-`If sys.context_map != none`), `skill_catalog` (Feature 4, progressive disclosure). Compaction /
-truncation *enforcement* (the `TRUNCATION_POLICY` text states it; real enforcement needs the
-Phase 2 compaction capability). The `orchestrator_action_required` stop-signal hook is sketched
-in the policy text but not yet wired as a hook.
+**Original follow-up items:** the deferred dynamic blocks — `context_map` (Feature 3, the
+conditional `If sys.context_map != none`), `skill_catalog` (Feature 4, progressive disclosure),
+compaction/truncation enforcement, and the `orchestrator_action_required` stop-signal hook.
+The context map, skill catalog, stop-signal hook, and history compaction have since landed;
+the compaction design is recorded in
+[`docs/superpowers/specs/2026-08-16-history-compaction-design.md`](./superpowers/specs/2026-08-16-history-compaction-design.md).
 
 ## What we cut (from v2)
 
@@ -344,7 +348,7 @@ in the policy text but not yet wired as a hook.
   (don't swap the model at construction).
 - Prefer pydantic `Field` constraints over hand-written validators; use `BaseModel` for
   tool I/O + structured output, frozen dataclasses for internal config.
-- Adopt `pydantic-ai-harness` for generic capabilities — **adopted** (`v0.18.0` on
+- Adopt `pydantic-ai-harness` for generic capabilities — **adopted** (`v0.18.1` on
   `pydantic-ai v2.27.0`; the `pydantic-ai>=1.97` vs `pydantic-ai-slim>=2.18` concern is
   moot, `slim>=2.18.0` is satisfied).
 - **Provider config:** `PROVIDER` selects `azure`/`anthropic` from `.env` (pydantic-settings);
@@ -424,15 +428,13 @@ tests/
   + tool-policy enforcement (`prompts/enforcement.py`) — the seam is cheap, de-risks Features
   2/3/4 (each adds one dynamic block), and half works against what's already built.
 - **Phase 1 — Domain wiring:** PEEK materializer as a first-class module; unified skill
-  registry → `Tool` mapper (compiler seam decided).
 - **Phase 2 — Orchestration:** probe → execute → gate on one control flow; add harness
-  capabilities (SubAgents, Planning, Shell/FileSystem, compaction). Note: Shell/FileSystem
-  are already wired; SubAgents/Planning/Compaction/StepPersistence/RepoContext pending.
-- **Phase 3 — Prompt assembly (finish):** the assembly skeleton is landed; what remains is
-  the deferred dynamic blocks — `context_map` (Feature 3) and `skill_catalog` (Feature 4) —
-  plus compaction/truncation *enforcement* (needs the Phase 2 compaction capability) and the
-  `orchestrator_action_required` stop-signal hook. The stop-signal + the consecutive-failure
-  circuit breaker are designed together as a **control plane** — see
+  capabilities (SubAgents, Planning, Shell/FileSystem, history compaction). Shell/FileSystem
+  and history compaction are wired; SubAgents/Planning/StepPersistence/RepoContext remain.
+- **Phase 3 — Prompt assembly (finish):** the assembly skeleton is landed. Context-map and
+  skill-catalog disclosure are now capability paths, and history-compaction enforcement landed
+  through `TieredCompaction`. The stop-signal + the consecutive-failure circuit breaker are
+  designed together as a **control plane** — see
   [`docs/20260809-control-plane.md`](./20260809-control-plane.md). Most of the old circuit
   breaker (token/request/tool-call budgets) is now `UsageLimits`; what's left for a custom
   breaker is consecutive tool failures + the human-in-loop stop-signal, both raising a

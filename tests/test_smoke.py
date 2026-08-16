@@ -66,6 +66,9 @@ def test_agent_constructs_with_harness_capabilities(tmp_path):
 
     assert "FileSystem" in capabilities, capabilities
     assert "Shell" in capabilities, capabilities
+    assert "TieredCompaction" in [
+        type(capability).__name__ for capability in agent.root_capability.capabilities
+    ]
 
 
 def test_agent_run_loop_returns_deps_aware_output(tmp_path):
