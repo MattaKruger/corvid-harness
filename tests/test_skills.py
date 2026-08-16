@@ -10,6 +10,7 @@ from pydantic_ai import Agent, ModelResponse, TextPart, ToolCallPart
 from pydantic_ai.models.function import FunctionModel
 
 from deverino_v2.agent import build_agent
+from deverino_v2.blackboard import MemoryWriteRequest
 from deverino_v2.deps import Deps, make_deps
 from deverino_v2.events import MemoryRecorded, ToolReturned
 from deverino_v2.skills import SkillRegistry, parse_skill_frontmatter
@@ -1914,3 +1915,81 @@ def test_paper_memory_records_a_lead_through_a_real_agent_run(tmp_path: Path):
     [recorded] = [e for e in events if isinstance(e, MemoryRecorded)]
     assert recorded.stable_key == "papers.harness.search-design"
     assert recorded.content.startswith("arXiv:2409.00872v2 — ")
+
+
+# --- remember -----------------------------------------------------------------
+#
+# ``remember`` is a *project-local* skill: it lives in the workspace runtime dir, which
+# `.gitignore` excludes, so it is not repo source and a clean clone does not have it. These
+# run against the real file through the registry's own importer when it is present, and
+# skip when it is not. That is weaker than a shipped-skill test, and it is the honest shape
+# for a file the repository does not carry.
+
+_REMEMBER_DIR = Path(__file__).resolve().parents[1] / "deverino" / "skills" / "remember"
+_needs_remember = pytest.mark.skipif(
+    not (_REMEMBER_DIR / "skill.py").is_file(), reason="project-local skill not in this workspace"
+)
+
+
+def _remember_ctx(deps, **arguments):
+    """Build a remember SkillContext with the skill's permitted blackboard view."""
+    from deverino_v2.blackboard.permissions import SkillBlackboard, SkillPermissions
+    from deverino_v2.skills import SkillContext
+
+    deps.blackboard.set_session("t")
+    return SkillContext(
+        workspace=deps.workspace,
+        bus=deps.bus,
+        state=deps.state,
+        skills=deps.skills,
+        run_id="t",
+        skill_name="remember",
+        arguments=arguments,
+        blackboard=SkillBlackboard(
+            deps.blackboard, SkillPermissions.from_mapping({"agent_memory": "read_write"})
+        ),
+        retrieval=deps.retrieval,
+    )
+
+
+def _remember_execute():
+    from deverino_v2.skills.registry import _import_skill_module
+
+    return _import_skill_module("skill", _REMEMBER_DIR).execute
+
+
+@_needs_remember
+def test_remember_manifest_declares_the_query_parameter():
+    """Without it in the schema the model cannot pass a query, whatever the code does."""
+    manifest = parse_skill_frontmatter(
+        (_REMEMBER_DIR / "SKILL.md").read_text(), source=_REMEMBER_DIR / "SKILL.md"
+    )
+    assert "query" in manifest.parameters["properties"]
+    assert manifest.parameters.get("required", []) == []
+
+
+@_needs_remember
+async def test_remember_query_reaches_the_ranking(tmp_path: Path):
+    """A query equal to a stable key pins that record above a higher-priority kind.
+
+    ``_rank_key`` (``agent_memory.py:204``) checks the stable key before kind priority, so
+    this is the one ordering that cannot happen without the query. Drop ``query=`` from the
+    skill's search and the ``episode`` sorts last instead of first.
+    """
+    execute = _remember_execute()
+    deps = make_deps(tmp_path)
+    memory = deps.blackboard.agent_memory
+    deps.blackboard.set_session("t")
+
+    await memory.write(
+        MemoryWriteRequest(kind="episode", content="uv sync failed on a stale lock", stable_key="build-tool")
+    )
+    await memory.write(MemoryWriteRequest(kind="constraint", content="never commit to main"))
+    await memory.write(MemoryWriteRequest(kind="fact", content="postgres runs on 55432"))
+
+    ranked = await execute(_remember_ctx(deps), {"query": "build-tool"})
+    assert ranked.startswith("Best matches:\n- [episode] uv sync failed")
+
+    # And with no query the constraint leads, so the ordering above is the query's doing.
+    listed = await execute(_remember_ctx(deps), {})
+    assert listed.startswith("Currently held:\n- [constraint] never commit to main")
