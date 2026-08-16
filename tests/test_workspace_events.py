@@ -58,7 +58,7 @@ def test_context_observation_contract_and_distilled_cap():
         )
     with pytest.raises(ValidationError):
         ContextMapDistilled(
-            session_id="s", observations=[], processed_through_offset=-1  # ty: ignore  # invalid on purpose: asserts the ge=0 constraint fires
+            session_id="s", observations=[], processed_through_offset=-1
         )
 
 

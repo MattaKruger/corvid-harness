@@ -57,6 +57,9 @@ from textual import app, on
 from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.css.query import NoMatches
+from textual.geometry import Offset
+from textual.screen import Screen
+from textual.widget import Widget
 from textual.widgets import Header, Markdown, RichLog, Select, Static, TextArea
 from textual.widgets.markdown import MarkdownStream
 
@@ -74,6 +77,33 @@ from .deps import Deps, make_deps
 # Prefix marking live thinking output, so a thinking part is distinguishable from
 # assistant prose at a glance.
 _THINK = "✻ "
+
+
+class _SelectionSafeScreen(Screen[None]):
+    """Hit-testing that ignores widgets which have already left the DOM.
+
+    Textual 8.2.8 kills the app on a mouse-down over a detached widget.
+    ``Screen._forward_event`` reads the compositor map, which outlives the DOM by a frame,
+    then dereferences ``content_widget.parent.region`` guarding only the widget and never
+    the parent (``textual/screen.py:1900-1916``; ``MouseMove``'s drag branch has the same
+    hole). ``App._unregister`` clears that parent the moment a widget is removed
+    (``textual/app.py:3689``), so the deref raises ``AttributeError: 'NoneType' object has
+    no attribute 'region'``. Upstream https://github.com/Textualize/textual/issues/5629 is
+    the same root cause and is open; 8.2.8 is the latest release, so there is nothing to
+    upgrade to.
+
+    The live markdown pane mounts and removes block widgets on every delta
+    (:meth:`DeverinoTUI._write_markdown`, :meth:`DeverinoTUI._live_clear`), so a click
+    landing mid-stream is not rare. ``(None, None)`` is already a supported result here:
+    the mouse-down starts no selection and the mouse-up clears one. That costs the click
+    its text selection and keeps the process alive.
+    """
+
+    def get_widget_and_offset_at(self, x: int, y: int) -> tuple[Widget | None, Offset | None]:
+        widget, offset = super().get_widget_and_offset_at(x, y)
+        if widget is not None and widget.parent is None:
+            return None, None
+        return widget, offset
 
 
 class DeverinoTUI(app.App[None]):
@@ -123,6 +153,13 @@ class DeverinoTUI(app.App[None]):
         self._md_stream: MarkdownStream | None = None
 
     # --- layout ----------------------------------------------------------------
+
+    def get_default_screen(self) -> Screen[None]:
+        """Use the screen that survives a click on a widget mid-removal.
+
+        The app pushes no other screens, so this is the only one that needs it.
+        """
+        return _SelectionSafeScreen(id="_default")
 
     def compose(self) -> ComposeResult:
         yield Header()

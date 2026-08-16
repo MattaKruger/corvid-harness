@@ -21,7 +21,10 @@ import pytest
 from pydantic_ai import ModelResponse, TextContent, TextPart
 from pydantic_ai.messages import UserPromptPart
 from pydantic_ai.models.function import DeltaThinkingPart, DeltaToolCall, FunctionModel
+from textual import events
+from textual.geometry import Region
 from textual.widgets import Markdown, RichLog, Select, Static, TextArea
+from textual.widgets.markdown import MarkdownBlock
 
 from deverino_v2 import tui
 from deverino_v2.agent import build_agent
@@ -386,3 +389,61 @@ async def test_tui_surfaces_run_paused(tmp_path):
         text = await _drive(agent, deps, "do the thing")
 
     assert "APPROVE: deploy to prod?" in text  # surfaced verbatim
+
+
+# --- selection safety --------------------------------------------------------
+
+
+def _mouse_down(region: Region) -> events.MouseDown:
+    """A click one cell into ``region``.
+
+    Built fresh per call: ``Screen._forward_event`` returns early on ``event.is_forwarded``,
+    so a reused instance is silently a no-op the second time.
+    """
+    return events.MouseDown(
+        None,
+        x=region.x + 1,
+        y=region.y,
+        delta_x=0,
+        delta_y=0,
+        button=1,
+        shift=False,
+        meta=False,
+        ctrl=False,
+    )
+
+
+async def test_a_click_on_a_block_that_left_the_live_pane_does_not_crash(tmp_path):
+    """Textual 8.2.8 dereferences a detached widget's parent on mouse-down.
+
+    The live markdown pane removes and mounts block widgets on every delta, and the
+    compositor map outlives the DOM by a frame, so the widget under the cursor can already
+    be detached. Without :class:`~deverino_v2.tui._SelectionSafeScreen` this raises
+    ``AttributeError: 'NoneType' object has no attribute 'region'`` out of
+    ``textual/screen.py`` and takes the whole app down.
+    """
+    deps = make_deps(tmp_path)
+    app = DeverinoTUI(build_agent(deps, model="test"), deps, label="test")
+
+    async with app.run_test(size=(80, 24)) as pilot:
+        await pilot.pause()
+        await app._write_markdown("a paragraph of live assistant prose")
+        await pilot.pause()
+
+        block = app.query(MarkdownBlock).first()
+        region = app.screen.find_widget(block).region
+
+        # Attached, the click still starts a selection — the guard drops detached widgets,
+        # not selection itself.
+        app.screen._forward_event(_mouse_down(region))
+        assert app.screen._select_state is not None
+        app.screen.clear_selection()
+
+        block._detach()  # exactly what App._unregister does when a block is removed
+        try:
+            app.screen._forward_event(_mouse_down(region))
+        finally:
+            block._attach(app.query_one("#stream", Markdown))  # keep teardown clean
+        assert app.screen._select_state is None
+
+        await app._live_clear()  # stop the MarkdownStream task before the app closes
