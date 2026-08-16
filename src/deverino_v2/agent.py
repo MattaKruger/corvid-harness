@@ -16,6 +16,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Sequence
 from dataclasses import replace
+from typing import TYPE_CHECKING
 
 from pydantic_ai import Agent, RunContext
 from pydantic_ai.capabilities.hooks import Hooks
@@ -36,6 +37,9 @@ from .events import AssistantResponded, SessionStarted, ToolCalled, ToolReturned
 from .events.base import _truncate
 from .prompts import default_assembly, enforcement_hooks, register_prompt_blocks
 from .prompts.blocks import PromptBlock
+
+if TYPE_CHECKING:
+    from pydantic_ai.models.instrumented import InstrumentationSettings
 
 _log = logging.getLogger(__name__)
 _CONTEXT_MAP_METADATA = "deverino_v2.context_map"
@@ -362,6 +366,8 @@ def build_agent(
     *,
     model: str | Model | None = None,
     assembly: Sequence[PromptBlock] | None = None,
+    include_shell: bool = True,
+    instrumentation: InstrumentationSettings | None = None,
 ) -> Agent[Deps, str]:
     """Assemble the primary agent from generic harness capabilities + event hooks.
 
@@ -370,13 +376,15 @@ def build_agent(
 
     ``assembly`` defaults to :func:`default_assembly` (soul → state → tool_policy →
     tool_budget → truncation). Pass a different ordered list of prompt blocks to adapt the
-    system prompt — e.g. a future goal-loop variant supplies its own assembly. One
-    agent-construction path, one control flow; the prompt adapts via data.
+    system prompt — e.g. a future goal-loop variant supplies its own assembly. ``include_shell``
+    preserves the production Shell capability by default; evaluation runs set it to ``False``.
+    ``instrumentation`` adds local OpenTelemetry spans when supplied. One agent-construction path,
+    one control flow; the prompt adapts via data.
     """
     if model is None:
         model = default_model()
 
-    from pydantic_ai.capabilities import AbstractCapability  # noqa: PLC0415
+    from pydantic_ai.capabilities import AbstractCapability, Instrumentation  # noqa: PLC0415
     from pydantic_ai_harness import FileSystem, Shell  # noqa: PLC0415
     from pydantic_ai_harness.compaction import (  # noqa: PLC0415
         ClearToolResults,
@@ -405,19 +413,26 @@ def build_agent(
     )
     capabilities: list[AbstractCapability[Deps]] = [
         FileSystem(root_dir=deps.workspace),
-        Shell(cwd=deps.workspace),
-        _event_replay_hooks(),
-        _context_map_hooks(),
-        history_compaction,
-        _event_hooks(),
-        enforcement_hooks(deps.tool_policy),
-        stop_signal_hooks(),
-        circuit_breaker_hooks(),
     ]
+    if include_shell:
+        capabilities.append(Shell(cwd=deps.workspace))
+    capabilities.extend(
+        [
+            _event_replay_hooks(),
+            _context_map_hooks(),
+            history_compaction,
+            _event_hooks(),
+            enforcement_hooks(deps.tool_policy),
+            stop_signal_hooks(),
+            circuit_breaker_hooks(),
+        ]
+    )
     # The skill catalog is a deferred capability — skip it entirely when no skills were
     # discovered, so an empty workspace doesn't advertise a pointless ``load_capability``.
     if not deps.skills.is_empty():
         capabilities.append(SkillCatalog(deps.skills))
+    if instrumentation is not None:
+        capabilities.append(Instrumentation(settings=instrumentation))
 
     agent: Agent[Deps, str] = Agent(
         model,

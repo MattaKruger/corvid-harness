@@ -17,6 +17,7 @@ import sys
 from pydantic_ai import ModelResponse, TextPart
 from pydantic_ai.messages import ToolCallPart
 from pydantic_ai.models.function import FunctionModel
+from pydantic_ai.models.instrumented import InstrumentationSettings
 
 from deverino_v2 import _session_arg, run_repl
 from deverino_v2.agent import build_agent
@@ -49,6 +50,14 @@ def test_make_deps_selects_sql_store_before_bus_construction(tmp_path, monkeypat
     assert isinstance(deps.bus.store, SqlEventStore)
     assert deps.blackboard.bus is deps.bus
 
+def test_make_deps_uses_supplied_store_before_configured_database(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "database_url", "sqlite+aiosqlite:///:memory:")
+    store = EventStore()
+
+    deps = make_deps(tmp_path, event_store=store)
+
+    assert deps.bus.store is store
+
 
 
 def test_agent_constructs_with_harness_capabilities(tmp_path):
@@ -70,6 +79,23 @@ def test_agent_constructs_with_harness_capabilities(tmp_path):
     assert "TieredCompaction" in [
         type(capability).__name__ for capability in agent.root_capability.capabilities
     ]
+
+def test_agent_evaluation_profile_omits_shell_and_adds_instrumentation(tmp_path):
+    deps = make_deps(tmp_path)
+    agent = build_agent(
+        deps,
+        model="test",
+        include_shell=False,
+        instrumentation=InstrumentationSettings(include_content=True),
+    )
+
+    capabilities = [
+        type(capability).__name__ for capability in agent.root_capability.capabilities
+    ]
+
+    assert "FileSystem" in capabilities, capabilities
+    assert "Shell" not in capabilities, capabilities
+    assert "Instrumentation" in capabilities, capabilities
 
 
 def test_agent_run_loop_returns_deps_aware_output(tmp_path):
