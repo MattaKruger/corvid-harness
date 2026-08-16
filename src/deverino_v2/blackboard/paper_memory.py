@@ -149,7 +149,7 @@ class PaperMemoryService:
             records = [r for r in records if wanted.intersection(r.paper_ids)]
         if request.topic:
             topic = _normalise(request.topic)
-            records = [r for r in records if topic in r.topic_keys]
+            records = [r for r in records if _topic_matches(topic, r.topic_keys)]
         return records[: request.limit] if request.limit is not None else records
 
 
@@ -175,6 +175,26 @@ def _derive(record: MemoryRecord) -> PaperMemoryRecord:
             if segment
         ),
     )
+
+
+def _topic_matches(topic: str, keys: tuple[str, ...]) -> bool:
+    """Whether a requested topic names one of a record's key segments.
+
+    An exact segment wins outright; failing that, one shared word is enough. The manifest
+    asks for a segment and a model supplies a phrase: the live run this was written for
+    passed ``test-time optimisation query embeddings retrieval`` against a record keyed
+    ``papers.harness.test_time_tuning``, got nothing back, and wrote a duplicate lead for a
+    paper the workspace already held.
+
+    ponytail: any shared word, with no stop-list and no scoring. Over-matching returns a
+    lead the caller then reads and discards; under-matching loses one silently, which is
+    what happened. Score the overlap when a namespace grows big enough for the noise to
+    cost something.
+    """
+    if topic in keys:
+        return True
+    wanted = set(topic.replace("-", " ").split())
+    return any(wanted & set(key.replace("-", " ").split()) for key in keys)
 
 
 def _normalise(segment: str) -> str:

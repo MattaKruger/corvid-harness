@@ -20,8 +20,10 @@ says what a paper claims and what adopting it would cost here.
 
 ## 1. Check what is already known
 
-`paper_memory` with the harness feature as `topic`, or the versioned id as `paper_ids` if you
-already have one.
+`paper_memory` with no arguments. The namespace is small and the listing is not truncated, so
+reading all of it is the one check that cannot miss a lead through wording. Narrow with
+`paper_ids` when you already have a versioned id, or with `topic` once you know how the
+existing keys are worded.
 
 A hit means someone has carried this paper or this topic through the procedure already. Read
 what it says before spending a corpus search and two `read_paper` calls on ground already

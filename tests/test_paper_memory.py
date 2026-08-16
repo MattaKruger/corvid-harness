@@ -135,6 +135,25 @@ async def test_topic_lookup_crosses_underscores_and_case():
     assert await bb.paper_memory.search(PaperMemorySearchRequest(topic="papers")) == []
 
 
+async def test_a_topic_phrase_finds_the_lead_it_describes():
+    """The exact string the live end-to-end run passed, which used to return nothing.
+
+    The manifest asks for a key segment; the model supplied a phrase, got "No paper leads
+    held" for a paper the log already covered, and wrote a second record beside the first.
+    One shared word is enough to prevent that.
+    """
+    store, bb = await _papers()
+    await bb.paper_memory.write(_write())
+
+    found = await bb.paper_memory.search(
+        PaperMemorySearchRequest(topic="test-time optimisation query embeddings retrieval")
+    )
+
+    assert [r.memory.stable_key for r in found] == ["papers.harness.test_time_tuning"]
+    # A phrase sharing nothing with the keys still matches nothing.
+    assert await bb.paper_memory.search(PaperMemorySearchRequest(topic="vespa feed latency")) == []
+
+
 async def test_lookup_ignores_records_outside_the_papers_namespace():
     store, bb = await _papers()
     await bb.agent_memory.write(

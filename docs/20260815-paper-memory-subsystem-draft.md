@@ -521,6 +521,15 @@ one name and not the other would be claiming a boundary that does not exist.
 - **§7's `search(query)`.** Not exposed. `remember` already ranks by word overlap, and two
   lexical search surfaces over the same records would be one too many.
 
+### Amended after the first live run (2026-08-16)
+
+Topic matching was segment equality, which is what the manifest asks for and not what a model
+supplies. The end-to-end pass sent `test-time optimisation query embeddings retrieval` and got
+nothing back for a paper held under `papers.harness.test_time_tuning`, then wrote a second
+record beside the first. `_topic_matches` now takes one shared word as a match, which costs an
+occasional lead the caller reads and discards, against silently losing one. §10.3 stays open —
+this makes the namespace forgiving, not controlled.
+
 ### Still open
 
 §10's other six questions are untouched. The one this build brushes against is §10.2 (must

@@ -18,7 +18,9 @@ parameters:
     topic:
       type: string
       description: >-
-        One segment of a stable key, e.g. `harness` or `memory-design`. Filters the lookup.
+        A stable-key segment such as `harness` or `memory-design`, or a phrase describing
+        the area. Filters the lookup to leads sharing a word with it. Omit it to see
+        everything held, which is the reliable check when you are not sure of the wording.
     content:
       type: string
       description: >-

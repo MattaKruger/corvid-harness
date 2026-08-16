@@ -373,6 +373,31 @@ consequence for `read_paper` is the description rule in §4.2.
   `paper_memory`, then the file write.
 - `uv run pytest -q`, `uv run ruff check .`, `uv run ty check src`, all at zero.
 
+### The end-to-end pass, run 2026-08-16
+
+Driven through `run_repl` against the production log, the live Vespa index and the local
+embedder. The sequence came back in order: `load_capability`, `read_skill`, `paper_memory`,
+`search_papers`, `read_paper` ×6, repository inspection, `read_paper`, `paper_memory` →
+`MemoryRecorded`, `write_file`. The terminus was `docs/20260816-ttt-embed-design.md`, which
+cites the paper by section and the repo by file and line, and states the decision as not yet
+adopted.
+
+**It also found the defect the whole step existed to find.** Step 1 called `paper_memory`
+with `topic: "test-time optimisation query embeddings retrieval"` — a phrase, where the
+manifest asks for a key segment. The filter compared for equality against segments, so it
+returned "No paper leads held" for a paper the log already covered under
+`papers.harness.test_time_tuning`. The model then wrote a new key, and the workspace ended
+with two active records for `2608.12569v1` rather than the supersession stable keys exist to
+produce.
+
+Two changes came out of it. `_topic_matches` now accepts one shared word, so the phrase finds
+the record; the test pins the exact string the run used. And step 1 now says to call
+`paper_memory` bare, because the listing is not truncated and reading all of it is the only
+check that cannot miss a lead through wording.
+
+The duplicate pair is left in the log. Which record survives is a content judgement, and
+superseding one is a write to production memory that this verification pass does not own.
+
 ## 10. Not doing
 
 New event types. ~~A paper-memory service or projection.~~ (Built 2026-08-16 as a service over
