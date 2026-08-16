@@ -59,6 +59,7 @@ from typing import Any, ClassVar
 
 from pydantic_ai import Agent, CancellationToken
 from pydantic_ai.models import Model
+from pydantic_ai.usage import RunUsage
 from rich.text import Text
 from textual import app, on
 from textual.app import ComposeResult
@@ -228,6 +229,7 @@ class DeverinoTUI(app.App[None]):
         self._turn_token: CancellationToken | None = None
         self._turn_worker: Worker[None] | None = None
         self._runner = TurnRunner(agent, deps, self._limits)
+        self._last_usage: RunUsage | None = None
 
     # --- layout ----------------------------------------------------------------
 
@@ -294,10 +296,18 @@ class DeverinoTUI(app.App[None]):
     def _status_text(self) -> str:
         st = self.deps.state
         rc = self.deps.run_control
-        return (
-            f"tools={st.tool_calls} · offset={st.last_offset} · "
-            f"failures={rc.consecutive_failures}/{rc.max_retries} · {self.label}"
-        )
+        parts = [
+            f"tools={st.tool_calls}",
+            f"offset={st.last_offset}",
+            f"failures={rc.consecutive_failures}/{rc.max_retries}",
+        ]
+        if self._last_usage is not None:
+            tokens = f"last-tokens={self._last_usage.total_tokens:,}"
+            if self._limits.total_tokens_limit is not None:
+                tokens = f"{tokens}/{self._limits.total_tokens_limit:,}"
+            parts.append(tokens)
+        parts.append(self.label)
+        return " · ".join(parts)
 
     def _refresh_status(self) -> None:
         self.query_one("#status", Static).update(self._status_text())
@@ -410,6 +420,8 @@ class DeverinoTUI(app.App[None]):
             self._say(_tool_result_widget(event.name, event.content))
         elif isinstance(event, TurnCompleted):
             self.history = event.history
+            self._last_usage = event.usage
+            self._refresh_status()
             if event.output.strip() and not self._streamed:
                 await self._write_markdown(event.output)
         elif isinstance(event, TurnPaused):

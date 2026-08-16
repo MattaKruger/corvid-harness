@@ -20,7 +20,7 @@ from pydantic_ai import (
 from pydantic_ai.exceptions import UsageLimitExceeded
 from pydantic_ai.messages import ModelMessage, TextPart, ThinkingPart
 from pydantic_ai.models import Model
-from pydantic_ai.usage import UsageLimits
+from pydantic_ai.usage import RunUsage, UsageLimits
 
 from .control import RunPaused
 from .deps import Deps
@@ -57,6 +57,7 @@ class ToolResultReceived:
 class TurnCompleted:
     history: list[ModelMessage]
     output: str
+    usage: RunUsage
 
 
 @dataclass(frozen=True, slots=True)
@@ -145,7 +146,7 @@ class TurnRunner:
                     elif Agent.is_end_node(node):
                         result = run.result
                         if result is not None:
-                            yield TurnCompleted(result.all_messages(), str(result.output))
+                            yield TurnCompleted(result.all_messages(), str(result.output), result.usage)
         except RunPaused as pause:
             yield TurnPaused(pause)
         except UsageLimitExceeded as exhausted:

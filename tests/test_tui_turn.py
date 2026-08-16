@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 from pydantic_ai import CancellationToken
 from pydantic_ai.models.function import DeltaThinkingPart, DeltaToolCall, FunctionModel
-from pydantic_ai.usage import UsageLimits
+from pydantic_ai.usage import RunUsage, UsageLimits
 
 from deverino_v2.agent import build_agent
 from deverino_v2.config import usage_limits
@@ -54,6 +54,9 @@ async def test_runner_emits_text_and_completed_history(tmp_path: Path) -> None:
     assert isinstance(completed, TurnCompleted)
     assert completed.output == "hello"
     assert completed.history
+    assert isinstance(completed.usage, RunUsage)
+    assert completed.usage.requests == 1
+    assert completed.usage.total_tokens > 0
 
 
 async def test_runner_emits_thinking_before_text(tmp_path: Path) -> None:

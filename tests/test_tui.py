@@ -23,6 +23,7 @@ import pytest
 from pydantic_ai import ModelResponse, TextContent, TextPart
 from pydantic_ai.messages import UserPromptPart
 from pydantic_ai.models.function import DeltaThinkingPart, DeltaToolCall, FunctionModel
+from pydantic_ai.usage import RunUsage, UsageLimits
 from textual import events
 from textual.containers import VerticalScroll
 from textual.geometry import Region
@@ -293,7 +294,7 @@ async def test_textarea_ctrl_enter_submits_exact_multiline_prompt(tmp_path):
 
     async def run(self, *, prompt, history, model, cancellation_token):
         prompts.append(prompt)
-        yield tui.TurnCompleted([], "")
+        yield tui.TurnCompleted([], "", RunUsage())
 
     app._runner = type("Runner", (), {"run": run})()
     async with app.run_test(size=(80, 24)) as pilot:
@@ -450,6 +451,36 @@ async def test_prose_finishes_before_a_tool_call_is_logged(tmp_path, monkeypatch
 
     assert at_tool_call == [_ANSWER]
     assert "pong" in text
+
+
+async def test_tui_status_shows_last_completed_turn_tokens(tmp_path):
+    deps = make_deps(tmp_path)
+    app = DeverinoTUI(build_agent(deps, model="test"), deps, label="test")
+
+    async with app.run_test(size=(80, 24)) as pilot:
+        await pilot.pause()
+        await app._render_turn_event(
+            tui.TurnCompleted([], "", RunUsage(input_tokens=1_234, output_tokens=5_678))
+        )
+
+        status = app.query_one("#status", Static)
+        assert "last-tokens=6,912" in str(status.content)
+        assert "last-tokens=6,912/" not in str(status.content)
+
+
+async def test_tui_status_shows_configured_total_token_limit(tmp_path):
+    deps = make_deps(tmp_path)
+    app = DeverinoTUI(build_agent(deps, model="test"), deps, label="test")
+    app._limits = UsageLimits(total_tokens_limit=10_000)
+
+    async with app.run_test(size=(80, 24)) as pilot:
+        await pilot.pause()
+        await app._render_turn_event(
+            tui.TurnCompleted([], "", RunUsage(input_tokens=1_234, output_tokens=5_678))
+        )
+
+        status = app.query_one("#status", Static)
+        assert "last-tokens=6,912/10,000" in str(status.content)
 
 
 async def test_tui_shows_working_status_while_waiting_for_model(tmp_path):
