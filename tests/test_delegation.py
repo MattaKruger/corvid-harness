@@ -100,6 +100,57 @@ def test_unknown_persona_defaults_to_context_only_policy():
     )
 
 
+def test_a_trusted_persona_can_reach_repo_read():
+    """The grant table is what makes ``repo_read`` reachable at all.
+
+    Every other policy test builds ``DelegationPolicy`` by hand, so all of them passed
+    while ``_DEFAULT_PERSONA_MAXIMUMS`` was empty and no caller could obtain the profile.
+    This one goes through ``policy_for_persona``; emptying the table fails it.
+    """
+    request = DelegationRequest(
+        persona="code-reviewer", objective="review the diff", access=CapabilityProfile.repo_read
+    )
+    policy = policy_for_persona("code-reviewer", None)
+
+    assert policy.persona_maximum is CapabilityProfile.repo_read
+    assert resolve_effective_profile(request, policy) is CapabilityProfile.repo_read
+
+
+def test_a_context_bound_persona_is_still_denied_repo_read():
+    """``summarizer`` tells its child not to go beyond the source; the policy agrees."""
+    request = DelegationRequest(
+        persona="summarizer", objective="condense", access=CapabilityProfile.repo_read
+    )
+
+    with pytest.raises(PolicyDenied):
+        resolve_effective_profile(request, policy_for_persona("summarizer", None))
+
+
+async def test_a_trusted_persona_child_is_offered_the_repo_read_tools(tmp_path: Path):
+    """End to end from the persona name: the grant reaches the child's tool surface."""
+    seen_tool_names: list[set[str]] = []
+
+    def model(_messages, info):
+        seen_tool_names.append({tool.name for tool in info.function_tools})
+        return ModelResponse(parts=[TextPart(content='{"status":"completed","summary":"ok"}')])
+
+    request = DelegationRequest(persona="diagnoser", objective="root-cause the failure")
+    policy = policy_for_persona("diagnoser", None)
+
+    output = await run_delegated_agent(
+        request=request,
+        persona_template="return JSON",
+        model=FunctionModel(model),
+        workspace=tmp_path,
+        parent_run_id="parent-1",
+        policy=policy,
+        limits=limits_for_profile(resolve_effective_profile(request, policy), None),
+    )
+
+    assert output.status == "completed"
+    assert seen_tool_names == [{"list_directory", "find_files", "read_file", "search_files"}]
+
+
 def test_unknown_capability_profile_is_rejected_at_request_boundary():
     """Only the closed runtime profile set may enter delegation policy."""
     with pytest.raises(ValidationError):

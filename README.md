@@ -16,11 +16,12 @@ In place: the event spine (17 registered event types over one bus), the blackboa
 skill registry with progressive disclosure, the control plane, data-driven prompt
 composition, the workspace context map, PostgreSQL persistence for the log, and both
 frontends (REPL and Textual TUI). The arXiv retrieval pipeline runs end to end behind the
-`search_papers` skill.
+`search_papers` skill. `delegate_task` runs a child agent under a closed capability policy:
+`context_only` by default, and a bounded read-only repository surface for the `code-reviewer`
+and `diagnoser` personas.
 
 Not built yet: automatic memory extraction (a record exists because a skill wrote it,
-nothing distills memory from a conversation), a real sub-agent runtime (`delegate_task`
-spawns a plain `Agent` with no tools of its own), pgvector-backed document storage, and the
+nothing distills memory from a conversation), pgvector-backed document storage, and the
 framework orchestration capabilities (planning, compaction, step persistence).
 
 ## Architecture

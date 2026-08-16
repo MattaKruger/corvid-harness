@@ -97,7 +97,18 @@ class DelegatedTaskOutput(BaseModel):
     artifacts: dict[str, Any] = Field(default_factory=dict)
 
 
-_DEFAULT_PERSONA_MAXIMUMS: Mapping[str, CapabilityProfile] = {}
+# The trusted ceiling per persona. Empty from the day the profile was written, which made
+# ``repo_read`` unreachable for every caller and left all of ``delegated_repo`` dead
+# (docs/20260815-paper-to-implementation-workflow.md §7). Only the two personas whose stated
+# job is reading code are here: ``researcher`` and ``summarizer`` bind themselves to the
+# supplied context in their own bodies, and ``planner`` decomposes rather than investigates,
+# so granting those three repository access would contradict the prompt they run under.
+# A persona absent from this table falls back to ``context_only`` — the safe default, and
+# the reason this is a grant table rather than a deny list.
+_DEFAULT_PERSONA_MAXIMUMS: Mapping[str, CapabilityProfile] = {
+    "code-reviewer": CapabilityProfile.repo_read,
+    "diagnoser": CapabilityProfile.repo_read,
+}
 
 
 _log = logging.getLogger(__name__)

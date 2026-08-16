@@ -300,7 +300,7 @@ manageable.
 **Fixing `drop_shared_root`.** Correct in isolation, and it invalidates the embeddings of
 87 papers (§4.2).
 
-## 7. The delegation gap, found and not fixed here
+## 7. The delegation gap, found here ~~and not fixed here~~ and closed after
 
 `_DEFAULT_PERSONA_MAXIMUMS = {}` (`skills/delegation.py:100`) plus the denial in
 `resolve_effective_profile` (`skills/delegation.py:348-365`) makes `repo_read` unreachable
@@ -311,6 +311,22 @@ workflow does not need it resolved.
 
 Related: `README.md:22-23` says `delegate_task` "spawns a plain `Agent` with no tools of its
 own". True in effect, wrong in reason. The tools exist and the policy withholds them.
+
+**Closed 2026-08-16.** The fork was already answered by the tests.
+`test_caller_escalation_is_denied` asserts a request above policy is "rejected rather than
+silently downgraded", and CLAUDE.md makes permissions safe-by-default, so the denial stays a
+denial. The mapping was the unpopulated half. `code-reviewer` and `diagnoser` now carry
+`repo_read` as their trusted maximum; `researcher` and `summarizer` bind themselves to the
+supplied context in their own persona bodies, and `planner` decomposes rather than
+investigates, so all three stay `context_only`. A persona absent from the table still falls
+back to `context_only`, which is why it is a grant table and not a deny list.
+
+Nothing else needed changing: `delegation.py:250` already attached `build_repo_read_tools()`
+for any non-`context_only` profile, and `delegate_task/SKILL.md` already exposed
+`access: [context_only, repo_read]`. Every other policy test builds `DelegationPolicy` by
+hand, which is how the suite stayed green while no caller could reach the profile — the new
+tests go through `policy_for_persona`, so emptying the table fails them. `README.md` is
+corrected.
 
 ## 8. Questions that were open, and how they resolved
 
@@ -361,6 +377,8 @@ consequence for `read_paper` is the description rule in §4.2.
 
 New event types. ~~A paper-memory service or projection.~~ (Built 2026-08-16 as a service over
 `AgentMemory`; still no projection and no new events — see §4.4.) A Vespa schema for memories.
-Automatic implementation past the design doc. Unlocking `repo_read` (§7). Re-parsing or
-re-embedding the corpus. Citation graphs, cross-paper synthesis, or reading anything not
-already ingested. Any change to how skills are discovered, permitted, or executed.
+Automatic implementation past the design doc. ~~Unlocking `repo_read` (§7).~~ (Done
+2026-08-16 as its own change — see §7. Still outside this workflow, which never delegates.)
+Re-parsing or re-embedding the corpus. Citation graphs, cross-paper synthesis, or reading
+anything not already ingested. Any change to how skills are discovered, permitted, or
+executed.
