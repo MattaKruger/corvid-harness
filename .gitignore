@@ -21,3 +21,5 @@ deverino/
 evaluation/qrels.jsonl
 evaluation/pool.jsonl
 evaluation/run_*.jsonl
+
+.worktrees/
