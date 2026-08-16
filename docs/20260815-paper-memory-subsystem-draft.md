@@ -1,7 +1,7 @@
 # Draft Design: Paper-Memory Subsystem
 
-**Status:** Draft for review  
-**Date:** 2026-08-15  
+**Status:** Phase 1 and Phase 2 implemented — see §12. Phases 3 and 4 remain deferred.  
+**Date:** 2026-08-15 (Phase 2 appended 2026-08-16)  
 **Scope:** Curated memories about papers indexed in Vespa  
 **Explicitly out of scope:** Skill creation and implementation changes
 
@@ -464,3 +464,66 @@ The implementation boundary should be revisited when one of these concrete needs
 - validate cited papers automatically;
 - scale beyond the current bounded local projection;
 - ingest memories from research-session evidence with provenance.
+
+## 12. Phase 2 as built (2026-08-16)
+
+`PaperMemoryService` (`src/deverino_v2/blackboard/paper_memory.py`) and the `paper_memory`
+skill (`src/deverino_v2/skills/system_skills/paper_memory/`).
+
+### What triggered it
+
+Not volume. The log held exactly one `papers.*` record when this was built
+(`papers.harness.test_time_tuning`, behind `docs/20250110-ttt-embed-design-exploration.md`)
+out of 9 `memory_recorded` events. What fired were two of §11's triggers, both created by
+adding a recall step to the head of `paper_to_implementation` (`SKILL.md` step 1): querying by
+paper ID, and querying by topic key. Both are things word overlap cannot do — an id is a
+single token a lexical score cannot separate from a near-miss, and `AgentMemory.search`
+truncates at `memory_max_hits`, so a namespace listing can come back silently short.
+
+The service exists to make that recall step answerable. Without it the step would call
+`remember`, get an unranked eight-record sample of the whole workspace, and tell the model
+nothing about whether this paper has been read before.
+
+### The three decisions
+
+**Structured fields are derived, not stored.** `MemoryRecorded` is unchanged and no migration
+was needed. `write()` renders validated ids into content as `arXiv:<id> — <content>`, and the
+read path parses them back out with `_RENDERED_ID`. Topic keys come from the stable key's
+segments. This is §8.3's condition met rather than escalated: the adapter *does* preserve
+structured metadata through replay, so no paper-specific event fields were added.
+
+The cost is that the write path is load-bearing for the read path. A record written straight
+through `remember` under a `papers.*` key is still found by namespace and topic, but its ids
+are found only if the prose happens to spell them in the canonical form. That is why step 7 of
+the workflow now says to pass `paper_ids` rather than only writing them into the sentence.
+
+**The service writes, with validation.** A `stable_key` outside `papers.` and an unversioned
+or malformed arXiv id are both rejected before anything is published. `AgentMemory.write`
+still owns the char limit, the `MemoryRecorded` publish, and stable-key supersession — the
+service adds validation and rendering and delegates the rest.
+
+**§10.6 answered: no separate permission.** `SkillBlackboard.paper_memory` resolves through
+`_view("agent_memory", "paper_memory")`, so the existing `agent_memory` grant covers both.
+These are the same records in the same event stream; a manifest that could write them through
+one name and not the other would be claiming a boundary that does not exist.
+
+### Deviations from this document
+
+- **§6.2's flat `PaperMemoryRecord`** duplicated all thirteen `MemoryRecord` fields. It was
+  written before the derive-from-content decision. As built the record wraps a `MemoryRecord`
+  and carries `paper_ids` and `topic_keys` beside it.
+- **§8.2's `deps.py` field.** The service reaches skills through `Blackboard`, which is where
+  the permission gate lives. A `Deps` field would have needed a second gate for no gain; §8.2's
+  actual constraint, "rather than constructing it in a skill", is met.
+- **§8.2's optional `RetrievalService` call.** Skipped. Nothing checks that a cited paper is in
+  the corpus. `CorpusManifest` (`documents/manifest.py`) is the upgrade path if a lead citing an
+  uningested paper turns out to be a real failure rather than a legitimate forward reference.
+- **§7's `search(query)`.** Not exposed. `remember` already ranks by word overlap, and two
+  lexical search surfaces over the same records would be one too many.
+
+### Still open
+
+§10's other six questions are untouched. The one this build brushes against is §10.2 (must
+every `papers.*` record cite a paper): as built, no — `paper_ids` defaults to empty, so a
+corpus-orientation memory remains a corpus-level summary. Phase 3 and Phase 4 stay deferred on
+their original terms; one paper memory is not scale.

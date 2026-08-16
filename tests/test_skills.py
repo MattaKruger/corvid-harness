@@ -1747,8 +1747,12 @@ def test_paper_to_implementation_names_the_tool_at_every_step(tmp_path: Path):
     manifest = make_deps(tmp_path).skills.knowledge("paper_to_implementation")
 
     assert manifest is not None
-    for named in ("search_papers", "read_paper", "paper_ids", "remember", "docs/"):
+    for named in ("paper_memory", "search_papers", "read_paper", "paper_ids", "docs/"):
         assert named in manifest.body
+    # Both ends of the procedure run through `paper_memory`: the recall at step 1 and the
+    # write at step 7. `remember` no longer appears as a tool name (only inside the prose
+    # "a remembered version"), so count the tool call rather than the word.
+    assert manifest.body.count("`paper_memory`") >= 2
 
 
 def test_read_skill_serves_the_paper_workflow(tmp_path: Path):
@@ -1786,3 +1790,127 @@ def test_read_skill_serves_the_paper_workflow(tmp_path: Path):
     # `ToolReturned.result` is truncated at `_MAX_PAYLOAD = 2000` (`events/base.py:27`), so
     # assert on the opening of the body here and on the whole of it in the test above.
     assert "search_papers" in returns[0].result
+
+
+# --- paper_memory ------------------------------------------------------------
+
+
+def _paper_memory_ctx(deps, **arguments):
+    """Build a paper_memory SkillContext with the skill's permitted blackboard view."""
+    from deverino_v2.blackboard.permissions import SkillBlackboard, SkillPermissions
+    from deverino_v2.skills import SkillContext
+
+    deps.blackboard.set_session("t")
+    return SkillContext(
+        workspace=deps.workspace,
+        bus=deps.bus,
+        state=deps.state,
+        skills=deps.skills,
+        run_id="t",
+        skill_name="paper_memory",
+        arguments=arguments,
+        blackboard=SkillBlackboard(
+            deps.blackboard, SkillPermissions.from_mapping({"agent_memory": "read_write"})
+        ),
+        retrieval=deps.retrieval,
+    )
+
+
+def test_paper_memory_manifest_grants_agent_memory_write(tmp_path):
+    deps = make_deps(tmp_path)
+    manifest = deps.skills.resolve("paper_memory")
+    assert manifest is not None
+    assert manifest.permissions == {"agent_memory": "read_write"}
+
+
+async def test_paper_memory_records_then_lists_the_lead(tmp_path):
+    from deverino_v2.skills.system_skills.paper_memory.skill import execute
+
+    deps = make_deps(tmp_path)
+    result = await execute(
+        _paper_memory_ctx(
+            deps,
+            stable_key="papers.harness.test_time_tuning",
+            content="Learns a residual query vector from ranking rewards.",
+            paper_ids=["2608.12569v1"],
+        ),
+        {
+            "stable_key": "papers.harness.test_time_tuning",
+            "content": "Learns a residual query vector from ranking rewards.",
+            "paper_ids": ["2608.12569v1"],
+        },
+    )
+    assert result.startswith("Recorded. 1 paper lead(s):")
+    assert "2608.12569v1" in result
+
+    # And a later call with no content recalls it by topic without writing anything.
+    recalled = await execute(_paper_memory_ctx(deps), {"topic": "test-time-tuning"})
+    assert recalled.startswith("1 paper lead(s):")
+
+
+async def test_paper_memory_reports_a_bad_id_instead_of_raising(tmp_path):
+    from deverino_v2.skills.system_skills.paper_memory.skill import execute
+
+    deps = make_deps(tmp_path)
+    result = await execute(
+        _paper_memory_ctx(deps),
+        {
+            "stable_key": "papers.harness.x",
+            "content": "a lead",
+            "paper_ids": ["2608.12569"],
+        },
+    )
+    assert result.startswith("Not recorded:")
+    assert "versioned arXiv id" in result
+
+
+async def test_paper_memory_says_so_when_nothing_matches(tmp_path):
+    from deverino_v2.skills.system_skills.paper_memory.skill import execute
+
+    deps = make_deps(tmp_path)
+    result = await execute(_paper_memory_ctx(deps), {"topic": "memory-design"})
+    assert result == "No paper leads held for memory-design."
+
+
+def test_paper_memory_records_a_lead_through_a_real_agent_run(tmp_path: Path):
+    """End to end: the tool is reachable and the write lands on the log as MemoryRecorded."""
+    from deverino_v2.events import MemoryRecorded
+
+    deps = make_deps(tmp_path)
+    agent = build_agent(deps, model="test")
+    step = {"i": 0}
+
+    async def model(messages, info):
+        step["i"] += 1
+        if step["i"] == 1:
+            return ModelResponse(
+                parts=[ToolCallPart(tool_name="load_capability", args={"id": "skills"})]
+            )
+        if step["i"] == 2:
+            return ModelResponse(
+                parts=[
+                    ToolCallPart(
+                        tool_name="paper_memory",
+                        args={
+                            "stable_key": "papers.harness.search-design",
+                            "content": "Hybrid weighting is tuned per corpus, not universal.",
+                            "paper_ids": ["2409.00872v2"],
+                        },
+                    )
+                ]
+            )
+        return ModelResponse(parts=[TextPart(content="done")])
+
+    with agent.override(model=FunctionModel(model)):
+        agent.run_sync("record what that paper says about ranking", deps=deps)
+
+    events = [e.event for e in deps.bus.store._events]
+    returns = [
+        e for e in events if isinstance(e, ToolReturned) and e.tool_name == "paper_memory"
+    ]
+    assert returns and returns[0].failed is False
+    assert "Recorded." in returns[0].result
+
+    [recorded] = [e for e in events if isinstance(e, MemoryRecorded)]
+    assert recorded.stable_key == "papers.harness.search-design"
+    assert recorded.content.startswith("arXiv:2409.00872v2 — ")

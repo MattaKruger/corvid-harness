@@ -114,6 +114,13 @@ class SkillBlackboard:
         return self._view("agent_memory", "agent_memory")
 
     @property
+    def paper_memory(self):
+        # Gated by ``agent_memory``, not a key of its own: the service reads and writes the
+        # same records in the same event stream, so a separate grant would let a manifest
+        # claim a boundary that does not exist (paper-memory draft §10.6).
+        return self._view("agent_memory", "paper_memory")
+
+    @property
     def state(self):
         return self._view("state", "state")
 

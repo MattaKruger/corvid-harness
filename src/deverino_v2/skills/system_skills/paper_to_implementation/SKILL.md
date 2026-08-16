@@ -2,9 +2,9 @@
 name: paper_to_implementation
 description: >-
   The procedure for carrying a paper from the indexed corpus through to a dated design doc in
-  this workspace: locate it, outline it, read the mechanism, test it against this codebase,
-  record the lead, write the doc, stop.
-version: "1.0"
+  this workspace: check what is already known, locate it, outline it, read the mechanism, test
+  it against this codebase, record the lead, write the doc, stop.
+version: "1.1"
 type: knowledge
 ---
 
@@ -18,7 +18,19 @@ One rule runs through all of it. **A retrieved passage is evidence, and a design
 decision.** Nothing below turns a paper's claim into this repo's position. The doc you write
 says what a paper claims and what adopting it would cost here.
 
-## 1. Locate the paper
+## 1. Check what is already known
+
+`paper_memory` with the harness feature as `topic`, or the versioned id as `paper_ids` if you
+already have one.
+
+A hit means someone has carried this paper or this topic through the procedure already. Read
+what it says before spending a corpus search and two `read_paper` calls on ground already
+covered. The right move is usually to refine the existing lead rather than write a second one
+beside it, and sometimes it is to stop and report what is held.
+
+No hit means nothing is recorded, which says nothing about whether the corpus covers it.
+
+## 2. Locate the paper
 
 `search_papers` with the topic. Read the matched passages, not just the titles.
 
@@ -27,13 +39,13 @@ ingested, so an empty result is a coverage gap and not evidence that no such wor
 Vector ranking always returns its nearest documents, so low scores across the board mean the
 same thing as an empty result.
 
-## 2. Pin the identity
+## 3. Pin the identity
 
 Record the versioned id `read_paper` echoes back, `2409.00872v2` rather than `2409.00872`. A
 claim about a paper is a claim about a version, and v1 and v2 of the same paper can disagree
 about the thing you are quoting.
 
-## 3. Outline it
+## 4. Outline it
 
 `read_paper(paper_id)`. You get the abstract and every section path with its size.
 
@@ -45,7 +57,7 @@ section holding most of the text means heading detection failed on that PDF and 
 not a reliable map of it; use `search_papers` with `paper_ids` set to this paper instead and
 let the index find the passage.
 
-## 4. Read the mechanism
+## 5. Read the mechanism
 
 `read_paper(paper_id, section=...)` for each section you chose, passing back exactly the path
 the outline printed.
@@ -54,7 +66,7 @@ For anything the outline did not localise, `search_papers` with `paper_ids` set 
 The outline tells you what a paper contains; a filtered query tells you where a specific idea
 lives in it. Use both.
 
-## 5. Test it against this workspace
+## 6. Test it against this workspace
 
 This is the step that decides whether the idea survives, and it is the one worth spending time
 on.
@@ -67,16 +79,19 @@ a guarantee it relies on, a cost it never had to pay.
 An idea that needs three new subsystems to be worth anything here is a finding. Write it down
 as one.
 
-## 6. Record the lead
+## 7. Record the lead
 
-`remember` with a stable key in the `papers.harness.<feature>` namespace. Three things: the
-versioned ids, one sentence on the mechanism, and the condition under which this becomes
-relevant again.
+`paper_memory` with `stable_key` in the `papers.harness.<feature>` namespace, `paper_ids` set
+to the versioned ids, and `content` carrying two things: one sentence on the mechanism, and the
+condition under which this becomes relevant again.
 
-Use the stable key so a later pass over the same paper supersedes this record instead of
-accumulating beside it.
+Pass the ids as `paper_ids` rather than only writing them into the sentence. That is what makes
+the record findable at step 1 by a future pass that has an id but not your wording.
 
-## 7. Write the design doc
+The stable key is what makes a later pass over the same paper supersede this record instead of
+accumulating beside it. If step 1 found an existing lead, reuse its key.
+
+## 8. Write the design doc
 
 `docs/YYYYMMDD-<idea>.md`, in the shape this repo already uses: what exists and where it stops,
 the decision, what was rejected and why, what is still open, a verification plan.
@@ -84,7 +99,7 @@ the decision, what was rejected and why, what is still open, a verification plan
 Cite file paths with line numbers for every claim about this codebase, and versioned arXiv ids
 for every claim about the paper. A claim with neither is a guess, and it will read like one.
 
-## 8. Stop
+## 9. Stop
 
 The human decides. Do not start implementing, and do not treat writing the doc as approval to
 write the code.

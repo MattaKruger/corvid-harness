@@ -66,8 +66,8 @@ Every feature in this repo landed the same way: a dated design doc in `docs/`, a
 decision, then code. The workflow terminates at the doc.
 
 ```
-search_papers  →  read_paper  →  map against the workspace
-      →  remember (papers.harness.<feature>)
+paper_memory (recall)  →  search_papers  →  read_paper  →  map against the workspace
+      →  paper_memory (papers.harness.<feature>)
       →  docs/YYYYMMDD-<idea>.md
       →  human decides
 ```
@@ -200,45 +200,57 @@ to the YQL clause is the upgrade path if a second version is ever ingested.
 The outline says what a paper contains; the filtered query says where a specific idea lives
 in it.
 
-### 4.4 The baton is `remember`
+### 4.4 The baton is `paper_memory`
 
 The output of the extraction step is one `AgentMemory` record under a stable key in the
-`papers.harness.<feature>` namespace, written through the existing `remember` skill
-(`deverino/skills/remember/SKILL.md`), which already holds `agent_memory: read_write`.
+`papers.harness.<feature>` namespace. This is the convention
+`20260815-paper-memory-subsystem-draft.md` §5 recommends, and stable-key supersession
+(`blackboard/agent_memory.py:157-159`) gives the revision behaviour for free: a second pass
+over the same paper replaces the earlier lead instead of accumulating beside it.
 
-This is the convention `20260815-paper-memory-subsystem-draft.md` §5 recommends, and this
-workflow is the concrete caller its §8.2 was waiting for before a `PaperMemoryService` could
-be justified. Stable-key supersession (`blackboard/agent_memory.py:157-159`) gives the
-revision behaviour for free: a second pass over the same paper replaces the earlier lead
-instead of accumulating beside it.
+**Amended 2026-08-16.** As first written this step used `remember` and the section argued that
+the draft's Phase 2 trigger — "a concrete caller needs structured paper-ID or topic lookup" —
+did not fire, because the workflow only wrote a record and read it back through the same
+lexical search every other memory uses. What changed is the recall step now at the head of the
+procedure (§5 step 1). Asking "do we already hold a lead on `2608.12569v1`" is exact-id lookup,
+and asking "what have we connected to the memory subsystem" is a namespace listing. Word
+overlap serves neither: an id is one token that a lexical score cannot distinguish from a
+near-miss, and `remember` truncates at `memory_max_hits` (`config.py:61`), so a listing can come
+back silently short.
 
-No new repo, no new permission, no service. The draft's Phase 2 trigger is "a concrete caller
-needs structured paper-ID or topic lookup", and this workflow needs neither. It writes a
-record and reads it back through the same lexical search every other memory uses.
+Both steps now run through `PaperMemoryService` (`blackboard/paper_memory.py`) and the
+`paper_memory` skill. Structured fields are derived, not stored — `MemoryRecorded` is unchanged
+and the ids are parsed back out of the content the service itself rendered them into. The
+service is gated by the existing `agent_memory` grant rather than a key of its own, because it
+reads and writes the same records in the same stream.
 
 ## 5. The procedure the knowledge skill encodes
 
 The body of `paper_to_implementation/SKILL.md`, in outline:
 
-1. **Locate the paper.** `search_papers` with the topic. If the corpus does not cover it, say
+1. **Check what is already known.** `paper_memory` with the feature as `topic`, or the
+   versioned id as `paper_ids`. A hit means the procedure has already been run over this
+   ground; refine that lead rather than writing a second one beside it. No hit says nothing
+   about corpus coverage.
+2. **Locate the paper.** `search_papers` with the topic. If the corpus does not cover it, say
    so and stop; an empty result is a coverage gap, not evidence of absence.
-2. **Pin the identity.** Record the versioned id `read_paper` echoes back (`2409.00872v2`). A
+3. **Pin the identity.** Record the versioned id `read_paper` echoes back (`2409.00872v2`). A
    claim about a paper is a claim about a version.
-3. **Outline it.** `read_paper(paper_id)`. Decide from the section list which two or three
+4. **Outline it.** `read_paper(paper_id)`. Decide from the section list which two or three
    sections carry the mechanism. Skip related work and evaluation unless the question is
    about them. Character counts that pile into one section mean the parse failed structurally
    (§8); fall back to `search_papers` with `paper_ids`.
-4. **Read the mechanism.** `read_paper(paper_id, section=...)` per chosen section, and
+5. **Read the mechanism.** `read_paper(paper_id, section=...)` per chosen section, and
    `search_papers` with `paper_ids` for anything the outline did not localise.
-5. **Test it against this workspace.** Read the code the idea would touch and the workspace's
+6. **Test it against this workspace.** Read the code the idea would touch and the workspace's
    own `CLAUDE.md`/`AGENTS.md`. State plainly what the paper assumes that this codebase does
    not provide. This is the step that decides whether the idea survives contact.
-6. **Record the lead.** `remember` with a `papers.harness.<feature>` stable key: the versioned
-   ids, one sentence on the mechanism, and the condition under which it becomes relevant
-   again.
-7. **Write the design doc.** `docs/YYYYMMDD-<idea>.md`, in the house shape: what exists and
+7. **Record the lead.** `paper_memory` with a `papers.harness.<feature>` stable key: the
+   versioned ids as `paper_ids`, one sentence on the mechanism, and the condition under which
+   it becomes relevant again.
+8. **Write the design doc.** `docs/YYYYMMDD-<idea>.md`, in the house shape: what exists and
    where it stops, the decision, what was rejected, what is open, a verification plan.
-8. **Stop.** The human decides. Do not begin implementing.
+9. **Stop.** The human decides. Do not begin implementing.
 
 One standing rule runs through it: **a retrieved passage is evidence, and a design decision
 is a decision.** The paper-memory draft names this as a non-goal in its §2 ("treat a
@@ -274,7 +286,11 @@ CLAUDE.md's rule that events are the source of truth and not a bulk transport.
 The outline plus two sections is roughly 5k.
 
 **A `PaperMemoryService`, or a second Vespa schema for memories.** The paper-memory draft
-defers both in its §11 and names the triggers. None of them fire here.
+defers both in its §11 and names the triggers. ~~None of them fire here.~~ **Amended
+2026-08-16:** two of them fire once the procedure opens with a recall step (§4.4) — "query
+memories directly by paper ID" and "query memories by topic key" — so the service was built.
+The Vespa schema stays deferred; §11's remaining triggers are about scale, and one paper
+memory is not scale.
 
 **Delegating the mapping step to `delegate_task`.** Blocked in the current wiring (§2.2, §7),
 and unnecessary: the main agent holds `FileSystem` and `Shell` already. Context isolation is
@@ -337,13 +353,14 @@ consequence for `read_paper` is the description rule in §4.2.
 - `read_skill("paper_to_implementation")` returns the manifest body, and the skill produces
   no callable tool (it must not appear in `registry.build_tools()`).
 - Driven once end to end through the REPL against a real paper in the corpus, checking the
-  event sequence: `read_skill`, `search_papers`, `read_paper` ×n, `remember`, then the file
-  write.
+  event sequence: `read_skill`, `paper_memory`, `search_papers`, `read_paper` ×n,
+  `paper_memory`, then the file write.
 - `uv run pytest -q`, `uv run ruff check .`, `uv run ty check src`, all at zero.
 
 ## 10. Not doing
 
-New event types. A paper-memory service or projection. A Vespa schema for memories.
+New event types. ~~A paper-memory service or projection.~~ (Built 2026-08-16 as a service over
+`AgentMemory`; still no projection and no new events — see §4.4.) A Vespa schema for memories.
 Automatic implementation past the design doc. Unlocking `repo_read` (§7). Re-parsing or
 re-embedding the corpus. Citation graphs, cross-paper synthesis, or reading anything not
 already ingested. Any change to how skills are discovered, permitted, or executed.

@@ -11,6 +11,12 @@ from .agent_memory import (
 )
 from .facade import Blackboard
 from .memory import MemoryRepo
+from .paper_memory import (
+    PaperMemoryRecord,
+    PaperMemorySearchRequest,
+    PaperMemoryService,
+    PaperMemoryWriteRequest,
+)
 from .permissions import RepoPermission, SkillBlackboard, SkillPermissions
 from .state import StatePayload, StateSection
 from .state_repo import StateRepo
@@ -23,6 +29,10 @@ __all__ = [
     "MemoryRepo",
     "MemorySearchRequest",
     "MemoryWriteRequest",
+    "PaperMemoryRecord",
+    "PaperMemorySearchRequest",
+    "PaperMemoryService",
+    "PaperMemoryWriteRequest",
     "RepoPermission",
     "SkillBlackboard",
     "SkillPermissions",
