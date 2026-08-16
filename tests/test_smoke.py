@@ -50,6 +50,7 @@ def test_make_deps_selects_sql_store_before_bus_construction(tmp_path, monkeypat
     assert deps.blackboard.bus is deps.bus
 
 
+
 def test_agent_constructs_with_harness_capabilities(tmp_path):
     deps = make_deps(tmp_path)
     agent = build_agent(deps, model="test")
@@ -174,6 +175,45 @@ def test_repl_threads_history_across_turns(tmp_path):
 
     # Second turn's reply must reflect both user messages (history was threaded).
     assert any("turn sees 2 user msg(s)" in line for line in captured), captured
+
+
+def test_repl_compacts_history_without_sending_the_command(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "history_compaction_keep_messages", 2)
+    summary_prompts: list[str] = []
+    primary_prompts: list[str] = []
+
+    def message_text(messages) -> str:
+        return "\n".join(
+            str(getattr(part, "content", ""))
+            for message in messages
+            for part in message.parts
+        )
+
+    def model(messages, _info):
+        prompt = message_text(messages)
+        if "You are a context summarization assistant." in prompt:
+            summary_prompts.append(prompt)
+            return ModelResponse(parts=[TextPart(content="summary of the first turns")])
+        primary_prompts.append(prompt)
+        return ModelResponse(parts=[TextPart(content="primary response")])
+
+    deps = make_deps(tmp_path)
+    agent = build_agent(deps, model=FunctionModel(model))
+    captured = []
+    out = type("_Out", (), {"write": staticmethod(captured.append)})()
+
+    history = run_repl(
+        agent,
+        deps,
+        inputs=["first", "second", "/compact preserve open questions", "after"],
+        out=out,
+    )
+
+    assert len(summary_prompts) == 1
+    assert "Give particular weight to: preserve open questions" in summary_prompts[0]
+    assert all("/compact" not in prompt for prompt in primary_prompts)
+    assert "Summary of previous conversation:\n\nsummary of the first turns" in message_text(history)
+    assert any("[history compacted:" in line for line in captured), captured
 
 
 # --- session identity ---------------------------------------------------------

@@ -2,18 +2,26 @@
 
 from __future__ import annotations
 
+import asyncio
+
 import pytest
 from pydantic import ValidationError
-from pydantic_ai import ModelResponse, TextPart
+from pydantic_ai import ModelResponse, TextContent, TextPart
 from pydantic_ai.messages import ModelRequest, ToolCallPart, ToolReturnPart, UserPromptPart
 from pydantic_ai.models.function import FunctionModel
+from pydantic_ai.usage import RunUsage
 from pydantic_ai_harness.compaction import (
     ClearToolResults,
     SummarizingCompaction,
     TieredCompaction,
 )
 
-from deverino_v2.agent import build_agent
+from deverino_v2.agent import (
+    build_agent,
+    compact_focus,
+    compact_history,
+    is_compact_command,
+)
 from deverino_v2.config import Settings, settings
 from deverino_v2.deps import make_deps
 from deverino_v2.prompts.blocks import TRUNCATION_POLICY
@@ -217,3 +225,77 @@ def test_old_dialogue_becomes_incremental_harness_summary(tmp_path, monkeypatch)
         if isinstance(part, ToolReturnPart)
     }
     assert return_ids <= call_ids
+
+
+def test_compact_command_parsing():
+    assert is_compact_command("/compact")
+    assert is_compact_command("  /compact preserve decisions  ")
+    assert not is_compact_command("/compaction")
+    assert compact_focus("/compact") is None
+    assert compact_focus("/compact   ") is None
+    assert compact_focus("/compact preserve decisions") == "preserve decisions"
+
+
+def test_manual_compaction_summarizes_map_free_history(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "history_compaction_keep_messages", 2)
+    summary_prompts: list[str] = []
+
+    def model(messages, _info):
+        prompt = _message_text(messages)
+        assert "transient workspace map" not in prompt
+        if "You are a context summarization assistant." in prompt:
+            summary_prompts.append(prompt)
+            return ModelResponse(parts=[TextPart(content="summary of old work")])
+        raise AssertionError("manual compaction made an unexpected primary request")
+
+    history = [
+        ModelRequest(
+            parts=[
+                UserPromptPart(
+                    content=[
+                        TextContent("transient workspace map", metadata="deverino_v2.context_map"),
+                        TextContent("old request"),
+                    ]
+                )
+            ]
+        ),
+        ModelResponse(parts=[TextPart(content="old response")]),
+        ModelRequest(parts=[UserPromptPart(content="recent request")]),
+        ModelResponse(parts=[TextPart(content="recent response")]),
+    ]
+    usage = RunUsage()
+
+    compacted = asyncio.run(
+        compact_history(
+            history,
+            model=FunctionModel(model),
+            focus="preserve open decisions",
+            usage=usage,
+        )
+    )
+
+    assert usage.requests == 1
+    assert "Give particular weight to: preserve open decisions" in summary_prompts[0]
+    assert "Summary of previous conversation:\n\nsummary of old work" in _message_text(compacted)
+    assert "recent request" in _message_text(compacted)
+    assert "transient workspace map" not in _message_text(compacted)
+
+
+def test_manual_compaction_leaves_short_history_unchanged():
+    calls = 0
+
+    def model(messages, _info):
+        nonlocal calls
+        calls += 1
+        return ModelResponse(parts=[TextPart(content="unexpected")])
+
+    history = [ModelRequest(parts=[UserPromptPart(content="short")])]
+    usage = RunUsage()
+
+    compacted = asyncio.run(
+        compact_history(history, model=FunctionModel(model), focus=None, usage=usage)
+    )
+
+    assert compacted == history
+    assert usage.requests == 0
+    assert calls == 0

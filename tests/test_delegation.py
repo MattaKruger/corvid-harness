@@ -161,7 +161,7 @@ def test_unknown_capability_profile_is_rejected_at_request_boundary():
 def test_runtime_invalid_profile_is_denied_by_limits_resolver():
     """A bypassed runtime profile must not inherit repo-read limits."""
     with pytest.raises(PolicyDenied, match="unsupported capability profile"):
-        limits_for_profile("write", None)  # type: ignore[arg-type]
+        limits_for_profile("write", None)  # type: ignore
 
 def test_repo_read_tool_budget_is_clamped_to_its_runtime_maximum():
     """A valid caller tool budget cannot exceed the repo-read allowance."""
@@ -231,7 +231,7 @@ async def _call_repo_tool(
         tools=build_repo_read_tools(),
     )
     result = await agent.run("inspect", deps=_repo_deps(root, max_entries=max_entries))
-    return next(
+    return next(  # type: ignore
         part.content
         for message in result.all_messages()
         for part in message.parts
@@ -254,7 +254,9 @@ def test_repo_tool_inventory_is_exact_and_timed_out():
 
 async def test_repo_tool_schemas_expose_the_documented_read_contracts(tmp_path: Path):
     """Changing tool argument names or defaults would break delegated tool calls."""
-    schemas: dict[str, dict[str, object]] = {}
+    from typing import cast, Any
+    
+    schemas: dict[str, Any] = {}
 
     def model(_messages, info):
         schemas.update(
@@ -796,6 +798,6 @@ async def test_failure_logging_uses_only_safe_metadata(tmp_path: Path, caplog: p
     assert "private-objective" not in caplog.text
     assert "private-context" not in caplog.text
     record = next(record for record in caplog.records if record.message == "delegated agent finished")
-    assert record.parent_run_id == "parent-1"
-    assert record.child_run_id != record.parent_run_id
+    assert record.parent_run_id == "parent-1"  # type: ignore
+    assert record.child_run_id != record.parent_run_id  # type: ignore
     assert {"objective", "context"}.isdisjoint(record.__dict__)

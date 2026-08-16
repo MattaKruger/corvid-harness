@@ -58,7 +58,7 @@ def test_state_payload_set_fact_and_summary():
 
 def test_state_payload_unknown_section_raises():
     with pytest.raises(ValueError):
-        StatePayload().append("nope", "x")  # type: ignore[arg-type]
+        StatePayload().append("nope", "x")  # type: ignore
 
 
 def test_state_payload_markdown_omits_empty_sections():

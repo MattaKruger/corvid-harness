@@ -15,19 +15,22 @@ from __future__ import annotations
 import asyncio
 import json
 import sys
+import threading
 import time
+import types
 from collections.abc import AsyncIterator
 from math import ceil
 
 import pytest
 from pydantic_ai import ModelResponse, TextContent, TextPart
-from pydantic_ai.messages import UserPromptPart
+from pydantic_ai.messages import ModelRequest, UserPromptPart
 from pydantic_ai.models.function import DeltaThinkingPart, DeltaToolCall, FunctionModel
 from pydantic_ai.usage import RunUsage, UsageLimits
 from textual import events
 from textual.containers import VerticalScroll
 from textual.geometry import Region
 from textual.selection import SELECT_ALL
+from textual.widget import Widget
 from textual.widgets import Collapsible, Markdown, Select, Static, TextArea
 from textual.widgets.markdown import MarkdownBlock, MarkdownStream
 
@@ -158,6 +161,106 @@ async def test_transcript_scrolls_while_model_stream_is_active(tmp_path):
             await _settle_cancelled(app, pilot)
 
 
+async def test_transcript_scrolls_while_sync_skill_tool_is_running(tmp_path, monkeypatch):
+    """Wheel events reach ``#transcript`` while a synchronous skill entrypoint runs.
+
+    Prose streaming already keeps the loop free; a synchronous skill ``execute`` must
+    not. The skill is discovered through the normal project root, its entrypoint is
+    stubbed to a blocking sync callable, and the callable schedules a burst of wheel
+    events plus a release. Before the registry offloads sync entrypoints the Textual
+    event loop is pinned until release, so the wheel handler cannot run within 100 ms
+    of the tool starting.
+    """
+    skill_dir = tmp_path / "deverino" / "skills" / "blocking"
+    skill_dir.mkdir(parents=True)
+    skill_dir.joinpath("SKILL.md").write_text(
+        "---\n"
+        "name: 'blocking'\n"
+        "description: 'Blocks until released.'\n"
+        "type: 'tool'\n"
+        'parameters: {"type": "object", "properties": {}}\n'
+        "---\n"
+        "body for blocking\n"
+    )
+
+    deps = make_deps(tmp_path)
+    agent = build_agent(deps, model="test")
+    app = DeverinoTUI(agent, deps, label="test")
+
+    started: dict[str, float] = {}
+    handled: dict[str, float] = {}
+    geom: dict[str, Region] = {}
+    release = threading.Event()
+
+    original_scroll_up = Widget._on_mouse_scroll_up
+
+    def spy_scroll_up(self, event):
+        result = original_scroll_up(self, event)
+        if self.id == "transcript":
+            handled.setdefault("at", time.monotonic())
+        return result
+
+    monkeypatch.setattr(Widget, "_on_mouse_scroll_up", spy_scroll_up)
+
+    def blocking_execute(ctx, arguments):
+        started["at"] = time.monotonic()
+        region = geom["region"]
+
+        def burst() -> None:
+            for _ in range(6):
+                app.post_message(events.MouseScrollUp(
+                    None, region.x + 1, region.y + 1, 0, -1, 0, False, False, False
+                ))
+
+        threading.Timer(0.025, burst).start()
+        threading.Timer(0.25, release.set).start()
+        release.wait()
+        return "blocking-tool-finished"
+
+    fake_module = types.ModuleType("deverino_fake_blocking_skill")
+    fake_module.execute = blocking_execute
+    monkeypatch.setattr(
+        "deverino_v2.skills.registry._import_skill_module",
+        lambda module_name, skill_dir: fake_module,
+    )
+
+    state = {"i": 0}
+
+    async def stream_fn(messages, info) -> AsyncIterator[StreamItem]:
+        state["i"] += 1
+        if state["i"] == 1:
+            yield {0: DeltaToolCall(name="load_capability", json_args='{"id": "skills"}', tool_call_id="0")}
+        elif state["i"] == 2:
+            yield {0: DeltaToolCall(name="blocking", json_args="{}", tool_call_id="1")}
+        else:
+            yield "done"
+
+    with agent.override(model=FunctionModel(stream_function=stream_fn)):
+        async with app.run_test(size=(80, 24)) as pilot:
+            column = app.query_one("#transcript", VerticalScroll)
+            for line in range(80):
+                await column.mount(Static(f"history {line}"))
+            column.scroll_end(animate=False)
+            await pilot.pause()
+            baseline = column.scroll_y
+            geom["region"] = app.screen.find_widget(column).region
+            app.query_one("#prompt", TextArea).text = "run blocking"
+            app.post_message(events.Key("ctrl+enter", None))
+            await pilot.pause()
+            deadline = time.monotonic() + 5
+            while app._turn_state is not TurnState.IDLE and time.monotonic() < deadline:
+                await pilot.pause()
+            assert app._turn_state is TurnState.IDLE
+
+            assert "at" in started, "the blocking skill entrypoint never ran"
+            assert "at" in handled, "the wheel event was never handled"
+            assert handled["at"] - started["at"] < 0.1
+            assert column.scroll_y < baseline
+            text = _transcript_text(app)
+            assert "blocking" in text
+            assert "done" in text
+
+
 async def test_escape_cancels_active_turn_and_preserves_partial_prose(tmp_path):
     entered = asyncio.Event()
     release = asyncio.Event()
@@ -227,6 +330,30 @@ async def test_cancelled_turn_does_not_replace_completed_history(tmp_path):
             assert app.history == completed_history
             assert "partial" in _transcript_text(app)
             assert "[run cancelled]" in _transcript_text(app)
+
+
+async def test_tool_retry_exhaustion_renders_recoverable_model_error(tmp_path):
+    deps = make_deps(tmp_path)
+    deps.run_control.max_retries = 0
+    agent = build_agent(deps, model="test")
+
+    @agent.tool_plain
+    def remember(payload: str) -> str:
+        """Store a payload."""
+        return f"stored:{payload}"
+
+    async def stream_fn(messages, info) -> AsyncIterator[StreamItem]:
+        # Raw empty-string arguments never satisfy the schema, so retries exhaust.
+        yield {0: DeltaToolCall(name="remember", json_args="", tool_call_id="x")}
+
+    app = DeverinoTUI(agent, deps, label="test")
+    with agent.override(model=FunctionModel(stream_function=stream_fn)):
+        async with app.run_test(size=(80, 24)) as pilot:
+            await pilot.pause()
+            await _submit(app, pilot, "go")
+            assert "[model error: Tool '" in _transcript_text(app)
+            assert app._turn_state is TurnState.IDLE
+            assert app.query_one("#prompt", TextArea).text == ""
 
 
 async def test_second_submission_is_ignored_while_turn_is_active(tmp_path):
@@ -453,7 +580,7 @@ async def test_prose_finishes_before_a_tool_call_is_logged(tmp_path, monkeypatch
     assert "pong" in text
 
 
-async def test_tui_status_shows_last_completed_turn_tokens(tmp_path):
+async def test_tui_status_shows_last_completed_turn_token_breakdown(tmp_path):
     deps = make_deps(tmp_path)
     app = DeverinoTUI(build_agent(deps, model="test"), deps, label="test")
 
@@ -464,8 +591,9 @@ async def test_tui_status_shows_last_completed_turn_tokens(tmp_path):
         )
 
         status = app.query_one("#status", Static)
-        assert "last-tokens=6,912" in str(status.content)
-        assert "last-tokens=6,912/" not in str(status.content)
+        assert "last: input=1,234 · output=5,678 · total=6,912" in str(status.content)
+        await pilot.pause()
+        assert "last: input=1,234 · output=5,678 · total=6,912" in app.export_screenshot().replace("&#160;", " ")
 
 
 async def test_tui_status_shows_configured_total_token_limit(tmp_path):
@@ -480,7 +608,7 @@ async def test_tui_status_shows_configured_total_token_limit(tmp_path):
         )
 
         status = app.query_one("#status", Static)
-        assert "last-tokens=6,912/10,000" in str(status.content)
+        assert "last: input=1,234 · output=5,678 · total=6,912/10,000" in str(status.content)
 
 
 async def test_tui_shows_working_status_while_waiting_for_model(tmp_path):
@@ -608,6 +736,87 @@ async def test_tui_history_preserves_one_marked_context_map_per_turn(tmp_path):
         deps.context_map.render(),
         deps.context_map.render(),
     ]
+
+
+async def test_tui_compacts_history_without_starting_a_primary_turn(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "history_compaction_keep_messages", 2)
+    summary_prompts: list[str] = []
+
+    def message_text(messages) -> str:
+        return "\n".join(
+            str(getattr(part, "content", ""))
+            for message in messages
+            for part in message.parts
+        )
+
+    def summary_fn(messages, _info):
+        prompt = message_text(messages)
+        assert "transient workspace map" not in prompt
+        summary_prompts.append(prompt)
+        return ModelResponse(parts=[TextPart(content="summary of earlier work")])
+
+    async def stream_fn(messages, _info) -> AsyncIterator[StreamItem]:
+        yield "primary turn should not run"
+
+    deps = make_deps(tmp_path)
+    agent = build_agent(
+        deps,
+        model=FunctionModel(function=summary_fn, stream_function=stream_fn),
+    )
+    app = DeverinoTUI(agent, deps, label="test")
+    app.history = [
+        ModelRequest(
+            parts=[
+                UserPromptPart(
+                    content=[
+                        TextContent("transient workspace map", metadata="deverino_v2.context_map"),
+                        TextContent("old request"),
+                    ]
+                )
+            ]
+        ),
+        ModelResponse(parts=[TextPart(content="old response")]),
+        ModelRequest(parts=[UserPromptPart(content="recent request")]),
+        ModelResponse(parts=[TextPart(content="recent response")]),
+    ]
+
+    async with app.run_test(size=(80, 24)) as pilot:
+        await pilot.pause()
+        await _submit(app, pilot, "/compact preserve decisions")
+        await pilot.pause()
+        transcript = _transcript_text(app)
+
+        assert app._turn_state is TurnState.IDLE
+        assert app.query_one("#prompt", TextArea).has_focus
+
+    assert len(summary_prompts) == 1
+    assert "Give particular weight to: preserve decisions" in summary_prompts[0]
+    assert "Summary of previous conversation:\n\nsummary of earlier work" in message_text(app.history)
+    assert "transient workspace map" not in message_text(app.history)
+    assert "[history compacted: 4 →" in transcript
+    assert "primary turn should not run" not in transcript
+
+
+async def test_tui_compaction_failure_preserves_history(tmp_path, monkeypatch):
+    deps = make_deps(tmp_path)
+    agent = build_agent(deps, model=_stream_from(["ordinary turn"]))
+    app = DeverinoTUI(agent, deps, label="test")
+    history = [ModelRequest(parts=[UserPromptPart(content="keep this")])]
+    app.history = history
+
+    async def fail_compaction(*args, **kwargs):
+        raise RuntimeError("summary unavailable")
+
+    monkeypatch.setattr(tui, "compact_history", fail_compaction, raising=False)
+
+    async with app.run_test(size=(80, 24)) as pilot:
+        await pilot.pause()
+        await _submit(app, pilot, "/compact")
+        await pilot.pause()
+        transcript = _transcript_text(app)
+
+    assert app.history == history
+    assert "[history compaction failed: summary unavailable]" in transcript
 
 
 async def test_tui_renders_tool_call_and_result(tmp_path):

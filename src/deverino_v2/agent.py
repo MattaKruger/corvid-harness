@@ -28,6 +28,7 @@ from pydantic_ai.messages import (
     UserPromptPart,
 )
 from pydantic_ai.models import Model, ModelRequestContext
+from pydantic_ai.usage import RunUsage
 
 from .config import settings
 from .deps import Deps
@@ -78,8 +79,19 @@ def _session_id(ctx: RunContext[Deps]) -> str:
 
 
 def _event_hooks() -> Hooks:
-    """Publish run/tool/response events to ``ctx.deps.bus`` — the only write path."""
+    """Build agent lifecycle hooks and publish agent events."""
     hooks = Hooks()
+
+    @hooks.on.before_tool_validate(tools=["paper_memory"])
+    async def normalize_paper_memory_empty_args(
+        ctx: RunContext[Deps], *, call: ToolCallPart, tool_def, args
+    ):
+        # Some providers emit the documented no-argument lookup as the malformed raw
+        # string `{}""`, which fails JSON validation and burns the retry budget before
+        # the skill runs. Reinterpret only that exact form as the empty object it means.
+        if args == '{}""':
+            return "{}"
+        return args
 
     @hooks.on.before_run
     async def on_before_run(ctx: RunContext[Deps]) -> None:
@@ -238,6 +250,77 @@ def _user_turn_index(messages: list[ModelMessage]) -> int:
     return len(messages) - 1
 
 
+def is_compact_command(prompt: str) -> bool:
+    """Return whether ``prompt`` is frontend-local manual compaction input."""
+    stripped = prompt.strip()
+    return stripped == "/compact" or stripped.startswith("/compact ")
+
+
+def compact_focus(prompt: str) -> str | None:
+    """Return the optional focus from a recognised manual compaction command."""
+    return prompt.strip().removeprefix("/compact").strip() or None
+
+
+def without_context_map(messages: list[ModelMessage]) -> list[ModelMessage]:
+    """Remove transient workspace-map content from persisted conversation messages."""
+    cleaned: list[ModelMessage] = []
+    for message in messages:
+        if not isinstance(message, ModelRequest):
+            cleaned.append(message)
+            continue
+        parts = []
+        changed = False
+        for part in message.parts:
+            if not isinstance(part, UserPromptPart) or isinstance(part.content, str):
+                parts.append(part)
+                continue
+            content = [
+                item
+                for item in part.content
+                if not (
+                    isinstance(item, TextContent)
+                    and item.metadata == _CONTEXT_MAP_METADATA
+                )
+            ]
+            if len(content) == len(part.content):
+                parts.append(part)
+            elif content:
+                parts.append(replace(part, content=content))
+                changed = True
+            else:
+                changed = True
+        cleaned.append(replace(message, parts=parts) if changed else message)
+    return cleaned
+
+
+async def compact_history(
+    messages: list[ModelMessage],
+    *,
+    model: Model | str,
+    focus: str | None,
+    usage: RunUsage,
+) -> list[ModelMessage]:
+    """Summarize a completed session history through the harness manual API."""
+    from pydantic_ai_harness.compaction import (  # noqa: PLC0415
+        SummarizingCompaction,
+        compact_now,
+    )
+
+    strategy = SummarizingCompaction(
+        max_messages=1,
+        keep_messages=settings.history_compaction_keep_messages,
+        model=None,
+        incremental=True,
+    )
+    return await compact_now(
+        strategy,
+        without_context_map(messages),
+        model=model,
+        focus=focus,
+        usage=usage,
+    )
+
+
 def _context_map_hooks() -> Hooks:
     """Refresh the workspace map before live events, without blocking a primary run."""
     hooks = Hooks()
@@ -253,33 +336,7 @@ def _context_map_hooks() -> Hooks:
     async def inject(
         ctx: RunContext[Deps], request_context: ModelRequestContext
     ) -> ModelRequestContext:
-        messages: list[ModelMessage] = []
-        for message in request_context.messages:
-            if not isinstance(message, ModelRequest):
-                messages.append(message)
-                continue
-            parts = []
-            changed = False
-            for part in message.parts:
-                if not isinstance(part, UserPromptPart) or isinstance(part.content, str):
-                    parts.append(part)
-                    continue
-                content = [
-                    item
-                    for item in part.content
-                    if not (
-                        isinstance(item, TextContent)
-                        and item.metadata == _CONTEXT_MAP_METADATA
-                    )
-                ]
-                if len(content) == len(part.content):
-                    parts.append(part)
-                elif content:
-                    parts.append(replace(part, content=content))
-                    changed = True
-                else:
-                    changed = True
-            messages.append(replace(message, parts=parts) if changed else message)
+        messages = without_context_map(list(request_context.messages))
 
         rendered = ctx.deps.context_map.render()
         if rendered:
@@ -380,6 +437,9 @@ __all__ = [
     "DEFAULT_MODEL",
     "build_agent",
     "build_model",
+    "compact_focus",
+    "compact_history",
     "configured_providers",
+    "is_compact_command",
     "model_label",
 ]

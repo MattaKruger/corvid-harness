@@ -12,7 +12,7 @@ from pydantic_ai.models.function import FunctionModel
 from deverino_v2.agent import build_agent
 from deverino_v2.blackboard import MemoryWriteRequest
 from deverino_v2.deps import Deps, make_deps
-from deverino_v2.events import MemoryRecorded, ToolReturned
+from deverino_v2.events import MemoryRecorded, StateAppended, ToolReturned
 from deverino_v2.skills import SkillRegistry, parse_skill_frontmatter
 
 # --- Frontmatter parsing ------------------------------------------------------
@@ -869,6 +869,7 @@ def test_resolve_persona_exposes_a_context_only_narrowing_request(tmp_path: Path
 
     assert resolved is not None
     assert resolved.body == "body"
+    assert resolved.persona_requested_profile is not None
     assert resolved.persona_requested_profile.value == "context_only"
     assert resolved.max_tool_calls == 3
 
@@ -1915,6 +1916,51 @@ def test_paper_memory_records_a_lead_through_a_real_agent_run(tmp_path: Path):
     [recorded] = [e for e in events if isinstance(e, MemoryRecorded)]
     assert recorded.stable_key == "papers.harness.search-design"
     assert recorded.content.startswith("arXiv:2409.00872v2 — ")
+
+
+def test_paper_memory_normalizes_observed_empty_lookup_payload(tmp_path: Path):
+    """A malformed empty-lookup payload (`{}""`) still reaches the tool as an empty call."""
+    deps = make_deps(tmp_path)
+    agent = build_agent(deps, model="test")
+    step = {"i": 0}
+
+    async def model(messages, info):
+        step["i"] += 1
+        if step["i"] == 1:
+            return ModelResponse(
+                parts=[ToolCallPart(tool_name="load_capability", args={"id": "skills"})]
+            )
+        if step["i"] == 2:
+            return ModelResponse(
+                parts=[ToolCallPart(tool_name="paper_memory", args='{}""')]
+            )
+        return ModelResponse(parts=[TextPart(content="done")])
+
+    with agent.override(model=FunctionModel(model)):
+        result = agent.run_sync("list every paper lead", deps=deps)
+
+    assert result.output == "done"
+    events = [e.event for e in deps.bus.store._events]
+    returns = [
+        e for e in events if isinstance(e, ToolReturned) and e.tool_name == "paper_memory"
+    ]
+    assert len(returns) == 1
+    assert returns[0].failed is False
+    assert returns[0].result == "No paper leads held."
+
+
+# --- record_finding ---------------------------------------------------------
+
+
+def test_record_finding_manifest_resolves(tmp_path: Path):
+    """The record_finding system skill manifest resolves correctly."""
+    deps = make_deps(tmp_path)
+    manifest = deps.skills.resolve("record_finding")
+    assert manifest is not None
+    assert manifest.name == "record_finding"
+    assert manifest.entrypoint == ("skill", "execute")
+    assert manifest.permissions == {"state": "read_write"}
+    assert manifest.aliases == ["record_dispute_resolution", "report_finding"]
 
 
 # --- remember -----------------------------------------------------------------

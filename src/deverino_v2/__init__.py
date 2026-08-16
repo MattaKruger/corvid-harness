@@ -10,6 +10,7 @@ default model.
 
 from __future__ import annotations
 
+import asyncio
 import sys
 import uuid
 from collections.abc import Iterable
@@ -19,8 +20,15 @@ from typing import Any
 from pydantic_ai import Agent
 from pydantic_ai.exceptions import UsageLimitExceeded
 from pydantic_ai.models import Model
+from pydantic_ai.usage import RunUsage
 
-from .agent import DEFAULT_MODEL, build_agent
+from .agent import (
+    DEFAULT_MODEL,
+    build_agent,
+    compact_focus,
+    compact_history,
+    is_compact_command,
+)
 from .config import usage_limits
 from .control import RunPaused
 from .deps import Deps, make_deps
@@ -62,6 +70,38 @@ def run_repl(
     for prompt in inputs:
         if not prompt.strip() or prompt.strip().lower() in {"exit", "quit"}:
             break
+        if is_compact_command(prompt):
+            model = agent.model
+            if model is None:
+                print("[history compaction failed: no active model]", file=out)
+            else:
+                usage = RunUsage()
+                before = len(history)
+                try:
+                    compacted = asyncio.run(
+                        compact_history(
+                            history,
+                            model=model,
+                            focus=compact_focus(prompt),
+                            usage=usage,
+                        )
+                    )
+                except Exception as exc:  # noqa: BLE001 — retain history after provider failures
+                    print(f"[history compaction failed: {exc}]", file=out)
+                else:
+                    history = compacted
+                    if usage.requests:
+                        print(
+                            f"[history compacted: {before} → {len(history)} messages]",
+                            file=out,
+                        )
+                    else:
+                        print(f"[history unchanged: {before} messages]", file=out)
+            print(
+                f"[{session_state.tool_calls} tool call(s) · offset {session_state.last_offset}]",
+                file=out,
+            )
+            continue
         try:
             result = agent.run_sync(
                 prompt, deps=deps, message_history=history, usage_limits=limits

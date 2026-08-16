@@ -78,7 +78,10 @@ from .agent import (
     DEFAULT_MODEL,
     build_agent,
     build_model,
+    compact_focus,
+    compact_history,
     configured_providers,
+    is_compact_command,
     model_label,
 )
 from .config import usage_limits
@@ -94,6 +97,7 @@ from .tui_turn import (
     TurnCompleted,
     TurnEvent,
     TurnExhausted,
+    TurnModelFailed,
     TurnPaused,
     TurnRunner,
 )
@@ -141,7 +145,6 @@ def _tool_result_widget(tool_name: str | None, content: object) -> Widget:
     )
     return Collapsible(Static(Text(text, style="dim")), title=title)
 
-
 class _SelectionSafeScreen(Screen[None]):
     """Hit-testing that ignores widgets which have already left the DOM.
 
@@ -186,12 +189,12 @@ class DeverinoTUI(app.App[None]):
     Screen { layout: vertical; }
     #transcript { border: round $primary; height: 1fr; }
     #think { height: 1; padding: 0 1; color: $text-muted; }
-    #prompt { dock: bottom; height: 5; }
+    #prompt { height: 5; }
     #controls { height: 1; }
     #model { width: 1fr; height: 1; border: none; background: $boost; color: $text-muted; }
     #model:focus { background: $primary; color: $text; }
     #cancel { width: 10; height: 1; }
-    #status { dock: bottom; height: 1; padding: 0 1; background: $boost; color: $text-muted; }
+    #status { height: 1; padding: 0 1; background: $boost; color: $text-muted; }
     """
 
     def __init__(
@@ -246,8 +249,8 @@ class DeverinoTUI(app.App[None]):
         # drop the oldest children here if a session ever gets slow enough to notice.
         yield VerticalScroll(id="transcript")
         yield Static("", id="think", markup=True)
-        # In the vertical flow rather than docked: the docked prompt and status already
-        # overlap by a row, and a third dock lands on top of the status line.
+        # Keep controls, status, and prompt in the vertical flow. Independent bottom docks
+        # overlap in Textual and hide the status row behind the prompt.
         #
         # Starts unselected, showing the model the agent was built with. Preselecting the
         # configured provider would fire ``Changed`` on mount and build a second model for no
@@ -281,7 +284,12 @@ class DeverinoTUI(app.App[None]):
         self._banner()
 
     def _say(self, entry: Text | Widget) -> None:
-        """Append one chrome entry to the conversation column."""
+        """Append one chrome entry to the conversation column.
+
+        ``mount`` inserts into the DOM synchronously and returns an awaitable only for the
+        mount lifecycle, so ordering holds without awaiting — which keeps the sync callers
+        (:meth:`_banner`, :meth:`_on_model_changed`) sync.
+        """
         self.query_one("#transcript", VerticalScroll).mount(
             entry if isinstance(entry, Widget) else Static(entry)
         )
@@ -296,16 +304,19 @@ class DeverinoTUI(app.App[None]):
     def _status_text(self) -> str:
         st = self.deps.state
         rc = self.deps.run_control
-        parts = [
-            f"tools={st.tool_calls}",
-            f"offset={st.last_offset}",
-            f"failures={rc.consecutive_failures}/{rc.max_retries}",
-        ]
+        parts: list[str] = []
         if self._last_usage is not None:
-            tokens = f"last-tokens={self._last_usage.total_tokens:,}"
+            total = f"total={self._last_usage.total_tokens:,}"
             if self._limits.total_tokens_limit is not None:
-                tokens = f"{tokens}/{self._limits.total_tokens_limit:,}"
-            parts.append(tokens)
+                total = f"{total}/{self._limits.total_tokens_limit:,}"
+            parts.append(
+                "last: "
+                f"input={self._last_usage.input_tokens:,} · "
+                f"output={self._last_usage.output_tokens:,} · {total}"
+            )
+        parts.append(f"tools={st.tool_calls}")
+        parts.append(f"offset={st.last_offset}")
+        parts.append(f"failures={rc.consecutive_failures}/{rc.max_retries}")
         parts.append(self.label)
         return " · ".join(parts)
 
@@ -344,6 +355,9 @@ class DeverinoTUI(app.App[None]):
         if not stripped or stripped.lower() in {"exit", "quit"}:
             self.exit()
             return
+        if is_compact_command(prompt):
+            await self._compact_history(prompt)
+            return
         token = CancellationToken()
         self._turn_token = token
         self._set_turn_state(TurnState.RUNNING)
@@ -354,6 +368,39 @@ class DeverinoTUI(app.App[None]):
             exit_on_error=True,
         )
 
+
+    async def _compact_history(self, prompt: str) -> None:
+        """Replace stored history through an explicit harness compaction call."""
+        model = self.model or self.agent.model
+        if model is None:
+            self._say(Text("[history compaction failed: no active model]", style="bold red"))
+            return
+
+        usage = RunUsage()
+        before = len(self.history)
+        try:
+            compacted = await compact_history(
+                self.history,
+                model=model,
+                focus=compact_focus(prompt),
+                usage=usage,
+            )
+        except Exception as exc:  # noqa: BLE001 — retain history after provider failures
+            self._say(Text(f"[history compaction failed: {exc}]", style="bold red"))
+            return
+
+        self.history = compacted
+        if usage.requests:
+            self._last_usage = usage
+            self._refresh_status()
+            self._say(
+                Text(
+                    f"[history compacted: {before} → {len(self.history)} messages]",
+                    style="bold cyan",
+                )
+            )
+        else:
+            self._say(Text(f"[history unchanged: {before} messages]", style="bold cyan"))
     async def action_cancel_turn(self) -> None:
         if self._turn_state is not TurnState.RUNNING or self._turn_token is None:
             return
@@ -428,6 +475,8 @@ class DeverinoTUI(app.App[None]):
             self._render_pause(event.pause)
         elif isinstance(event, TurnExhausted):
             self._say(Text(f"[budget exhausted: {event.error}]", style="bold red"))
+        elif isinstance(event, TurnModelFailed):
+            self._say(Text(f"[model error: {event.message}]", style="bold red"))
         elif isinstance(event, TurnCancelled):
             self._say(Text("[run cancelled]", style="bold yellow"))
 

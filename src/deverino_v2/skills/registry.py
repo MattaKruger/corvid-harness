@@ -23,6 +23,7 @@ registry never calls unless a caller opts in (Non-Goal, YAGNI until a skill need
 
 from __future__ import annotations
 
+import asyncio
 import importlib.util
 import logging
 from collections.abc import Sequence
@@ -219,11 +220,14 @@ class SkillRegistry:
             skill_ctx = SkillContext.from_run(
                 ctx, skill_name=name, arguments=arguments, permissions=perms
             )
-            module = _import_skill_module(resolved.entrypoint[0], resolved.source.parent)
+            module = await asyncio.to_thread(
+                _import_skill_module, resolved.entrypoint[0], resolved.source.parent
+            )
             fn = getattr(module, resolved.entrypoint[1], None)
             if fn is None:
                 return f"[skill {name!r} entrypoint {resolved.entrypoint!r} not found]"
-            return str(await _maybe_await(fn(skill_ctx, arguments)))
+            value = await asyncio.to_thread(fn, skill_ctx, arguments)
+            return str(await _maybe_await(value))
 
         return Tool.from_schema(
             function=_execute,

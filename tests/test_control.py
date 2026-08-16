@@ -164,6 +164,29 @@ def test_circuit_breaker_trips_after_consecutive_failures(tmp_path):
     assert deps.run_control.consecutive_failures >= 3
 
 
+def test_failed_read_attempts_reach_the_circuit_breaker(tmp_path):
+    """Read errors exhaust the control-plane limit without a framework retry exception."""
+    deps = make_deps(tmp_path)
+    deps.run_control.max_retries = 3
+    agent = build_agent(deps, model="test")
+
+    attempt = 0
+
+    def model(_messages, _info):
+        nonlocal attempt
+        attempt += 1
+        return ModelResponse(
+            parts=[ToolCallPart(tool_name="read_file", args={"path": f"missing-{attempt}.py"})]
+        )
+
+    with agent.override(model=FunctionModel(model)), pytest.raises(RunPaused) as exc_info:
+        agent.run_sync("read unavailable files", deps=deps)
+
+    assert exc_info.value.reason == PauseReason.consecutive_failures
+    assert exc_info.value.threshold == "3"
+    assert deps.run_control.consecutive_failures == 3
+
+
 # --- REPL surfacing ------------------------------------------------------------
 
 
@@ -214,7 +237,7 @@ def test_repl_surfaces_usage_limit_exceeded(tmp_path):
     import deverino_v2 as d2
 
     orig = d2.usage_limits
-    d2.usage_limits = lambda: UsageLimits(request_limit=1)
+    d2.usage_limits = lambda: UsageLimits(request_limit=1)  # type: ignore
     try:
         with agent.override(model=FunctionModel(model)):
             run_repl(agent, deps, inputs=["go"], out=out)

@@ -20,6 +20,7 @@ from deverino_v2.tui_turn import (
     TurnCancelled,
     TurnCompleted,
     TurnExhausted,
+    TurnModelFailed,
     TurnRunner,
 )
 
@@ -130,6 +131,69 @@ async def test_runner_maps_token_cancellation_to_terminal_event(tmp_path: Path) 
         release.set()
         events = await task
     assert isinstance(events[-1], TurnCancelled)
+    assert not any(isinstance(event, TurnCompleted) for event in events)
+
+
+async def test_runner_recovers_after_raw_empty_tool_args(tmp_path: Path) -> None:
+    deps = make_deps(tmp_path)
+    agent = build_agent(deps, model="test")
+    seen: list[str] = []
+
+    @agent.tool_plain
+    def remember(payload: str) -> str:
+        """Store a payload."""
+        seen.append(payload)
+        return f"stored:{payload}"
+
+    calls = 0
+
+    async def stream_fn(messages, info):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            # Raw empty-string arguments fail schema validation before the tool runs.
+            yield {0: DeltaToolCall(name="remember", json_args="", tool_call_id="a")}
+        elif calls == 2:
+            yield {0: DeltaToolCall(name="remember", json_args='{"payload": "fixed"}', tool_call_id="b")}
+        else:
+            yield "recovered"
+
+    runner = TurnRunner(agent, deps, usage_limits())
+    with agent.override(model=FunctionModel(stream_function=stream_fn)):
+        events = [
+            event
+            async for event in runner.run(
+                prompt="hi", history=[], model=None, cancellation_token=CancellationToken()
+            )
+        ]
+    assert seen == ["fixed"]
+    assert isinstance(events[-1], TurnCompleted)
+    assert not any(isinstance(event, TurnModelFailed) for event in events)
+
+
+async def test_runner_maps_tool_retry_exhaustion_to_model_failure(tmp_path: Path) -> None:
+    deps = make_deps(tmp_path)
+    deps.run_control.max_retries = 0
+    agent = build_agent(deps, model="test")
+
+    @agent.tool_plain
+    def remember(payload: str) -> str:
+        """Store a payload."""
+        return f"stored:{payload}"
+
+    async def stream_fn(messages, info):
+        yield {0: DeltaToolCall(name="remember", json_args="", tool_call_id="x")}
+
+    runner = TurnRunner(agent, deps, usage_limits())
+    with agent.override(model=FunctionModel(stream_function=stream_fn)):
+        events = [
+            event
+            async for event in runner.run(
+                prompt="hi", history=[], model=None, cancellation_token=CancellationToken()
+            )
+        ]
+    assert isinstance(events[-1], TurnModelFailed)
+    assert "exceeded max retries" in events[-1].message
     assert not any(isinstance(event, TurnCompleted) for event in events)
 
 

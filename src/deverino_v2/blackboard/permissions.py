@@ -67,7 +67,7 @@ class SkillPermissions:
         for key, value in raw.items():
             if key not in _KNOWN_REPOS:
                 continue  # ignore unknown repos (e.g. the legacy `blackboard`/`workspace` keys)
-            grants[key] = value if value in _VALID else "none"
+            grants[key] = value if value in _VALID else "none"  # type: ignore[assignment]
         return cls(**grants)  # type: ignore[arg-type]
 
     def can_read(self, repo: str) -> bool:

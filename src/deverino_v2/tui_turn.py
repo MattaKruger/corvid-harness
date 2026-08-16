@@ -17,7 +17,7 @@ from pydantic_ai import (
     TextPartDelta,
     ThinkingPartDelta,
 )
-from pydantic_ai.exceptions import UsageLimitExceeded
+from pydantic_ai.exceptions import UnexpectedModelBehavior, UsageLimitExceeded
 from pydantic_ai.messages import ModelMessage, TextPart, ThinkingPart
 from pydantic_ai.models import Model
 from pydantic_ai.usage import RunUsage, UsageLimits
@@ -75,6 +75,11 @@ class TurnCancelled:
     pass
 
 
+@dataclass(frozen=True, slots=True)
+class TurnModelFailed:
+    message: str
+
+
 type TurnEvent = (
     ProseStarted
     | ProseDelta
@@ -85,6 +90,7 @@ type TurnEvent = (
     | TurnPaused
     | TurnExhausted
     | TurnCancelled
+    | TurnModelFailed
 )
 
 
@@ -153,6 +159,8 @@ class TurnRunner:
             yield TurnExhausted(exhausted)
         except RunCancelled:
             yield TurnCancelled()
+        except UnexpectedModelBehavior as error:
+            yield TurnModelFailed(error.message)
 
 
 __all__ = [
@@ -165,6 +173,7 @@ __all__ = [
     "TurnCompleted",
     "TurnEvent",
     "TurnExhausted",
+    "TurnModelFailed",
     "TurnPaused",
     "TurnRunner",
 ]

@@ -785,4 +785,4 @@ def test_context_map_token_budget_is_positive_and_defaults_to_1024(monkeypatch):
     assert Settings(_env_file=None).context_map_token_budget == 2048
 
     with pytest.raises(ValidationError):
-        Settings(_env_file=None, context_map_token_budget=0)  # ty: ignore  # invalid on purpose: asserts the gt=0 constraint fires
+        Settings(_env_file=None, context_map_token_budget=0)  # invalid on purpose: asserts the gt=0 constraint fires
