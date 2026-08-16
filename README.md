@@ -150,6 +150,9 @@ uv run ruff format --check .
 The TUI offers exactly the providers whose credentials are present, resolved without any
 network call.
 
+Large TUI tool results start collapsed in the transcript. Focus their title and press `Enter`,
+or click it, to reveal the full result in place.
+
 ## arXiv → Vespa retrieval
 
 An optional corpus the agent searches through the `search_papers` skill and reads through

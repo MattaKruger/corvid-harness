@@ -19,6 +19,7 @@ from dataclasses import replace
 
 from pydantic_ai import Agent, RunContext
 from pydantic_ai.capabilities.hooks import Hooks
+from pydantic_ai.exceptions import ToolFailed, ToolRetryError
 from pydantic_ai.messages import (
     ModelMessage,
     ModelRequest,
@@ -38,6 +39,18 @@ from .prompts.blocks import PromptBlock
 _log = logging.getLogger(__name__)
 _CONTEXT_MAP_METADATA = "deverino_v2.context_map"
 
+def _azure_deployment(provider: str) -> str:
+    """The deployment an ``azure*`` provider targets on the one configured Azure resource.
+
+    ``azure-deepseek`` differs from ``azure`` only in the deployment name — endpoint, key,
+    and API version are shared. Both the label and the model are derived from here so they
+    cannot disagree about which deployment is in play.
+    """
+    if provider == "azure-deepseek":
+        return settings.azure_deepseek_deployment
+    return settings.azure_openai_deployment
+
+
 def model_label(provider: str) -> str:
     """The display name for a provider's configured model.
 
@@ -45,8 +58,8 @@ def model_label(provider: str) -> str:
     would construct a bare ``AzureProvider`` that reads ``AZURE_OPENAI_ENDPOINT``, while this
     repo configures ``AZURE_OPENAI_BASE_URL``. Use :func:`build_model` to get a real model.
     """
-    if provider == "azure":
-        return f"azure:{settings.azure_openai_deployment}"
+    if provider.startswith("azure"):
+        return f"azure:{_azure_deployment(provider)}"
     return settings.anthropic_model or "anthropic"
 
 
@@ -100,6 +113,37 @@ def _event_hooks() -> Hooks:
         )
         return result
 
+    @hooks.on.tool_execute
+    async def on_retryable_tool_error(
+        ctx: RunContext[Deps], *, call: ToolCallPart, tool_def, args, handler
+    ):
+        try:
+            return await handler(args)
+        except ToolRetryError as error:
+            await ctx.deps.bus.publish(
+                ToolReturned(
+                    session_id=_session_id(ctx),
+                    tool_name=call.tool_name,
+                    result=_truncate(str(error)),
+                    failed=True,
+                )
+            )
+            raise ToolFailed(str(error)) from error
+
+    @hooks.on.tool_execute_error
+    async def on_tool_error(
+        ctx: RunContext[Deps], *, call: ToolCallPart, tool_def, args, error: Exception
+    ):
+        await ctx.deps.bus.publish(
+            ToolReturned(
+                session_id=_session_id(ctx),
+                tool_name=call.tool_name,
+                result=_truncate(str(error)),
+                failed=True,
+            )
+        )
+        raise error
+
     @hooks.on.after_run
     async def on_after_run(ctx: RunContext[Deps], *, result):
         await ctx.deps.bus.publish(
@@ -110,8 +154,14 @@ def _event_hooks() -> Hooks:
     return hooks
 
 
-def azure_model() -> Model:
-    """Build the Azure OpenAI model from configured settings (endpoint/key/version/deployment)."""
+def azure_model(deployment: str | None = None) -> Model:
+    """Build an Azure model from configured settings (endpoint/key/version/deployment).
+
+    ``deployment`` overrides ``azure_openai_deployment`` so a second deployment on the same
+    resource (``azure-deepseek``) reuses this one endpoint/credential path. ``AzureProvider``
+    picks the model profile from the deployment name, so a ``deepseek*`` deployment gets the
+    DeepSeek profile without a separate provider class.
+    """
     from pydantic_ai.models.openai import OpenAIChatModel  # noqa: PLC0415
     from pydantic_ai.providers.azure import AzureProvider  # noqa: PLC0415
 
@@ -120,7 +170,7 @@ def azure_model() -> Model:
         api_key=settings.azure_openai_api_key,
         api_version=settings.azure_openai_api_version or None,
     )
-    return OpenAIChatModel(settings.azure_openai_deployment, provider=provider)
+    return OpenAIChatModel(deployment or settings.azure_openai_deployment, provider=provider)
 
 
 def anthropic_model() -> Model:
@@ -141,6 +191,8 @@ def configured_providers() -> list[str]:
     providers = []
     if settings.azure_openai_base_url and settings.azure_openai_api_key:
         providers.append("azure")
+        if settings.azure_deepseek_deployment:
+            providers.append("azure-deepseek")
     if settings.anthropic_api_key:
         providers.append("anthropic")
     return providers
@@ -150,7 +202,7 @@ def build_model(provider: str) -> Model:
     """Build the model for ``provider``. Dispatches at call time so callers can patch it."""
     if provider == "anthropic":
         return anthropic_model()
-    return azure_model()
+    return azure_model(_azure_deployment(provider))
 
 
 def default_model() -> Model:
@@ -269,15 +321,37 @@ def build_agent(
 
     from pydantic_ai.capabilities import AbstractCapability  # noqa: PLC0415
     from pydantic_ai_harness import FileSystem, Shell  # noqa: PLC0415
+    from pydantic_ai_harness.compaction import (  # noqa: PLC0415
+        ClearToolResults,
+        SummarizingCompaction,
+        TieredCompaction,
+    )
 
     from .control import circuit_breaker_hooks, stop_signal_hooks  # noqa: PLC0415
     from .skills import SkillCatalog  # noqa: PLC0415
 
+    history_compaction = TieredCompaction(
+        tiers=[
+            ClearToolResults(
+                max_messages=1,
+                keep_pairs=settings.history_compaction_keep_tool_pairs,
+            ),
+            SummarizingCompaction(
+                max_messages=1,
+                keep_messages=settings.history_compaction_keep_messages,
+                model=None,
+                incremental=True,
+            ),
+        ],
+        target_fraction=settings.history_compaction_target_fraction,
+        fallback_context_window=settings.history_compaction_fallback_context_window,
+    )
     capabilities: list[AbstractCapability[Deps]] = [
         FileSystem(root_dir=deps.workspace),
         Shell(cwd=deps.workspace),
         _event_replay_hooks(),
         _context_map_hooks(),
+        history_compaction,
         _event_hooks(),
         enforcement_hooks(deps.tool_policy),
         stop_signal_hooks(),
@@ -293,6 +367,7 @@ def build_agent(
         name="deverino",
         deps_type=Deps,
         capabilities=capabilities,
+        retries={"tools": deps.run_control.max_retries},
     )
 
     # Compose the system prompt from ordered data-driven blocks (soul → state → policy).

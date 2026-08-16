@@ -8,25 +8,41 @@ all come from the framework; this module only *renders* them.
 Layout::
 
     ┌─ Header ───────────────────────────────────────────┐
-    │ transcript (RichLog): user, tool calls, results,   │
-    │                       pauses, final assistant text │
-    ├─ think (Static):     live thinking deltas          │
-    ├─ stream (Markdown):  live assistant text           │
+    │ transcript (VerticalScroll): one mounted widget    │
+    │   per entry — prompts, tool calls, results,        │
+    │   pauses, and the assistant prose blocks that      │
+    │   stream in place                                  │
+    ├─ think (Static):     live thinking, one fixed row  │
     ├─ model (Select):     provider for the next turn    │
     ├─ TextArea:           multiline prompt entry        │
     └─ status (Static):    tools · offset · failures     │
 
-This is a prototype: the live widgets show deltas as they arrive; the
-``transcript`` keeps the durable record (tool calls, results, pauses, and the
-final output from ``run.result.output``). Intermediate text produced before a
-tool call is shown live but only the final output is retained in the transcript
-— a deliberate scope cut for the prototype.
+The transcript is a scroll container of widgets rather than a ``RichLog``, because
+a log cannot hold a widget that updates in place. Assistant prose streams into a
+``Markdown`` mounted *in* the column, and that same widget stays as the durable
+record — so the text renders once, where it lands, and the turn ending moves
+nothing. The earlier layout streamed into a pane below the transcript and wrote
+the final output into the log a second time, which read as a jump and resized the
+column twice per turn. Text produced before a tool call is kept for the same
+reason: it is already a widget in the column.
 
-Assistant prose is markdown, so it is rendered as markdown rather than flat text:
-live through Textual's ``Markdown`` widget driven by ``Markdown.get_stream()``
-(which re-parses only from the last parsed line, so a delta is cheap), and in the
-transcript through ``rich.markdown.Markdown``. Harness chrome — tool calls,
-results, pauses, errors — stays plain ``Text``.
+Every sibling of the transcript is a fixed height, so the column itself never
+resizes mid-turn.
+
+Assistant prose is markdown, rendered through Textual's ``Markdown`` widget driven
+by ``Markdown.get_stream()`` (which re-parses only from the last parsed line, so a
+delta is cheap). Harness chrome — tool calls, results, pauses, errors — stays
+plain ``Text`` in a ``Static``.
+
+Prose is *paced* onto compositor frames rather than rendered on arrival. The model
+sends token-sized deltas (measured mean 5.35 characters) but they arrive in
+micro-bursts, 0.24ms apart at the median, and Textual repaints at most once per
+16.7ms (``UPDATE_PERIOD``, ``textual/screen.py:78``). Rendering on arrival therefore
+collapsed each burst into one visible update of ~45 characters, which read as half a
+sentence appearing at a time; in the worst case a whole answer landed in five frames.
+:meth:`DeverinoTUI._drain` releases a few characters per frame instead, and its rate
+rises with the backlog so the render trails arrival by at most ``_MAX_LAG`` however
+fast the server floods.
 
 The existing ``run_repl``/``chat``/``main`` REPL is untouched; this adds a
 parallel entry point (``deverino-tui``) and a ``run_tui`` function.
@@ -34,7 +50,9 @@ parallel entry point (``deverino-tui``) and a ``run_tui`` function.
 
 from __future__ import annotations
 
+import asyncio
 from contextlib import suppress
+from math import ceil
 from pathlib import Path
 from typing import Any, ClassVar
 
@@ -51,16 +69,17 @@ from pydantic_ai import (
 from pydantic_ai.exceptions import UsageLimitExceeded
 from pydantic_ai.messages import TextPart, ThinkingPart
 from pydantic_ai.models import Model
-from rich.markdown import Markdown as RichMarkdown
 from rich.text import Text
 from textual import app, on
 from textual.app import ComposeResult
 from textual.binding import Binding
+from textual.containers import VerticalScroll
 from textual.css.query import NoMatches
 from textual.geometry import Offset
 from textual.screen import Screen
+from textual.timer import Timer
 from textual.widget import Widget
-from textual.widgets import Header, Markdown, RichLog, Select, Static, TextArea
+from textual.widgets import Collapsible, Header, Markdown, Select, Static, TextArea
 from textual.widgets.markdown import MarkdownStream
 
 from .agent import (
@@ -78,6 +97,38 @@ from .deps import Deps, make_deps
 # assistant prose at a glance.
 _THINK = "✻ "
 
+# Pacing for assistant prose. Text arrives in micro-bursts, so writing it as it lands
+# collapses a whole clump into one compositor frame; buffering and releasing a few
+# characters per frame is what makes it read as typing rather than as chunks. The drain
+# rate scales with the backlog, so the render trails arrival by at most ``_MAX_LAG``
+# whatever the server does. ``_MAX_LAG`` is the one knob: lower it for a shorter tail
+# at the end of a turn, raise it for smaller increments.
+_TICK = 1 / 60  # textual/screen.py:78 — the compositor's own repaint period
+_MIN_CHARS = 4  # floor per frame, so a nearly-drained buffer keeps moving
+_MAX_LAG = 0.5  # seconds the rendered text may trail what has arrived
+
+_INLINE_RESULT_CHARS = 240
+_INLINE_RESULT_LINES = 2
+_RESULT_PREVIEW_CHARS = 80
+
+
+def _tool_result_widget(tool_name: str | None, content: object) -> Widget:
+    """Render a short result inline or retain a long one behind native disclosure."""
+    text = str(content)
+    line_count = text.count("\n") + 1
+    if len(text) <= _INLINE_RESULT_CHARS and line_count <= _INLINE_RESULT_LINES:
+        return Static(Text(f"  ↳ {text}", style="dim"))
+
+    preview = " ".join(text.split())
+    if len(preview) > _RESULT_PREVIEW_CHARS:
+        preview = f"{preview[:_RESULT_PREVIEW_CHARS - 1].rstrip()}…"
+    unit = "line" if line_count == 1 else "lines"
+    title = (
+        f"↳ {tool_name or 'tool'} · {len(text.encode('utf-8')) / 1024:.1f} KiB · "
+        f"{line_count} {unit} · {preview}"
+    )
+    return Collapsible(Static(Text(text, style="dim")), title=title)
+
 
 class _SelectionSafeScreen(Screen[None]):
     """Hit-testing that ignores widgets which have already left the DOM.
@@ -92,11 +143,12 @@ class _SelectionSafeScreen(Screen[None]):
     the same root cause and is open; 8.2.8 is the latest release, so there is nothing to
     upgrade to.
 
-    The live markdown pane mounts and removes block widgets on every delta
-    (:meth:`DeverinoTUI._write_markdown`, :meth:`DeverinoTUI._live_clear`), so a click
-    landing mid-stream is not rare. ``(None, None)`` is already a supported result here:
+    A streaming prose block mounts and replaces block widgets on every delta
+    (:meth:`DeverinoTUI._write_markdown` → ``Markdown.append``), so a click landing
+    mid-stream is not rare. ``(None, None)`` is already a supported result here:
     the mouse-down starts no selection and the mouse-up clears one. That costs the click
     its text selection and keeps the process alive.
+
     """
 
     def get_widget_and_offset_at(self, x: int, y: int) -> tuple[Widget | None, Offset | None]:
@@ -118,9 +170,7 @@ class DeverinoTUI(app.App[None]):
     CSS = """
     Screen { layout: vertical; }
     #transcript { border: round $primary; height: 1fr; }
-    #think { height: auto; min-height: 1; padding: 0 1; color: $text-muted; }
-    #think:empty { display: none; }
-    #stream { height: auto; max-height: 15; overflow-y: auto; padding: 0 1; background: $surface; }
+    #think { height: 1; padding: 0 1; color: $text-muted; }
     #prompt { dock: bottom; height: 5; }
     #model { height: 1; border: none; background: $boost; color: $text-muted; }
     #model:focus { background: $primary; color: $text; }
@@ -148,9 +198,16 @@ class DeverinoTUI(app.App[None]):
         # with a concrete ``Model`` passed per turn to ``agent.iter()`` — no rebuild, so the
         # single agent-construction path stays intact.
         self.model: Model | None = None
-        # The live markdown appender, created on the first text fragment of a part and
-        # stopped when the pane is cleared — a stopped stream cannot be written to again.
+        # The appender for the open prose block, created on the first text fragment of a part
+        # and stopped when the part ends — a stopped stream cannot be written to again.
         self._md_stream: MarkdownStream | None = None
+        # Whether this turn produced any prose block. The final output is only written when
+        # it did not, so the streamed text is never rendered a second time.
+        self._streamed = False
+        # Text that has arrived from the model but not yet been released to the widget, and
+        # the timer that releases it. Paused whenever the buffer is empty.
+        self._pending = ""
+        self._pacer: Timer | None = None
 
     # --- layout ----------------------------------------------------------------
 
@@ -163,11 +220,10 @@ class DeverinoTUI(app.App[None]):
 
     def compose(self) -> ComposeResult:
         yield Header()
-        yield RichLog(id="transcript", wrap=True, markup=True, auto_scroll=True)
+        # ponytail: one widget per entry, never pruned. A day-long session accumulates them;
+        # drop the oldest children here if a session ever gets slow enough to notice.
+        yield VerticalScroll(id="transcript")
         yield Static("", id="think", markup=True)
-        # ``Markdown`` always holds child block widgets, so ``:empty`` never matches it —
-        # visibility is toggled explicitly in ``_live_clear``/``_live_stream``.
-        yield Markdown("", id="stream")
         # In the vertical flow rather than docked: the docked prompt and status already
         # overlap by a row, and a third dock lands on top of the status line.
         #
@@ -185,7 +241,13 @@ class DeverinoTUI(app.App[None]):
 
     def on_mount(self) -> None:
         self.query_one("#prompt", TextArea).focus()
-        self.query_one("#stream", Markdown).display = False
+        # Keep the newest entry in view, and release the moment the user scrolls up
+        # (textual/widget.py:800) — the ``auto_scroll`` this replaced never released.
+        self.query_one("#transcript", VerticalScroll).anchor()
+        # A Textual timer rather than a task: it is the framework's own mechanism and it keeps
+        # firing while ``_execute`` occupies the message handler. Starts paused so an idle app
+        # is not woken 60 times a second.
+        self._pacer = self.set_interval(_TICK, self._drain, pause=True)
         import uuid  # noqa: PLC0415
 
         # Feature 2: stable conversation id for the durable blackboard (the TUI is
@@ -194,11 +256,16 @@ class DeverinoTUI(app.App[None]):
         self.deps.blackboard.set_session(self.session or str(uuid.uuid4()))
         self._banner()
 
+    def _say(self, entry: Text | Widget) -> None:
+        """Append one chrome entry to the conversation column."""
+        self.query_one("#transcript", VerticalScroll).mount(
+            entry if isinstance(entry, Widget) else Static(entry)
+        )
+
     def _banner(self) -> None:
-        log = self.query_one("#transcript", RichLog)
-        log.write(Text(f"deverino-v2 ({self.label}) — Textual TUI. blank/exit to quit.", style="bold cyan"))
+        self._say(Text(f"deverino-v2 ({self.label}) — Textual TUI. blank/exit to quit.", style="bold cyan"))
         if self.session:
-            log.write(Text(f"session: {self.session}", style="cyan"))
+            self._say(Text(f"session: {self.session}", style="cyan"))
 
     # --- status ----------------------------------------------------------------
 
@@ -246,15 +313,14 @@ class DeverinoTUI(app.App[None]):
         provider = event.value
         if not isinstance(provider, str):  # Select.NULL — the unselected state
             return
-        log = self.query_one("#transcript", RichLog)
         try:
             self.model = build_model(provider)
         except Exception as exc:  # noqa: BLE001 — a bad provider config must not kill the app
-            log.write(Text(f"[cannot use {provider}: {exc}]", style="bold red"))
+            self._say(Text(f"[cannot use {provider}: {exc}]", style="bold red"))
             event.select.clear()
             return
         self.label = model_label(provider)
-        log.write(Text(f"[model: {self.label}]", style="bold cyan"))
+        self._say(Text(f"[model: {self.label}]", style="bold cyan"))
         self._refresh_status()
 
     # --- the run: native agent.iter() event stream -----------------------------
@@ -265,9 +331,8 @@ class DeverinoTUI(app.App[None]):
         ``_execute`` is a plain coroutine so it can be awaited directly in
         headless tests; :meth:`_on_submit` awaits it on the main thread.
         """
-        log = self.query_one("#transcript", RichLog)
-
-        log.write(Text(f"> {prompt}", style="bold green"))
+        self._say(Text(f"> {prompt}", style="bold green"))
+        self._streamed = False
         await self._live_clear()
         self.query_one("#status", Static).update(
             f"working · refreshing context / waiting for model · {self._status_text()}"
@@ -300,29 +365,33 @@ class DeverinoTUI(app.App[None]):
                                     # remaining text deltas stream until the node ends.
                                     pass
                     elif Agent.is_call_tools_node(node):
+                        # Finish the prose first: chrome mounted below a block that is still
+                        # draining would leave the rest of the answer growing above it.
+                        await self._close_prose()
                         async with node.stream(run.ctx) as handle_stream:
                             async for event in handle_stream:
                                 if isinstance(event, FunctionToolCallEvent):
                                     part = event.part
-                                    log.write(
+                                    self._say(
                                         Text(f"⟡ {part.tool_name}({part.args})", style="yellow")
                                     )
                                 elif isinstance(event, FunctionToolResultEvent):
                                     result_text = getattr(event.part, "content", None)
-                                    log.write(
-                                        Text(f"  ↳ {result_text}", style="dim")
-                                    )
+                                    self._say(_tool_result_widget(event.part.tool_name, result_text))
                     elif Agent.is_end_node(node):
                         result = run.result
                         if result is not None:
                             self.history = result.all_messages()
                             output = str(result.output)
-                            if output.strip():
-                                log.write(RichMarkdown(output))
+                            # The final text already streamed into its own block; writing it
+                            # again is the jump this layout removes. Only an output that
+                            # never arrived as a text part still needs a home.
+                            if output.strip() and not self._streamed:
+                                await self._write_markdown(output)
         except RunPaused as pause:
-            self._render_pause(log, pause)
+            self._render_pause(pause)
         except UsageLimitExceeded as exhausted:
-            log.write(Text(f"[budget exhausted: {exhausted}]", style="bold red"))
+            self._say(Text(f"[budget exhausted: {exhausted}]", style="bold red"))
         finally:
             await self._live_clear()
             self._refresh_status()
@@ -332,12 +401,11 @@ class DeverinoTUI(app.App[None]):
     async def _on_part_start(self, event: PartStartEvent, think: str) -> str:
         part = event.part
         if isinstance(part, TextPart):
-            # A new text part restarts the live markdown document, matching the
-            # per-part reset the plain-text renderer had.
-            await self._live_clear()
+            # Close the open block so this part gets its own; both stay in the column.
+            await self._close_prose()
             await self._write_markdown(part.content)
         elif isinstance(part, ThinkingPart):
-            think = f"{_THINK}{part.content}"
+            think = part.content
             self._render_thinking(think)
         # Tool calls form here too, but they are rendered at CallToolsNode; ignore.
         return think
@@ -353,43 +421,86 @@ class DeverinoTUI(app.App[None]):
         return think
 
     async def _write_markdown(self, fragment: str) -> None:
-        """Append a fragment to the live markdown document, starting a stream on demand."""
+        """Buffer a fragment for the open prose block, mounting one on demand.
+
+        The block is mounted into the conversation column and stays there once the turn
+        ends — it is both the live render and the durable record. The fragment is queued
+        rather than written, because deltas arrive far faster than the compositor repaints;
+        :meth:`_drain` releases it a frame at a time.
+        """
         if not fragment:
             return
-        stream = self.query_one("#stream", Markdown)
         if self._md_stream is None:
-            self._md_stream = Markdown.get_stream(stream)
-        stream.display = True
-        await self._md_stream.write(fragment)
+            block = Markdown("")
+            await self.query_one("#transcript", VerticalScroll).mount(block)
+            self._md_stream = Markdown.get_stream(block)
+        self._streamed = True
+        self._pending += fragment
+        if self._pacer is not None:  # unset only before on_mount, which precedes every turn
+            self._pacer.resume()
+
+    async def _drain(self) -> None:
+        """Release one frame's worth of buffered text into the open prose block.
+
+        The count scales with the backlog, so a trickle still moves at ``_MIN_CHARS`` a frame
+        while a flood clears in about ``_MAX_LAG``. That bound is the point: without it a
+        server that delivers a whole answer at once would leave the render seconds behind.
+        """
+        if not self._pending or self._md_stream is None:
+            return
+        n = max(_MIN_CHARS, ceil(len(self._pending) * _TICK / _MAX_LAG))
+        chunk, self._pending = self._pending[:n], self._pending[n:]
+        await self._md_stream.write(chunk)
 
     def _render_thinking(self, think: str) -> None:
-        self.query_one("#think", Static).update(Text(think, style="dim italic"))
+        """Show the tail of the current thinking part on the one fixed row it gets.
+
+        A pane that grew with the thinking text would resize the conversation column
+        mid-turn, which is the movement this layout removes.
+        """
+        lines = think.splitlines()
+        self.query_one("#think", Static).update(
+            Text(f"{_THINK}{lines[-1]}" if lines else "", style="dim italic")
+        )
+
+    async def _close_prose(self) -> None:
+        """Drain what is still buffered, then stop the stream; the block stays mounted.
+
+        A turn normally ends with the buffer full, so releasing it in one write would put
+        back the jump this pacing removes. Draining here rather than waiting on the timer
+        keeps the loop terminating while the app is tearing down, and it is bounded: the
+        rate rule empties any buffer in about ``_MAX_LAG``.
+        """
+        if self._md_stream is None:
+            return
+        while self._pending:
+            await self._drain()
+            await asyncio.sleep(_TICK)
+        if self._pacer is not None:
+            self._pacer.pause()
+        await self._md_stream.stop()
+        self._md_stream = None
 
     async def _live_clear(self) -> None:
-        """Reset both live panes.
+        """End the live rendering for a turn.
 
         Runs in ``_execute``'s ``finally``, which can fire while the app is tearing down
         (quit during a turn) — the widgets are gone by then, and there is nothing to clear.
         """
-        if self._md_stream is not None:
-            await self._md_stream.stop()
-            self._md_stream = None
+        await self._close_prose()
         with suppress(NoMatches):
-            stream = self.query_one("#stream", Markdown)
-            await stream.update("")
-            stream.display = False
             self.query_one("#think", Static).update("")
 
     # --- pause surfacing -------------------------------------------------------
 
-    def _render_pause(self, log: RichLog, pause: RunPaused) -> None:
+    def _render_pause(self, pause: RunPaused) -> None:
         from .control import PauseReason  # noqa: PLC0415
 
         if pause.reason == PauseReason.human_action_required and pause.content is not None:
-            log.write(Text(pause.content, style="bold magenta"))
+            self._say(Text(pause.content, style="bold magenta"))
         else:
             thr = f" (threshold {pause.threshold})" if pause.threshold else ""
-            log.write(Text(f"[run paused: {pause.reason.value}{thr}]", style="bold yellow"))
+            self._say(Text(f"[run paused: {pause.reason.value}{thr}]", style="bold yellow"))
 
 
 def run_tui(model: str | None = None, session: str | None = None) -> None:
@@ -422,9 +533,11 @@ def main() -> None:
         if "API_KEY" in msg.upper() or "api key" in msg.lower() or "ENDPOINT" in msg:
             print(
                 "error: the model provider is not configured. Copy .env.example to .env and "
-                "fill in the values for your provider (PROVIDER=azure|anthropic). Azure needs "
-                "AZURE_OPENAI_BASE_URL/KEY/DEPLOYMENT (+API_VERSION unless /v1); Anthropic needs "
-                "ANTHROPIC_API_KEY and ANTHROPIC_MODEL.",
+                "fill in the values for your provider "
+                "(PROVIDER=azure|azure-deepseek|anthropic). Azure needs "
+                "AZURE_OPENAI_BASE_URL/KEY/DEPLOYMENT (+API_VERSION unless /v1); "
+                "azure-deepseek reuses those and adds AZURE_DEEPSEEK_DEPLOYMENT; "
+                "Anthropic needs ANTHROPIC_API_KEY and ANTHROPIC_MODEL.",
                 file=sys.stderr,
             )
             sys.exit(1)

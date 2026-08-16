@@ -15,16 +15,20 @@ from __future__ import annotations
 import asyncio
 import json
 import sys
+import time
 from collections.abc import AsyncIterator
+from math import ceil
 
 import pytest
 from pydantic_ai import ModelResponse, TextContent, TextPart
 from pydantic_ai.messages import UserPromptPart
 from pydantic_ai.models.function import DeltaThinkingPart, DeltaToolCall, FunctionModel
 from textual import events
+from textual.containers import VerticalScroll
 from textual.geometry import Region
-from textual.widgets import Markdown, RichLog, Select, Static, TextArea
-from textual.widgets.markdown import MarkdownBlock
+from textual.selection import SELECT_ALL
+from textual.widgets import Collapsible, Markdown, Select, Static, TextArea
+from textual.widgets.markdown import MarkdownBlock, MarkdownStream
 
 from deverino_v2 import tui
 from deverino_v2.agent import build_agent
@@ -60,6 +64,33 @@ def _stream_from(
     return FunctionModel(stream_function=stream_fn)
 
 
+def _transcript_text(app: DeverinoTUI) -> str:
+    """Everything the conversation column shows, in order.
+
+    ``get_selection(SELECT_ALL)`` is Textual's own text extraction (``widget.py:4213``), so
+    this reads the *rendered* text — markdown as the user sees it, not its source — and it
+    reaches the blocks nested inside a ``Markdown``, which ``children`` does not.
+    """
+    column = app.query_one("#transcript", VerticalScroll)
+    return "\n".join(
+        extracted[0]
+        for widget in column.query("*")
+        if (extracted := widget.get_selection(SELECT_ALL)) is not None
+    )
+
+
+async def _paced_out(pilot, block: Markdown, source: str, *, limit: float = 2.0) -> None:
+    """Wait for the pacer to release everything buffered into ``block``.
+
+    Prose reaches the widget a frame at a time (``tui._drain``), so a test that samples
+    mid-turn has to let the buffer empty first. Bounded so a stalled pacer fails the
+    assertion that follows rather than hanging the suite.
+    """
+    deadline = time.monotonic() + limit
+    while block.source != source and time.monotonic() < deadline:
+        await pilot.pause(tui._TICK)
+
+
 async def _drive(agent, deps, prompt: str) -> str:
     """Run one turn headless and return the transcript text.
 
@@ -71,8 +102,7 @@ async def _drive(agent, deps, prompt: str) -> str:
         await pilot.pause()  # let compose() mount the widgets
         await app._execute(prompt)
         await pilot.pause()
-        log = app.query_one("#transcript", RichLog)
-        return "\n".join(strip.text for strip in log.lines)
+        return _transcript_text(app)
 
 
 # --- tests -------------------------------------------------------------------
@@ -111,7 +141,7 @@ async def test_textarea_ctrl_enter_submits_exact_multiline_prompt(tmp_path):
     async def execute(prompt: str) -> None:
         prompts.append(prompt)
 
-    app._execute = execute
+    app._execute = execute  # type: ignore
     async with app.run_test(size=(80, 24)) as pilot:
         await pilot.pause()
         editor = app.query_one("#prompt", TextArea)
@@ -123,8 +153,14 @@ async def test_textarea_ctrl_enter_submits_exact_multiline_prompt(tmp_path):
     assert prompts == ["first line\n\n  second line  "]
 
 
-async def test_tui_renders_markdown_live_and_in_the_transcript(tmp_path):
-    """Assistant prose is markdown: rendered while it streams and once it lands."""
+async def test_streamed_prose_stays_where_it_rendered(tmp_path):
+    """The live render and the durable record are one widget, so the turn end moves nothing.
+
+    The layout this replaced streamed into a pane *below* the transcript and wrote the final
+    output into the log a second time, so the answer jumped into the box when the turn ended
+    and the box resized twice per turn. Against that code the region assertions fail (the
+    block sat a row past the transcript's bottom) and the text lands twice.
+    """
     deps = make_deps(tmp_path)
     streamed = asyncio.Event()
     release = asyncio.Event()
@@ -144,22 +180,120 @@ async def test_tui_renders_markdown_live_and_in_the_transcript(tmp_path):
             await streamed.wait()
             await pilot.pause()
 
-            live = app.query_one("#stream", Markdown)
+            column = app.query_one("#transcript", VerticalScroll)
+            block = column.query(Markdown).first()
             try:
-                assert live.source == source
-                assert live.display
+                await _paced_out(pilot, block, source)
+                assert block.source == source
+                mid_block = app.screen.find_widget(block).region
+                mid_column = app.screen.find_widget(column).region
+                assert mid_block in mid_column  # inside the bordered box, not under it
             finally:
                 release.set()
                 await task
+            await pilot.pause()
 
-            log = app.query_one("#transcript", RichLog)
-            text = "\n".join(strip.text for strip in log.lines)
-            # The live pane is reset once the turn ends; the transcript keeps the record.
-            assert not live.display
+            assert block.is_attached
+            assert app.screen.find_widget(block).region == mid_block  # no jump
+            assert app.screen.find_widget(column).region == mid_column  # no resize
+            text = _transcript_text(app)
 
-    assert "Heading" in text
+    assert text.count("Heading") == 1  # rendered once, not re-rendered at the end
     assert "# Heading" not in text  # rendered as a heading, not literal markdown
-    assert "• one" in text  # rendered as a bullet, not "- one"
+    assert "one" in text and "- one" not in text  # rendered as a bullet
+
+
+_ANSWER = (
+    "## Append-only event logs\n\nAn append-only log records every change as an immutable "
+    "fact, in the order it happened, so the log is the source of truth and every read model "
+    "is derived from it.\n\n- one write path assigns the offset\n- projections derive, they "
+    "never own\n"
+)
+
+
+async def test_prose_reaches_the_widget_a_frame_at_a_time(tmp_path, monkeypatch):
+    """A burst of deltas is released across frames, not written the moment it lands.
+
+    Token-sized deltas arrive in micro-bursts (measured 0.24ms apart at the median) while
+    Textual repaints at most every 16.7ms, so writing on arrival put a whole burst on screen
+    in one update — the half sentence at a time this fixes. Against that code every delta
+    reaches the widget immediately, so the flood lands in one or two frames and the
+    chars-per-frame assertion fails by an order of magnitude.
+    """
+    writes: list[tuple[float, int]] = []
+    original = MarkdownStream.write
+
+    async def spy(self, fragment: str) -> None:
+        writes.append((time.perf_counter(), len(fragment)))
+        await original(self, fragment)
+
+    monkeypatch.setattr(MarkdownStream, "write", spy)
+
+    deps = make_deps(tmp_path)
+    agent = build_agent(deps, model="test")
+    # Token-sized deltas yielded with no awaits between them: the flood case, and the worst
+    # arrival actually measured (a whole answer inside five frames).
+    steps: list[StreamItem] = [_ANSWER[i : i + 5] for i in range(0, len(_ANSWER), 5)]
+
+    with agent.override(model=_stream_from(steps)):
+        text = await _drive(agent, deps, "explain the log")
+
+    start = writes[0][0]
+    per_frame: dict[int, int] = {}
+    for at, size in writes:
+        frame = int((at - start) / tui._TICK)
+        per_frame[frame] = per_frame.get(frame, 0) + size
+
+    # Doubled to absorb timer jitter — one drain landing in a neighbour's frame must not
+    # fail the test. Still far below the ~230 characters the unpaced code puts in one frame.
+    ceiling = 2 * (max(tui._MIN_CHARS, ceil(len(_ANSWER) * tui._TICK / tui._MAX_LAG)))
+    assert max(per_frame.values()) <= ceiling
+    assert len(per_frame) > 20  # spread across frames, not dumped
+    assert sum(size for _, size in writes) == len(_ANSWER)  # nothing lost in the buffer
+    assert "append-only log records" in text
+
+
+async def test_prose_finishes_before_a_tool_call_is_logged(tmp_path, monkeypatch):
+    """Chrome waits for the prose to drain, or the rest of the answer grows above it.
+
+    Buffering introduced this: the tool line mounts *below* the prose block, so text released
+    after it appears higher up the column than a line logged earlier. Without the
+    ``_close_prose`` that precedes ``CallToolsNode`` the block is still partial here.
+    """
+    at_tool_call: list[str] = []
+    original_say = DeverinoTUI._say
+
+    def spy(self, line) -> None:
+        if str(line).startswith("⟡"):
+            block = self.query_one("#transcript", VerticalScroll).query(Markdown).first()
+            at_tool_call.append(block.source)
+        original_say(self, line)
+
+    monkeypatch.setattr(DeverinoTUI, "_say", spy)
+
+    deps = make_deps(tmp_path)
+    agent = build_agent(deps, model="test")
+
+    @agent.tool_plain
+    def ping() -> str:
+        """Return pong."""
+        return "pong"
+
+    called = {"made": False}
+
+    async def stream_fn(messages, info) -> AsyncIterator[StreamItem]:
+        if not called["made"]:
+            called["made"] = True
+            yield _ANSWER
+            yield {1: DeltaToolCall(name="ping", json_args="{}", tool_call_id="0")}
+        else:
+            yield "got pong"
+
+    with agent.override(model=FunctionModel(stream_function=stream_fn)):
+        text = await _drive(agent, deps, "ping please")
+
+    assert at_tool_call == [_ANSWER]
+    assert "pong" in text
 
 
 async def test_tui_shows_working_status_while_waiting_for_model(tmp_path):
@@ -209,8 +343,7 @@ async def test_tui_names_the_conversation_when_a_session_is_given(tmp_path):
     async with app.run_test(size=(80, 24)) as pilot:
         await pilot.pause()
         assert deps.blackboard.agent_memory.session_id == "conv-a"
-        log = app.query_one("#transcript", RichLog)
-        assert any("session: conv-a" in strip.text for strip in log.lines)
+        assert "session: conv-a" in _transcript_text(app)
 
     unnamed = make_deps(tmp_path)
     app = DeverinoTUI(build_agent(unnamed, model="test"), unnamed, label="test")
@@ -306,18 +439,64 @@ async def test_tui_renders_tool_call_and_result(tmp_path):
         else:
             yield "got pong"
 
+    app = DeverinoTUI(agent, deps, label="test")
     with agent.override(model=FunctionModel(stream_function=stream_fn)):
-        text = await _drive(agent, deps, "ping please")
+        async with app.run_test(size=(80, 24)) as pilot:
+            await pilot.pause()
+            await app._execute("ping please")
+            await pilot.pause()
+            text = _transcript_text(app)
+            assert len(app.query(Collapsible)) == 0
 
     assert "ping" in text  # tool-call line
     assert "pong" in text  # tool-result line
     assert "got pong" in text  # final output
 
 
+async def test_tui_collapses_large_tool_result_with_unicode_byte_size(tmp_path):
+    payload = "λ" * 300
+    deps = make_deps(tmp_path)
+    agent = build_agent(deps, model="test")
+
+    @agent.tool_plain
+    def read_large_fixture() -> str:
+        """Return a result large enough to collapse."""
+        return payload
+
+    call = {"made": False}
+
+    async def stream_fn(messages, info) -> AsyncIterator[StreamItem]:
+        if not call["made"]:
+            call["made"] = True
+            yield {0: DeltaToolCall(name="read_large_fixture", json_args="{}", tool_call_id="0")}
+        else:
+            yield "done"
+
+    app = DeverinoTUI(agent, deps, label="test")
+    with agent.override(model=FunctionModel(stream_function=stream_fn)):
+        async with app.run_test(size=(100, 30)) as pilot:
+            await pilot.pause()
+            await app._execute("read the fixture")
+            await pilot.pause()
+
+            result = app.query_one(Collapsible)
+            assert result.collapsed
+            assert not result.query_one("Contents").display
+            assert result.title.startswith("↳ read_large_fixture · 0.6 KiB · 1 line · ")
+            assert result.title.endswith("…")
+
+            result.query_one("CollapsibleTitle").focus()
+            await pilot.press("enter")
+            assert not result.collapsed
+            assert result.query_one("Contents").display
+            assert payload in _transcript_text(app)
+
+
 async def test_model_selector_offers_only_configured_providers(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "azure_openai_base_url", "https://example.openai.azure.com")
     monkeypatch.setattr(settings, "azure_openai_api_key", "azure-key")
     monkeypatch.setattr(settings, "azure_openai_deployment", "gpt-5.1")
+    monkeypatch.setattr(settings, "azure_deepseek_deployment", "DeepSeek-V4-Flash")
     monkeypatch.setattr(settings, "anthropic_api_key", "anthropic-key")
     monkeypatch.setattr(settings, "anthropic_model", "claude-opus-4-5")
 
@@ -335,8 +514,13 @@ async def test_model_selector_offers_only_configured_providers(tmp_path, monkeyp
                 if isinstance(value, str)
             ]
 
-    assert await labels() == ["azure:gpt-5.1", "claude-opus-4-5"]
+    assert await labels() == [
+        "azure:gpt-5.1",
+        "azure:DeepSeek-V4-Flash",
+        "claude-opus-4-5",
+    ]
 
+    monkeypatch.setattr(settings, "azure_deepseek_deployment", "")
     monkeypatch.setattr(settings, "anthropic_api_key", "")
     assert await labels() == ["azure:gpt-5.1"]
 
@@ -362,8 +546,7 @@ async def test_selecting_a_model_routes_the_next_turn_to_it(tmp_path, monkeypatc
         await pilot.pause()
         await app._execute("hi")
         await pilot.pause()
-        log = app.query_one("#transcript", RichLog)
-        text = "\n".join(strip.text for strip in log.lines)
+        text = _transcript_text(app)
 
     assert "from the selection" in text
     assert "from the built-in model" not in text
@@ -413,10 +596,10 @@ def _mouse_down(region: Region) -> events.MouseDown:
     )
 
 
-async def test_a_click_on_a_block_that_left_the_live_pane_does_not_crash(tmp_path):
+async def test_a_click_on_a_block_that_left_the_prose_stream_does_not_crash(tmp_path):
     """Textual 8.2.8 dereferences a detached widget's parent on mouse-down.
 
-    The live markdown pane removes and mounts block widgets on every delta, and the
+    A streaming prose block replaces and mounts block widgets on every delta, and the
     compositor map outlives the DOM by a frame, so the widget under the cursor can already
     be detached. Without :class:`~deverino_v2.tui._SelectionSafeScreen` this raises
     ``AttributeError: 'NoneType' object has no attribute 'region'`` out of
@@ -439,11 +622,12 @@ async def test_a_click_on_a_block_that_left_the_live_pane_does_not_crash(tmp_pat
         assert app.screen._select_state is not None
         app.screen.clear_selection()
 
+        prose = app.query_one("#transcript", VerticalScroll).query(Markdown).first()
         block._detach()  # exactly what App._unregister does when a block is removed
         try:
             app.screen._forward_event(_mouse_down(region))
         finally:
-            block._attach(app.query_one("#stream", Markdown))  # keep teardown clean
+            block._attach(prose)  # keep teardown clean
         assert app.screen._select_state is None
 
         await app._live_clear()  # stop the MarkdownStream task before the app closes

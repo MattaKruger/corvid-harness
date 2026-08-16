@@ -375,7 +375,7 @@ requires-dist = [
     { name = "alembic", specifier = ">=1.13.0" },
     { name = "asyncpg", specifier = ">=0.29.0" },
     { name = "pydantic-ai", specifier = ">=2.27.0" },
-    { name = "pydantic-ai-harness", specifier = ">=0.18.0" },
+    { name = "pydantic-ai-harness", specifier = ">=0.18.1" },
     { name = "pydantic-settings", specifier = ">=2.15.0" },
     { name = "pymupdf4llm", specifier = ">=0.0.17" },
     { name = "python-dotenv", specifier = ">=1.2.2" },
@@ -1526,16 +1526,16 @@ wheels = [
 
 [[package]]
 name = "pydantic-ai-harness"
-version = "0.18.0"
+version = "0.18.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "genai-prices" },
     { name = "httpx" },
     { name = "pydantic-ai-slim" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/8d/0c/5f3bce17fb048778cefe2c50fa39ab11f3b59fd9df76864543312e5e34ea/pydantic_ai_harness-0.18.0.tar.gz", hash = "sha256:71cd58ae79314e359c131238a4aa2f26899b1f85a01f72048ce61106ec6513f1", size = 1839408, upload-time = "2026-08-06T03:20:30.741Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/86/7d/781febbc5724c9563c667a93df060e0eba811d2f8c3b76a22f14369c926e/pydantic_ai_harness-0.18.1.tar.gz", hash = "sha256:a7cc6c5e584df6516c466cda98e9945bfacbd9b58dce0cd5ef61433fb0bdfd50", size = 1841092, upload-time = "2026-08-11T02:47:35.845Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/a2/9f/2c07716d5321bc3c7cccc3949de288ac1bd68975b5d49d040062cb4d43d8/pydantic_ai_harness-0.18.0-py3-none-any.whl", hash = "sha256:737d437d6198da59682f57256450198ea05a241e12321081596a25d437a51077", size = 617051, upload-time = "2026-08-06T03:20:28.561Z" },
+    { url = "https://files.pythonhosted.org/packages/12/c5/dc92bb8424399a93c40882e051574fdc6d0ecbbd6edd94ab572afbc95bf8/pydantic_ai_harness-0.18.1-py3-none-any.whl", hash = "sha256:9eeae7147f36e85c804d48624b832e1e3346c02aba1d7bb8f1d455f8f70b44c5", size = 618164, upload-time = "2026-08-11T02:47:33.878Z" },
 ]
 
 [[package]]
