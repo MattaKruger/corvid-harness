@@ -18,7 +18,7 @@ from __future__ import annotations
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Literal, TypeVar
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -54,10 +54,9 @@ class EventEnvelope:
 # --- Registry ----------------------------------------------------------------
 
 EVENT_REGISTRY: dict[str, type[BaseEvent]] = {}
-_EventClass = TypeVar("_EventClass", bound=type[BaseEvent])
 
 
-def register_event(cls: _EventClass) -> _EventClass:
+def register_event[EventClassT: type[BaseEvent]](cls: EventClassT) -> EventClassT:
     """Register an event subclass by its ``type`` discriminator default."""
     default = cls.model_fields["type"].default
     if not isinstance(default, str):

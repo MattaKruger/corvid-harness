@@ -16,6 +16,7 @@ from the event log on restart.
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
+
 from ..events.base import StateSection
 
 _LIST_SECTIONS: tuple[StateSection, ...] = (
