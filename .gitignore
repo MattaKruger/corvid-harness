@@ -23,3 +23,4 @@ evaluation/pool.jsonl
 evaluation/run_*.jsonl
 
 .worktrees/
+.superpowers/

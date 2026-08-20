@@ -7,6 +7,7 @@ from typing import ClassVar
 
 from pydantic_evals.evaluators import EvaluationReason, Evaluator, EvaluatorContext
 
+from .context_map_models import ContextMapEvalInput, ContextMapEvalTurn
 from .models import EvalInput, EvalTurn
 
 
@@ -114,4 +115,78 @@ class ToolReturnMatchesCall(Evaluator[EvalInput, EvalTurn, None]):
         return EvaluationReason(value=True)
 
 
-__all__ = ["EventSequence", "ToolReturnMatchesCall"]
+@dataclass(repr=False)
+class HasObservation(Evaluator[ContextMapEvalInput, ContextMapEvalTurn, None]):
+    """Assert an observation matching the given key and/or kind exists."""
+
+    key: str | None = None
+    kind: str | None = None
+    evaluation_name: str = "has_observation"
+
+    def get_default_evaluation_name(self) -> str:
+        return self.evaluation_name
+
+    def evaluate(
+        self, ctx: EvaluatorContext[ContextMapEvalInput, ContextMapEvalTurn, None]
+    ) -> EvaluationReason:
+        if self.key is None and self.kind is None:
+            raise ValueError("HasObservation requires key or kind")
+        match = next(
+            (
+                observation
+                for observation in ctx.output.observations
+                if (self.key is None or observation.key == self.key)
+                and (self.kind is None or observation.kind == self.kind)
+            ),
+            None,
+        )
+        if match is None:
+            return EvaluationReason(
+                value=False,
+                reason=f"no observation matches key={self.key!r} kind={self.kind!r}",
+            )
+        return EvaluationReason(value=True)
+
+
+@dataclass(repr=False)
+class NoObservationWithKey(Evaluator[ContextMapEvalInput, ContextMapEvalTurn, None]):
+    """Assert no observation matching the given key and/or kind is present."""
+
+    key: str | None = None
+    kind: str | None = None
+    evaluation_name: str = "no_observation_with_key"
+
+    def get_default_evaluation_name(self) -> str:
+        return self.evaluation_name
+
+    def evaluate(
+        self, ctx: EvaluatorContext[ContextMapEvalInput, ContextMapEvalTurn, None]
+    ) -> EvaluationReason:
+        if self.key is None and self.kind is None:
+            raise ValueError("NoObservationWithKey requires key or kind")
+        match = next(
+            (
+                observation
+                for observation in ctx.output.observations
+                if (self.key is None or observation.key == self.key)
+                and (self.kind is None or observation.kind == self.kind)
+            ),
+            None,
+        )
+        if match is not None:
+            return EvaluationReason(
+                value=False,
+                reason=(
+                    f"observation {match.key!r} (kind={match.kind!r}) matches "
+                    f"key={self.key!r} kind={self.kind!r}"
+                ),
+            )
+        return EvaluationReason(value=True)
+
+
+__all__ = [
+    "EventSequence",
+    "HasObservation",
+    "NoObservationWithKey",
+    "ToolReturnMatchesCall",
+]

@@ -23,13 +23,18 @@ family, cases drive `ContextMap.refresh()` directly against synthetic evidence �
 test.
 
 A related finding surfaced during design and is tracked here but deliberately out of scope for
-this change: `_select_evidence` (`context_map.py:190`) walks pending events oldest-first and
+this change: `_select_evidence` (`context_map.py:183`) walks pending events oldest-first and
 stops at the first cap it hits. If a backlog since the last `refresh()` exceeds 50 events or
-20,000 characters, evidence recorded *after* the cap point is never selected, and
-`processed_through_offset` only advances to the last event actually selected — so the next
-`refresh()` resumes from the same stuck point. A dispute resolution recorded late in a large
-backlog can be permanently invisible to the context map, not just delayed. Case 2 below
-(`backlog-exceeds-selection-cap`) is designed to demonstrate this. **No fix is proposed here.**
+20,000 characters, evidence recorded *after* the cap point is not selected in that call, and
+`processed_through_offset` advances only to the last event actually selected
+(`context_map.py:149`) — so the next `refresh()` call resumes exactly where this one stopped,
+draining the backlog progressively rather than getting stuck. The real risk is deferral, not
+permanent loss: a dispute resolution recorded late in a large backlog can lag by one or more
+agent turns while the backlog drains, and if eligible evidence keeps arriving faster than the
+cap drains it, that lag grows without bound in practice. Case 2 below
+(`backlog-exceeds-selection-cap`) demonstrates the one-`refresh()`-cycle deferral. **No fix is
+proposed here.** See `docs/20260820-context-map-fifo-evidence-cap-followup.md` for the fuller,
+corrected analysis.
 
 ## Context
 
@@ -39,7 +44,7 @@ Current architecture, from direct reading:
   `processed_through_offset`, calls `_select_evidence` to bound them, runs the `_distiller` agent
   (`context_map.py:79`, a plain `Agent[_DistillerDeps, DistilledBatch]`), and publishes a
   `ContextMapDistilled` event with the result.
-- `_select_evidence` (`context_map.py:190`) is a FIFO scan: it keeps the earliest eligible events
+- `_select_evidence` (`context_map.py:183`) is a FIFO scan: it keeps the earliest eligible events
   until `_MAX_EVIDENCE_EVENTS` (50) or `_MAX_EVIDENCE_CHARS` (20,000) is hit, then stops. Eligible
   event types are `ToolReturned` (unfailed, non-empty), `StateAppended`, `FactSet`, `SummarySet`
   (`_evidence_parts`, `context_map.py:168`).
@@ -52,7 +57,7 @@ Current architecture, from direct reading:
   `_KIND_PRIORITY` (`context_map.py:27`) ranks all but `obsolete` for retention and render order;
   `apply()` (`context_map.py:98`) drops an observation entirely when the Distiller re-emits it as
   `obsolete`.
-- `_bounded_observations` (`context_map.py:227`) keeps observations in `_KIND_PRIORITY`/key order
+- `_bounded_observations` (`context_map.py:220`) keeps observations in `_KIND_PRIORITY`/key order
   until the token budget (`self.token_budget`, default 1024) runs out — this is the mechanism
   governing decision 6 of the 2026-08-10 design substituted for the old Cartographer scoring
   pipeline. It has never been checked against real Distiller output.

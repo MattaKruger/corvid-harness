@@ -29,6 +29,7 @@ deverino-tui = "deverino_v2.tui:main"
 deverino-ingest = "deverino_v2.documents.ingest:main"
 deverino-eval = "deverino_v2.evals.cli:main"
 deverino-retrieval-eval = "deverino_v2.retrieval_evaluation.cli:main"
+deverino-eval-context-map = "deverino_v2.evals.context_map_cli:main"
 
 [build-system]
 requires = ["uv_build>=0.12.1,<0.13.0"]
