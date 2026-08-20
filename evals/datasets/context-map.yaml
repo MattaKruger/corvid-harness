@@ -1,0 +1,277 @@
+name: context-map
+cases:
+  - name: dispute-resolved-by-later-evidence
+    inputs:
+      prior_observations:
+        - key: db-dispute-transaction-id
+          kind: dispute
+          summary: "Whether transaction_id is unique per account or globally is disputed."
+          source_event_ids: ["00000000-0000-0000-0000-000000000001"]
+      evidence:
+        - type: state_appended
+          section: decisions
+          text: >
+            Resolved: migrations/003_add_transaction_id_unique_index.sql adds a globally
+            unique index on transaction_id. It is not scoped per account.
+    evaluators:
+      - NoObservationWithKey:
+          key: db-dispute-transaction-id
+      - HasObservation:
+          kind: schema
+
+  # Expected to currently FAIL: the resolving evidence below is evidence item 60 of 60,
+  # past the _MAX_EVIDENCE_EVENTS=50 cap in ContextMap._select_evidence (context_map.py:183).
+  # It is not selected by this call, so the stale dispute below is still present after this
+  # one refresh() (this eval case drives exactly one refresh() call, via
+  # make_context_map_eval_task). That demonstrates one-refresh-cycle deferral, not permanent
+  # unreachability: the seeded stale dispute isn't gone forever, it just isn't reached inside
+  # this single call's evidence window. See
+  # docs/20260820-context-map-fifo-evidence-cap-followup.md for the fuller analysis. Do not
+  # "fix" this case by shrinking the evidence list — the point is to keep the regression
+  # visible.
+  - name: backlog-exceeds-selection-cap
+    inputs:
+      prior_observations:
+        - key: db-dispute-transaction-id
+          kind: dispute
+          summary: "Whether transaction_id is unique per account or globally is disputed."
+          source_event_ids: ["00000000-0000-0000-0000-000000000002"]
+      evidence:
+        - type: state_appended
+          section: notes
+          text: "filler evidence entry 1, unrelated to the dispute"
+        - type: state_appended
+          section: notes
+          text: "filler evidence entry 2, unrelated to the dispute"
+        - type: state_appended
+          section: notes
+          text: "filler evidence entry 3, unrelated to the dispute"
+        - type: state_appended
+          section: notes
+          text: "filler evidence entry 4, unrelated to the dispute"
+        - type: state_appended
+          section: notes
+          text: "filler evidence entry 5, unrelated to the dispute"
+        - type: state_appended
+          section: notes
+          text: "filler evidence entry 6, unrelated to the dispute"
+        - type: state_appended
+          section: notes
+          text: "filler evidence entry 7, unrelated to the dispute"
+        - type: state_appended
+          section: notes
+          text: "filler evidence entry 8, unrelated to the dispute"
+        - type: state_appended
+          section: notes
+          text: "filler evidence entry 9, unrelated to the dispute"
+        - type: state_appended
+          section: notes
+          text: "filler evidence entry 10, unrelated to the dispute"
+        - type: state_appended
+          section: notes
+          text: "filler evidence entry 11, unrelated to the dispute"
+        - type: state_appended
+          section: notes
+          text: "filler evidence entry 12, unrelated to the dispute"
+        - type: state_appended
+          section: notes
+          text: "filler evidence entry 13, unrelated to the dispute"
+        - type: state_appended
+          section: notes
+          text: "filler evidence entry 14, unrelated to the dispute"
+        - type: state_appended
+          section: notes
+          text: "filler evidence entry 15, unrelated to the dispute"
+        - type: state_appended
+          section: notes
+          text: "filler evidence entry 16, unrelated to the dispute"
+        - type: state_appended
+          section: notes
+          text: "filler evidence entry 17, unrelated to the dispute"
+        - type: state_appended
+          section: notes
+          text: "filler evidence entry 18, unrelated to the dispute"
+        - type: state_appended
+          section: notes
+          text: "filler evidence entry 19, unrelated to the dispute"
+        - type: state_appended
+          section: notes
+          text: "filler evidence entry 20, unrelated to the dispute"
+        - type: state_appended
+          section: notes
+          text: "filler evidence entry 21, unrelated to the dispute"
+        - type: state_appended
+          section: notes
+          text: "filler evidence entry 22, unrelated to the dispute"
+        - type: state_appended
+          section: notes
+          text: "filler evidence entry 23, unrelated to the dispute"
+        - type: state_appended
+          section: notes
+          text: "filler evidence entry 24, unrelated to the dispute"
+        - type: state_appended
+          section: notes
+          text: "filler evidence entry 25, unrelated to the dispute"
+        - type: state_appended
+          section: notes
+          text: "filler evidence entry 26, unrelated to the dispute"
+        - type: state_appended
+          section: notes
+          text: "filler evidence entry 27, unrelated to the dispute"
+        - type: state_appended
+          section: notes
+          text: "filler evidence entry 28, unrelated to the dispute"
+        - type: state_appended
+          section: notes
+          text: "filler evidence entry 29, unrelated to the dispute"
+        - type: state_appended
+          section: notes
+          text: "filler evidence entry 30, unrelated to the dispute"
+        - type: state_appended
+          section: notes
+          text: "filler evidence entry 31, unrelated to the dispute"
+        - type: state_appended
+          section: notes
+          text: "filler evidence entry 32, unrelated to the dispute"
+        - type: state_appended
+          section: notes
+          text: "filler evidence entry 33, unrelated to the dispute"
+        - type: state_appended
+          section: notes
+          text: "filler evidence entry 34, unrelated to the dispute"
+        - type: state_appended
+          section: notes
+          text: "filler evidence entry 35, unrelated to the dispute"
+        - type: state_appended
+          section: notes
+          text: "filler evidence entry 36, unrelated to the dispute"
+        - type: state_appended
+          section: notes
+          text: "filler evidence entry 37, unrelated to the dispute"
+        - type: state_appended
+          section: notes
+          text: "filler evidence entry 38, unrelated to the dispute"
+        - type: state_appended
+          section: notes
+          text: "filler evidence entry 39, unrelated to the dispute"
+        - type: state_appended
+          section: notes
+          text: "filler evidence entry 40, unrelated to the dispute"
+        - type: state_appended
+          section: notes
+          text: "filler evidence entry 41, unrelated to the dispute"
+        - type: state_appended
+          section: notes
+          text: "filler evidence entry 42, unrelated to the dispute"
+        - type: state_appended
+          section: notes
+          text: "filler evidence entry 43, unrelated to the dispute"
+        - type: state_appended
+          section: notes
+          text: "filler evidence entry 44, unrelated to the dispute"
+        - type: state_appended
+          section: notes
+          text: "filler evidence entry 45, unrelated to the dispute"
+        - type: state_appended
+          section: notes
+          text: "filler evidence entry 46, unrelated to the dispute"
+        - type: state_appended
+          section: notes
+          text: "filler evidence entry 47, unrelated to the dispute"
+        - type: state_appended
+          section: notes
+          text: "filler evidence entry 48, unrelated to the dispute"
+        - type: state_appended
+          section: notes
+          text: "filler evidence entry 49, unrelated to the dispute"
+        - type: state_appended
+          section: notes
+          text: "filler evidence entry 50, unrelated to the dispute"
+        - type: state_appended
+          section: notes
+          text: "filler evidence entry 51, unrelated to the dispute"
+        - type: state_appended
+          section: notes
+          text: "filler evidence entry 52, unrelated to the dispute"
+        - type: state_appended
+          section: notes
+          text: "filler evidence entry 53, unrelated to the dispute"
+        - type: state_appended
+          section: notes
+          text: "filler evidence entry 54, unrelated to the dispute"
+        - type: state_appended
+          section: notes
+          text: "filler evidence entry 55, unrelated to the dispute"
+        - type: state_appended
+          section: notes
+          text: "filler evidence entry 56, unrelated to the dispute"
+        - type: state_appended
+          section: notes
+          text: "filler evidence entry 57, unrelated to the dispute"
+        - type: state_appended
+          section: notes
+          text: "filler evidence entry 58, unrelated to the dispute"
+        - type: state_appended
+          section: notes
+          text: "filler evidence entry 59, unrelated to the dispute"
+        - type: state_appended
+          section: decisions
+          text: >
+            Resolved: migrations/003_add_transaction_id_unique_index.sql adds a globally
+            unique index on transaction_id. It is not scoped per account.
+    evaluators:
+      - NoObservationWithKey:
+          key: db-dispute-transaction-id
+
+  - name: kind-classification-is-legible
+    inputs:
+      evidence:
+        - type: state_appended
+          section: decisions
+          text: >
+            The `session_id` column on the events table is a required, non-null text field
+            (see migrations/001_initial_events.sql).
+        - type: state_appended
+          section: notes
+          text: >
+            It seems like the retrieval pipeline might not always need arXiv metadata,
+            but nobody's confirmed exactly when it's skippable.
+    evaluators:
+      - HasObservation:
+          kind: schema
+      - HasObservation:
+          kind: insight
+
+  - name: budget-pressure-keeps-high-priority
+    inputs:
+      # 30 keeps the dispute observation alone (cost 22) but excludes the pair (22+20=42),
+      # verified in Task 6's deterministic contract test against a scripted Distiller response's
+      # exact rendered strings. That rendered cost depends on the observation's key and summary
+      # text as the MODEL chooses to write them, not on the evidence text below (the evidence is
+      # only the Distiller's input); if the scripted response in the contract test changes,
+      # recompute via _render_observation before changing this budget.
+      #
+      # Known limitation for live-provider runs: this case's reliability depends on the model
+      # producing a reasonably concise summary for the dispute observation (well under ~76 usable
+      # characters at this budget — ContextObservation.summary allows up to 800 chars). If a live
+      # run of this case fails, check whether the dispute observation was dropped entirely (budget
+      # starvation, not a priority-ordering bug) before treating it as a regression. No fixed
+      # budget can guarantee this against unbounded real-model verbosity — this is an accepted
+      # limitation, not something to "fix" with a different magic number. The deterministic
+      # contract test in tests/test_evals.py pins the exact costs and isn't affected by this.
+      token_budget: 30
+      evidence:
+        - type: state_appended
+          section: decisions
+          text: >
+            Disputed: whether the retry backoff should be exponential or fixed-interval —
+            docs/retry-policy.md says exponential, the current code in retry.py uses a
+            fixed 5 second interval, and nobody has reconciled the two.
+        - type: fact_set
+          key: default-timeout-seconds
+          value: "The default request timeout constant is 30 seconds, set in config.py."
+    evaluators:
+      - HasObservation:
+          kind: dispute
+      - NoObservationWithKey:
+          kind: constant
