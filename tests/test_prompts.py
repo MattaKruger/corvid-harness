@@ -118,7 +118,9 @@ def test_duplicate_tool_call_is_refused(tmp_path):
     def model(messages, info):
         if step["i"] < 2:
             step["i"] += 1
-            return ModelResponse(parts=[ToolCallPart(tool_name="list_directory", args={"path": "."})])
+            return ModelResponse(
+                parts=[ToolCallPart(tool_name="list_directory", args={"path": "."})]
+            )
         return ModelResponse(parts=[TextPart(content="done")])
 
     with agent.override(model=FunctionModel(model)):
@@ -188,7 +190,9 @@ def test_policy_resets_between_runs(tmp_path):
             for p in getattr(m, "parts", [])
         )
         if not has_return:
-            return ModelResponse(parts=[ToolCallPart(tool_name="list_directory", args={"path": "."})])
+            return ModelResponse(
+                parts=[ToolCallPart(tool_name="list_directory", args={"path": "."})]
+            )
         return ModelResponse(parts=[TextPart(content="done")])
 
     with agent.override(model=FunctionModel(call_once_then_done)):
@@ -232,7 +236,9 @@ def test_state_block_is_dynamic_across_repl_turns(tmp_path):
             return ModelResponse(parts=[TextPart(content='{"observations": []}')])
         turn["i"] += 1
         if turn["i"] == 1:
-            return ModelResponse(parts=[ToolCallPart(tool_name="list_directory", args={"path": "."})])
+            return ModelResponse(
+                parts=[ToolCallPart(tool_name="list_directory", args={"path": "."})]
+            )
         return ModelResponse(parts=[TextPart(content="done")])
 
     def state_count(result) -> int | None:

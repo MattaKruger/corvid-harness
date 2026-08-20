@@ -441,8 +441,10 @@ async def test_repo_read_child_receives_only_read_tools(tmp_path):
     )
 
     assert output.status == "completed"
-    assert seen_tool_names == [{"list_directory", "find_files", "read_file", "search_files"},
-                               {"list_directory", "find_files", "read_file", "search_files"}]
+    assert seen_tool_names == [
+        {"list_directory", "find_files", "read_file", "search_files"},
+        {"list_directory", "find_files", "read_file", "search_files"},
+    ]
 
 
 async def test_context_only_child_has_no_function_tools(tmp_path):
@@ -490,6 +492,7 @@ agent: Agent[DelegatedDeps, DelegatedTaskOutput] = Agent(
     tools=tools,
     retries={"tools": 0, "output": 1},
 )
+
 
 @agent.output_validator
 def enforce_serialized_output(
@@ -559,7 +562,9 @@ async def test_delegate_task_rejects_escalating_access_without_model_call(tmp_pa
         called = True
         raise AssertionError("a denied delegation must not create a child")
 
-    monkeypatch.setattr("deverino_v2.skills.system_skills.delegate_task.skill.run_delegated_agent", unexpected_run)
+    monkeypatch.setattr(
+        "deverino_v2.skills.system_skills.delegate_task.skill.run_delegated_agent", unexpected_run
+    )
     result = await execute(
         _delegate_ctx(make_deps(tmp_path)),
         {"persona": "unknown", "objective": "inspect", "access": "repo_read", "use_mock": True},

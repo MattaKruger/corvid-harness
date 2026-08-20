@@ -7,7 +7,13 @@ import asyncio
 import pytest
 from pydantic import ValidationError
 from pydantic_ai import ModelResponse, TextContent, TextPart
-from pydantic_ai.messages import ModelRequest, ToolCallPart, ToolReturnPart, UserPromptPart
+from pydantic_ai.messages import (
+    ModelMessage,
+    ModelRequest,
+    ToolCallPart,
+    ToolReturnPart,
+    UserPromptPart,
+)
 from pydantic_ai.models.function import FunctionModel
 from pydantic_ai.usage import RunUsage
 from pydantic_ai_harness.compaction import (
@@ -82,12 +88,9 @@ def test_primary_agent_registers_configured_tiered_compaction(tmp_path, monkeypa
     assert compactor.tiers[1].incremental is True
 
 
-
 def _message_text(messages) -> str:
     return "\n".join(
-        str(getattr(part, "content", ""))
-        for message in messages
-        for part in message.parts
+        str(getattr(part, "content", "")) for message in messages for part in message.parts
     )
 
 
@@ -289,7 +292,7 @@ def test_manual_compaction_leaves_short_history_unchanged():
         calls += 1
         return ModelResponse(parts=[TextPart(content="unexpected")])
 
-    history = [ModelRequest(parts=[UserPromptPart(content="short")])]
+    history: list[ModelMessage] = [ModelRequest(parts=[UserPromptPart(content="short")])]
     usage = RunUsage()
 
     compacted = asyncio.run(

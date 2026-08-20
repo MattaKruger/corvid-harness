@@ -201,6 +201,23 @@ def test_chunk_document_carries_title_and_provenance():
     text = embedding_input(chunks[0])
     assert text.startswith(f"Title: {paper.title}\nSection: Method\nContent: ")
 
+    assert chunks[0].chunking_version == "2"
+
+
+def test_chunk_document_replaces_vespa_incompatible_noncharacters():
+    paper = _paper()
+    parsed = ParsedDocument(
+        paper_id=paper.paper_id,
+        version=paper.version,
+        sections=(Section(path="Method", text="before\uffffafter\ufffebeyond"),),
+        parser="pymupdf4llm",
+        parser_version=PARSER_VERSION,
+    )
+
+    chunk = chunk_document(parsed, paper)[0]
+
+    assert chunk.text == "before\ufffdafter\ufffdbeyond"
+
 
 def test_chunk_document_splits_an_oversized_section_and_keeps_its_path():
     paper = _paper()

@@ -57,9 +57,7 @@ def test_context_observation_contract_and_distilled_cap():
             processed_through_offset=0,
         )
     with pytest.raises(ValidationError):
-        ContextMapDistilled(
-            session_id="s", observations=[], processed_through_offset=-1
-        )
+        ContextMapDistilled(session_id="s", observations=[], processed_through_offset=-1)
 
 
 async def test_bus_stamps_unscoped_events_without_mutating_them():

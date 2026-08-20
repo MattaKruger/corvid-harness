@@ -73,9 +73,7 @@ async def execute(ctx: SkillContext, arguments: dict[str, Any]) -> str:
                 custom_output_args={
                     "status": "completed",
                     "summary": f"Mock synthesis for: {objective}.",
-                    "artifacts": {
-                        "limitations": "Mock mode uses deterministic TestModel output."
-                    },
+                    "artifacts": {"limitations": "Mock mode uses deterministic TestModel output."},
                 }
             )
         else:
@@ -117,4 +115,3 @@ def _load_persona(ctx: SkillContext, persona: str) -> str:
     """Load a persona body, retaining the legacy inline fallback."""
     resolved_persona = resolve_persona(ctx.workspace, persona)
     return resolved_persona.body if resolved_persona is not None else _DEFAULT_PERSONA
-

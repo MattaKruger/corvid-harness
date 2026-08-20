@@ -236,8 +236,10 @@ def append(self, section: StateSection, text: str) -> StatePayload:
         raise ValueError(f"unknown state section: {section!r}")
     return replace(self, **{section: [*getattr(self, section), text]})
 
+
 def set_fact(self, key: str, value: str) -> StatePayload:
     return replace(self, facts={**self.facts, key: value})
+
 
 def set_summary(self, summary: str) -> StatePayload:
     return replace(self, summary=summary)
@@ -418,7 +420,7 @@ Expected: PASS; this is a deletion refactor whose replacement API already exists
 Delete `_read_skill_tool()` and `_list_personas_tool()`. Build the capability with:
 
 ```python
-tools=[*registry.build_tools(), Tool(read_skill), Tool(list_personas)]
+tools = [*registry.build_tools(), Tool(read_skill), Tool(list_personas)]
 ```
 
 - [ ] **Step 5: Verify**

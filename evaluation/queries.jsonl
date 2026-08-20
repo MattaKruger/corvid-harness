@@ -1,5 +1,0 @@
-{"query_id": "q1", "text": "how does hybrid ranking compare to BM25 on paraphrased queries"}
-{"query_id": "q2", "text": "section-aware chunking for scientific papers"}
-{"query_id": "q3", "text": "embedding model choice for dense retrieval over abstracts"}
-{"query_id": "q4", "text": "evaluating recall at k for a fixed research corpus"}
-{"query_id": "q5", "text": "extracting text from multi-column PDF layouts"}

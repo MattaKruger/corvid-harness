@@ -133,9 +133,9 @@ def _write_skill(root: Path, name: str, *, type: str = "skill", **extra: str) ->
     lines: list[str] = []
     for k, v in fields.items():
         if k in _RAW:
-            lines.append(f"{k}: {v}")          # pass through YAML literals verbatim
+            lines.append(f"{k}: {v}")  # pass through YAML literals verbatim
         else:
-            lines.append(f'{k}: {v!r}')           # quote strings (bool-gotcha guard)
+            lines.append(f"{k}: {v!r}")  # quote strings (bool-gotcha guard)
     fm = "\n".join(lines)
     skill_dir.joinpath("SKILL.md").write_text(f"---\n{fm}\n---\nbody for {name}\n")
     return skill_dir
@@ -408,9 +408,7 @@ def test_skill_execution_end_to_end(tmp_path: Path):
                 parts=[ToolCallPart(tool_name="load_capability", args={"id": "skills"})]
             )
         if step["i"] == 2:
-            return ModelResponse(
-                parts=[ToolCallPart(tool_name="echo", args={"message": "hello"})]
-            )
+            return ModelResponse(parts=[ToolCallPart(tool_name="echo", args={"message": "hello"})])
         return ModelResponse(parts=[TextPart(content="done")])
 
     with agent.override(model=FunctionModel(model)):
@@ -419,7 +417,8 @@ def test_skill_execution_end_to_end(tmp_path: Path):
     assert result.output == "done"
     # The skill executed: its ToolReturned event carries the echoed content.
     tool_returns = [
-        e.event for e in deps.bus.store._events
+        e.event
+        for e in deps.bus.store._events
         if isinstance(e.event, ToolReturned) and e.event.tool_name == "echo"
     ]
     assert tool_returns, "echo skill produced no ToolReturned event"
@@ -451,15 +450,23 @@ def test_skill_execution_sync_execute_also_works(tmp_path: Path):
     async def model(messages, info):
         step["i"] += 1
         if step["i"] == 1:
-            return ModelResponse(parts=[ToolCallPart(tool_name="load_capability", args={"id": "skills"})])
+            return ModelResponse(
+                parts=[ToolCallPart(tool_name="load_capability", args={"id": "skills"})]
+            )
         if step["i"] == 2:
-            return ModelResponse(parts=[ToolCallPart(tool_name="sync_echo", args={"message": "hi"})])
+            return ModelResponse(
+                parts=[ToolCallPart(tool_name="sync_echo", args={"message": "hi"})]
+            )
         return ModelResponse(parts=[TextPart(content="ok")])
 
     with agent.override(model=FunctionModel(model)):
         agent.run_sync("go", deps=deps)
 
-    returns = [e.event for e in deps.bus.store._events if isinstance(e.event, ToolReturned) and e.event.tool_name == "sync_echo"]
+    returns = [
+        e.event
+        for e in deps.bus.store._events
+        if isinstance(e.event, ToolReturned) and e.event.tool_name == "sync_echo"
+    ]
     assert returns and "sync:hi" in returns[0].result
 
 
@@ -485,7 +492,9 @@ def test_skill_execution_receives_skill_context(tmp_path: Path):
     async def model(messages, info):
         step["i"] += 1
         if step["i"] == 1:
-            return ModelResponse(parts=[ToolCallPart(tool_name="load_capability", args={"id": "skills"})])
+            return ModelResponse(
+                parts=[ToolCallPart(tool_name="load_capability", args={"id": "skills"})]
+            )
         if step["i"] == 2:
             return ModelResponse(parts=[ToolCallPart(tool_name="probe", args={"q": "x"})])
         return ModelResponse(parts=[TextPart(content="ok")])
@@ -493,7 +502,11 @@ def test_skill_execution_receives_skill_context(tmp_path: Path):
     with agent.override(model=FunctionModel(model)):
         agent.run_sync("go", deps=deps)
 
-    returns = [e.event for e in deps.bus.store._events if isinstance(e.event, ToolReturned) and e.event.tool_name == "probe"]
+    returns = [
+        e.event
+        for e in deps.bus.store._events
+        if isinstance(e.event, ToolReturned) and e.event.tool_name == "probe"
+    ]
     assert returns
     # workspace is the tmp_path; run_id is a non-empty uuid string.
     assert f"ws={tmp_path.name}" in returns[0].result
@@ -536,9 +549,13 @@ def _run_agent_memory_skill(tmp_path: Path, permissions: str):
     async def model(messages, info):
         step["i"] += 1
         if step["i"] == 1:
-            return ModelResponse(parts=[ToolCallPart(tool_name="load_capability", args={"id": "skills"})])
+            return ModelResponse(
+                parts=[ToolCallPart(tool_name="load_capability", args={"id": "skills"})]
+            )
         if step["i"] == 2:
-            return ModelResponse(parts=[ToolCallPart(tool_name="remember", args={"content": "use uv"})])
+            return ModelResponse(
+                parts=[ToolCallPart(tool_name="remember", args={"content": "use uv"})]
+            )
         return ModelResponse(parts=[TextPart(content="ok")])
 
     with agent.override(model=FunctionModel(model)):
@@ -602,7 +619,9 @@ def test_duplicate_skill_call_is_refused(tmp_path: Path):
     async def model(messages, info):
         step["i"] += 1
         if step["i"] == 1:
-            return ModelResponse(parts=[ToolCallPart(tool_name="load_capability", args={"id": "skills"})])
+            return ModelResponse(
+                parts=[ToolCallPart(tool_name="load_capability", args={"id": "skills"})]
+            )
         if step["i"] in (2, 3):
             # Same skill, same args twice → the second is refused by dedup.
             return ModelResponse(parts=[ToolCallPart(tool_name="echo", args={"message": "dup"})])
@@ -611,10 +630,14 @@ def test_duplicate_skill_call_is_refused(tmp_path: Path):
     with agent.override(model=FunctionModel(model)):
         agent.run_sync("echo twice", deps=deps)
 
-    returns = [e.event for e in deps.bus.store._events if isinstance(e.event, ToolReturned) and e.event.tool_name == "echo"]
+    returns = [
+        e.event
+        for e in deps.bus.store._events
+        if isinstance(e.event, ToolReturned) and e.event.tool_name == "echo"
+    ]
     assert len(returns) == 2
-    assert returns[0].failed is False       # first call executed
-    assert returns[1].failed is True        # second refused by dedup
+    assert returns[0].failed is False  # first call executed
+    assert returns[1].failed is True  # second refused by dedup
     assert "echo:dup" in returns[0].result
 
 
@@ -654,6 +677,7 @@ def _delegate_ctx(deps, **arguments):
         retrieval=deps.retrieval,
     )
 
+
 async def test_delegate_task_execute_returns_json_in_mock_mode(tmp_path: Path):
     """execute runs a mock sub-agent and returns its JSON result."""
     from deverino_v2.skills.system_skills.delegate_task.skill import execute
@@ -662,7 +686,9 @@ async def test_delegate_task_execute_returns_json_in_mock_mode(tmp_path: Path):
     # Build a SkillContext by hand (the tool closure builds it from RunContext; here we
     # exercise execute directly with a hand-built context).
     ctx = _delegate_ctx(deps, persona="web_researcher", objective="summarize X")
-    result = await execute(ctx, {"persona": "web_researcher", "objective": "summarize X", "use_mock": True})
+    result = await execute(
+        ctx, {"persona": "web_researcher", "objective": "summarize X", "use_mock": True}
+    )
     payload = json.loads(result)
     assert payload["status"] == "completed"
     assert "Mock synthesis" in payload["summary"]
@@ -693,18 +719,26 @@ async def test_delegate_task_memory_write_denied_still_returns_result(tmp_path: 
     deps.blackboard.set_session("t")
     perms = SkillPermissions.from_mapping({"memory": "none"})  # no write, no read
     ctx = SkillContext(
-        workspace=deps.workspace, bus=deps.bus, state=deps.state, skills=deps.skills,
-        run_id="t", skill_name="delegate_task",
+        workspace=deps.workspace,
+        bus=deps.bus,
+        state=deps.state,
+        skills=deps.skills,
+        run_id="t",
+        skill_name="delegate_task",
         arguments={"persona": "web_researcher", "objective": "summarize X"},
         blackboard=SkillBlackboard(deps.blackboard, perms),
         retrieval=deps.retrieval,
     )
-    result = await execute(ctx, {"persona": "web_researcher", "objective": "summarize X", "use_mock": True})
+    result = await execute(
+        ctx, {"persona": "web_researcher", "objective": "summarize X", "use_mock": True}
+    )
     assert json.loads(result)["status"] == "completed"
     assert await deps.blackboard.memory.read("delegate_task:web_researcher") is None
 
 
-async def test_delegate_task_rejects_escalating_access_without_model_call(tmp_path: Path, monkeypatch):
+async def test_delegate_task_rejects_escalating_access_without_model_call(
+    tmp_path: Path, monkeypatch
+):
     """Denied caller access never creates a delegated child."""
     from deverino_v2.skills.system_skills.delegate_task.skill import execute
 
@@ -745,6 +779,8 @@ async def test_delegate_task_returns_result_when_memory_record_is_too_large(
     )
 
     assert json.loads(result)["status"] == "completed"
+
+
 async def test_delegate_task_execute_requires_persona_and_objective(tmp_path: Path):
     """execute raises ValueError on a missing required argument (contract pin)."""
     from deverino_v2.skills.system_skills.delegate_task.skill import execute
@@ -823,6 +859,7 @@ def test_delegate_task_unknown_persona_falls_back_to_inline_default(tmp_path: Pa
 # `skills` capability, like `read_skill`). Discovery shares roots + precedence with
 # `delegate_task._load_persona` via `skills.personas`.
 
+
 def test_list_personas_lists_bundled_personas(tmp_path: Path):
     """persona_catalog_text lists every bundled persona with name + when_to_use."""
     from deverino_v2.skills import persona_catalog_text
@@ -851,7 +888,6 @@ def test_list_personas_workspace_override_shadows_bundled(tmp_path: Path):
     # The workspace override appears (not the bundled description); only one entry.
     assert "workspace-only researcher." in text
     assert text.count("- researcher:") == 1
-
 
 
 def test_resolve_persona_exposes_a_context_only_narrowing_request(tmp_path: Path):
@@ -887,11 +923,8 @@ def test_resolve_persona_rejects_unknown_capability_profile(tmp_path: Path):
         resolve_persona(tmp_path, "planner")
 
 
-
-@pytest.mark.parametrize("raw_max_tool_calls", ["true", "0", '\"3\"'])
-def test_resolve_persona_rejects_malformed_tool_budget(
-    tmp_path: Path, raw_max_tool_calls: str
-):
+@pytest.mark.parametrize("raw_max_tool_calls", ["true", "0", '"3"'])
+def test_resolve_persona_rejects_malformed_tool_budget(tmp_path: Path, raw_max_tool_calls: str):
     """Tool budgets must be positive integers rather than YAML-coerced values."""
     from deverino_v2.skills import resolve_persona
 
@@ -902,6 +935,7 @@ def test_resolve_persona_rejects_malformed_tool_budget(
 
     with pytest.raises(ValueError, match=rf"{source}.*max_tool_calls"):
         resolve_persona(tmp_path, "planner")
+
 
 def test_resolve_persona_preserves_plain_text_personas(tmp_path: Path):
     """A legacy frontmatter-less persona remains usable through both surfaces."""
@@ -928,9 +962,7 @@ def test_resolve_persona_preserves_plain_text_personas(tmp_path: Path):
         "--- not-a-fence\nname: planner\n---\nbody\n",
     ],
 )
-def test_resolve_persona_rejects_unterminated_or_malformed_frontmatter(
-    tmp_path: Path, text: str
-):
+def test_resolve_persona_rejects_unterminated_or_malformed_frontmatter(tmp_path: Path, text: str):
     """A fence signals frontmatter, so invalid fenced personas cannot become legacy text."""
     from deverino_v2.skills import resolve_persona
 
@@ -941,6 +973,7 @@ def test_resolve_persona_rejects_unterminated_or_malformed_frontmatter(
 
     with pytest.raises(ValueError, match=rf"{source}.*frontmatter"):
         resolve_persona(tmp_path, "planner")
+
 
 def test_list_personas_empty_when_no_personas(tmp_path: Path):
     """With no bundled + no workspace personas, the listing says so (no error)."""
@@ -973,7 +1006,9 @@ def test_list_personas_tool_rides_skills_capability(tmp_path: Path):
         seen_tools.append([t.name for t in info.function_tools])
         step["i"] += 1
         if step["i"] == 1:
-            return ModelResponse(parts=[ToolCallPart(tool_name="load_capability", args={"id": "skills"})])
+            return ModelResponse(
+                parts=[ToolCallPart(tool_name="load_capability", args={"id": "skills"})]
+            )
         if step["i"] == 2:
             return ModelResponse(parts=[ToolCallPart(tool_name="list_personas", args={})])
         return ModelResponse(parts=[TextPart(content="done")])
@@ -987,8 +1022,11 @@ def test_list_personas_tool_rides_skills_capability(tmp_path: Path):
     # Request 2: after load_capability('skills'), list_personas is visible.
     assert "list_personas" in seen_tools[1]
 
-    returns = [e.event for e in deps.bus.store._events
-               if isinstance(e.event, ToolReturned) and e.event.tool_name == "list_personas"]
+    returns = [
+        e.event
+        for e in deps.bus.store._events
+        if isinstance(e.event, ToolReturned) and e.event.tool_name == "list_personas"
+    ]
     assert returns, "list_personas produced no ToolReturned event"
     assert returns[0].failed is False
     assert "researcher" in returns[0].result
@@ -1061,18 +1099,32 @@ def test_delegate_task_runs_through_the_agent_tool_seam(tmp_path: Path):
     async def model(messages, info):
         step["i"] += 1
         if step["i"] == 1:
-            return ModelResponse(parts=[ToolCallPart(tool_name="load_capability", args={"id": "skills"})])
+            return ModelResponse(
+                parts=[ToolCallPart(tool_name="load_capability", args={"id": "skills"})]
+            )
         if step["i"] == 2:
-            return ModelResponse(parts=[ToolCallPart(
-                tool_name="delegate_task",
-                args={"persona": "researcher", "objective": "summarize Z", "use_mock": True},
-            )])
+            return ModelResponse(
+                parts=[
+                    ToolCallPart(
+                        tool_name="delegate_task",
+                        args={
+                            "persona": "researcher",
+                            "objective": "summarize Z",
+                            "use_mock": True,
+                        },
+                    )
+                ]
+            )
         return ModelResponse(parts=[TextPart(content="delegated")])
 
     with agent.override(model=FunctionModel(model)):
         agent.run_sync("delegate summarizing Z", deps=deps)
 
-    returns = [e.event for e in deps.bus.store._events if isinstance(e.event, ToolReturned) and e.event.tool_name == "delegate_task"]
+    returns = [
+        e.event
+        for e in deps.bus.store._events
+        if isinstance(e.event, ToolReturned) and e.event.tool_name == "delegate_task"
+    ]
     assert returns, "delegate_task produced no ToolReturned event"
     assert returns[0].failed is False
     assert "Mock synthesis" in returns[0].result
@@ -1087,7 +1139,12 @@ def _write_knowledge_skill(workspace: Path, name: str, *, body: str, **extra: st
     skill_dir = skills_root / name
     skill_dir.mkdir(parents=True)
     _RAW = {"aliases", "parameters", "auto_invokable"}
-    fields: dict[str, str] = {"name": name, "description": f"{name} knowledge", "type": "knowledge", **extra}
+    fields: dict[str, str] = {
+        "name": name,
+        "description": f"{name} knowledge",
+        "type": "knowledge",
+        **extra,
+    }
     lines: list[str] = []
     for k, v in fields.items():
         if k in _RAW:
@@ -1119,15 +1176,23 @@ def test_read_skill_returns_body(tmp_path: Path):
     async def model(messages, info):
         step["i"] += 1
         if step["i"] == 1:
-            return ModelResponse(parts=[ToolCallPart(tool_name="load_capability", args={"id": "skills"})])
+            return ModelResponse(
+                parts=[ToolCallPart(tool_name="load_capability", args={"id": "skills"})]
+            )
         if step["i"] == 2:
-            return ModelResponse(parts=[ToolCallPart(tool_name="read_skill", args={"name": "docs"})])
+            return ModelResponse(
+                parts=[ToolCallPart(tool_name="read_skill", args={"name": "docs"})]
+            )
         return ModelResponse(parts=[TextPart(content="done")])
 
     with agent.override(model=FunctionModel(model)):
         agent.run_sync("read docs", deps=deps)
 
-    returns = [e.event for e in deps.bus.store._events if isinstance(e.event, ToolReturned) and e.event.tool_name == "read_skill"]
+    returns = [
+        e.event
+        for e in deps.bus.store._events
+        if isinstance(e.event, ToolReturned) and e.event.tool_name == "read_skill"
+    ]
     assert returns, "read_skill produced no ToolReturned event"
     assert returns[0].failed is False
     assert "# Docs" in returns[0].result
@@ -1148,15 +1213,23 @@ def test_read_skill_resolves_by_alias(tmp_path: Path):
     async def model(messages, info):
         step["i"] += 1
         if step["i"] == 1:
-            return ModelResponse(parts=[ToolCallPart(tool_name="load_capability", args={"id": "skills"})])
+            return ModelResponse(
+                parts=[ToolCallPart(tool_name="load_capability", args={"id": "skills"})]
+            )
         if step["i"] == 2:
-            return ModelResponse(parts=[ToolCallPart(tool_name="read_skill", args={"name": "docs-alias"})])
+            return ModelResponse(
+                parts=[ToolCallPart(tool_name="read_skill", args={"name": "docs-alias"})]
+            )
         return ModelResponse(parts=[TextPart(content="done")])
 
     with agent.override(model=FunctionModel(model)):
         agent.run_sync("read docs via alias", deps=deps)
 
-    returns = [e.event for e in deps.bus.store._events if isinstance(e.event, ToolReturned) and e.event.tool_name == "read_skill"]
+    returns = [
+        e.event
+        for e in deps.bus.store._events
+        if isinstance(e.event, ToolReturned) and e.event.tool_name == "read_skill"
+    ]
     assert returns, "read_skill produced no ToolReturned event"
     assert returns[0].failed is False
     assert "Alias-resolved body." in returns[0].result
@@ -1177,19 +1250,29 @@ def test_read_skill_unknown_name_returns_error_string(tmp_path: Path):
     async def model(messages, info):
         step["i"] += 1
         if step["i"] == 1:
-            return ModelResponse(parts=[ToolCallPart(tool_name="load_capability", args={"id": "skills"})])
+            return ModelResponse(
+                parts=[ToolCallPart(tool_name="load_capability", args={"id": "skills"})]
+            )
         if step["i"] == 2:
             # An unknown name.
-            return ModelResponse(parts=[ToolCallPart(tool_name="read_skill", args={"name": "nope"})])
+            return ModelResponse(
+                parts=[ToolCallPart(tool_name="read_skill", args={"name": "nope"})]
+            )
         if step["i"] == 3:
             # A callable skill name (delegate_task) is NOT knowledge → unknown path.
-            return ModelResponse(parts=[ToolCallPart(tool_name="read_skill", args={"name": "delegate_task"})])
+            return ModelResponse(
+                parts=[ToolCallPart(tool_name="read_skill", args={"name": "delegate_task"})]
+            )
         return ModelResponse(parts=[TextPart(content="done")])
 
     with agent.override(model=FunctionModel(model)):
         agent.run_sync("read unknown", deps=deps)
 
-    returns = [e.event for e in deps.bus.store._events if isinstance(e.event, ToolReturned) and e.event.tool_name == "read_skill"]
+    returns = [
+        e.event
+        for e in deps.bus.store._events
+        if isinstance(e.event, ToolReturned) and e.event.tool_name == "read_skill"
+    ]
     assert len(returns) == 2
     assert returns[0].failed is False  # unknown name is a normal successful tool call
     assert "unknown knowledge skill: nope" in returns[0].result
@@ -1211,19 +1294,27 @@ def test_duplicate_read_skill_call_is_refused(tmp_path: Path):
     async def model(messages, info):
         step["i"] += 1
         if step["i"] == 1:
-            return ModelResponse(parts=[ToolCallPart(tool_name="load_capability", args={"id": "skills"})])
+            return ModelResponse(
+                parts=[ToolCallPart(tool_name="load_capability", args={"id": "skills"})]
+            )
         if step["i"] in (2, 3):
             # Same read_skill, same args twice → the second is refused by dedup.
-            return ModelResponse(parts=[ToolCallPart(tool_name="read_skill", args={"name": "docs"})])
+            return ModelResponse(
+                parts=[ToolCallPart(tool_name="read_skill", args={"name": "docs"})]
+            )
         return ModelResponse(parts=[TextPart(content="done")])
 
     with agent.override(model=FunctionModel(model)):
         agent.run_sync("read docs twice", deps=deps)
 
-    returns = [e.event for e in deps.bus.store._events if isinstance(e.event, ToolReturned) and e.event.tool_name == "read_skill"]
+    returns = [
+        e.event
+        for e in deps.bus.store._events
+        if isinstance(e.event, ToolReturned) and e.event.tool_name == "read_skill"
+    ]
     assert len(returns) == 2
     assert returns[0].failed is False  # first call executed
-    assert returns[1].failed is True   # second refused by dedup
+    assert returns[1].failed is True  # second refused by dedup
     assert "# Docs" in returns[0].result
 
 
@@ -1259,9 +1350,13 @@ def test_knowledge_only_workspace_offers_read_skill(tmp_path: Path):
         seen_tools.append([t.name for t in info.function_tools])
         step["i"] += 1
         if step["i"] == 1:
-            return ModelResponse(parts=[ToolCallPart(tool_name="load_capability", args={"id": "skills"})])
+            return ModelResponse(
+                parts=[ToolCallPart(tool_name="load_capability", args={"id": "skills"})]
+            )
         if step["i"] == 2:
-            return ModelResponse(parts=[ToolCallPart(tool_name="read_skill", args={"name": "docs"})])
+            return ModelResponse(
+                parts=[ToolCallPart(tool_name="read_skill", args={"name": "docs"})]
+            )
         return ModelResponse(parts=[TextPart(content="done")])
 
     with agent.override(model=FunctionModel(model)):
@@ -1271,7 +1366,11 @@ def test_knowledge_only_workspace_offers_read_skill(tmp_path: Path):
     assert "read_skill" not in seen_tools[0]
     assert "read_skill" in seen_tools[1]
     # And it actually served the body end-to-end.
-    returns = [e.event for e in deps_knowledge_only.bus.store._events if isinstance(e.event, ToolReturned) and e.event.tool_name == "read_skill"]
+    returns = [
+        e.event
+        for e in deps_knowledge_only.bus.store._events
+        if isinstance(e.event, ToolReturned) and e.event.tool_name == "read_skill"
+    ]
     assert returns and "# Docs" in returns[0].result
 
 
@@ -1314,9 +1413,7 @@ class _StubRetrieval:
         self.calls: list[dict] = []
 
     async def search(self, query, *, mode="hybrid", filters=None, top_k=10):
-        self.calls.append(
-            {"query": query, "mode": mode, "filters": filters, "top_k": top_k}
-        )
+        self.calls.append({"query": query, "mode": mode, "filters": filters, "top_k": top_k})
         if self.error is not None:
             raise self.error
         return self.papers
@@ -1425,9 +1522,7 @@ async def test_search_papers_warns_that_vector_ranking_never_returns_nothing(
     retrieval = _StubRetrieval([_paper_result("An Unrelated Paper", relevance=0.11)])
 
     hybrid = await execute(_search_ctx(deps, retrieval), {"query": "quasars"})
-    lexical = await execute(
-        _search_ctx(deps, retrieval), {"query": "quasars", "mode": "bm25"}
-    )
+    lexical = await execute(_search_ctx(deps, retrieval), {"query": "quasars", "mode": "bm25"})
 
     assert "does not cover the query" in hybrid
     assert "does not cover the query" not in lexical
@@ -1674,9 +1769,7 @@ async def test_read_paper_lists_candidates_rather_than_picking_one(tmp_path: Pat
         sections=[("2 Related > Memory", "Prior work."), ("3 Method > Memory", "Ours.")],
     )
 
-    result = await execute(
-        _read_paper_ctx(deps), {"paper_id": "2409.00872v2", "section": "Memory"}
-    )
+    result = await execute(_read_paper_ctx(deps), {"paper_id": "2409.00872v2", "section": "Memory"})
 
     assert "2 Related > Memory" in result
     assert "3 Method > Memory" in result
@@ -1772,9 +1865,7 @@ def test_read_skill_serves_the_paper_workflow(tmp_path: Path):
         if step["i"] == 2:
             return ModelResponse(
                 parts=[
-                    ToolCallPart(
-                        tool_name="read_skill", args={"name": "paper_to_implementation"}
-                    )
+                    ToolCallPart(tool_name="read_skill", args={"name": "paper_to_implementation"})
                 ]
             )
         return ModelResponse(parts=[TextPart(content="done")])
@@ -1907,9 +1998,7 @@ def test_paper_memory_records_a_lead_through_a_real_agent_run(tmp_path: Path):
         agent.run_sync("record what that paper says about ranking", deps=deps)
 
     events = [e.event for e in deps.bus.store._events]
-    returns = [
-        e for e in events if isinstance(e, ToolReturned) and e.tool_name == "paper_memory"
-    ]
+    returns = [e for e in events if isinstance(e, ToolReturned) and e.tool_name == "paper_memory"]
     assert returns and returns[0].failed is False
     assert "Recorded." in returns[0].result
 
@@ -1931,9 +2020,7 @@ def test_paper_memory_normalizes_observed_empty_lookup_payload(tmp_path: Path):
                 parts=[ToolCallPart(tool_name="load_capability", args={"id": "skills"})]
             )
         if step["i"] == 2:
-            return ModelResponse(
-                parts=[ToolCallPart(tool_name="paper_memory", args='{}""')]
-            )
+            return ModelResponse(parts=[ToolCallPart(tool_name="paper_memory", args='{}""')])
         return ModelResponse(parts=[TextPart(content="done")])
 
     with agent.override(model=FunctionModel(model)):
@@ -1941,9 +2028,7 @@ def test_paper_memory_normalizes_observed_empty_lookup_payload(tmp_path: Path):
 
     assert result.output == "done"
     events = [e.event for e in deps.bus.store._events]
-    returns = [
-        e for e in events if isinstance(e, ToolReturned) and e.tool_name == "paper_memory"
-    ]
+    returns = [e for e in events if isinstance(e, ToolReturned) and e.tool_name == "paper_memory"]
     assert len(returns) == 1
     assert returns[0].failed is False
     assert returns[0].result == "No paper leads held."
@@ -2028,7 +2113,9 @@ async def test_remember_query_reaches_the_ranking(tmp_path: Path):
     deps.blackboard.set_session("t")
 
     await memory.write(
-        MemoryWriteRequest(kind="episode", content="uv sync failed on a stale lock", stable_key="build-tool")
+        MemoryWriteRequest(
+            kind="episode", content="uv sync failed on a stale lock", stable_key="build-tool"
+        )
     )
     await memory.write(MemoryWriteRequest(kind="constraint", content="never commit to main"))
     await memory.write(MemoryWriteRequest(kind="fact", content="postgres runs on 55432"))

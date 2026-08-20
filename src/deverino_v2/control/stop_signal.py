@@ -37,7 +37,7 @@ def _extract_action_required(result: Any) -> str | None:
         return None
     try:
         parsed = json.loads(result)
-    except (json.JSONDecodeError, ValueError):
+    except json.JSONDecodeError, ValueError:
         return None
     if not isinstance(parsed, dict):
         return None

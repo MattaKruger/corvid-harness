@@ -103,9 +103,7 @@ def run_repl(
             )
             continue
         try:
-            result = agent.run_sync(
-                prompt, deps=deps, message_history=history, usage_limits=limits
-            )
+            result = agent.run_sync(prompt, deps=deps, message_history=history, usage_limits=limits)
             history = result.all_messages()
             print(result.output, file=out)
         except RunPaused as pause:
@@ -149,7 +147,7 @@ def chat(model: str | Model | None = None, session: str | None = None) -> None:
         while True:
             try:
                 yield input("> ")
-            except (EOFError, KeyboardInterrupt):
+            except EOFError, KeyboardInterrupt:
                 print()
                 return
 

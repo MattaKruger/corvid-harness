@@ -34,4 +34,5 @@ class SessionState:
             self.last_output = event.output
         self.last_offset = envelope.offset
 
+
 __all__ = ["SessionState"]

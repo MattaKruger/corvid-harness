@@ -239,6 +239,7 @@ class Blackboard:
     def projections(self) -> tuple[MemoryRepo, StateRepo, SessionProjection]:
         return (self.memory, self.state, self.session)
 
+
 __all__ = ["Blackboard"]
 ```
 
@@ -264,11 +265,13 @@ async def _dispatch(self, envelope: EventEnvelope) -> None:
         if asyncio.iscoroutine(result):
             await result
 
+
 async def publish(self, event: BaseEvent) -> EventEnvelope:
     async with self._lock:
         envelope = await self._store.append(event)
         await self._dispatch(envelope)
     return envelope
+
 
 async def replay(self) -> None:
     if self._replayed:
@@ -429,9 +432,7 @@ _Json = JSON().with_variant(JSONB(), "postgresql")
 
 class EventLogPositionRow(Base):
     __tablename__ = "event_log_position"
-    __table_args__ = (
-        CheckConstraint("id = 1", name="ck_event_log_position_singleton"),
-    )
+    __table_args__ = (CheckConstraint("id = 1", name="ck_event_log_position_singleton"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     last_offset: Mapped[int] = mapped_column(BigInteger, nullable=False)
@@ -582,10 +583,7 @@ DATABASE_URL = os.environ.get("TEST_DATABASE_URL")
 if DATABASE_URL and not (make_url(DATABASE_URL).database or "").endswith("_test"):
     raise RuntimeError("TEST_DATABASE_URL database name must end with '_test'")
 pytestmark = pytest.mark.skipif(not DATABASE_URL, reason="TEST_DATABASE_URL is not set")
-ALEMBIC_INI = (
-    Path(__file__).parents[1]
-    / "src/deverino_v2/storage/migrations/alembic.ini"
-)
+ALEMBIC_INI = Path(__file__).parents[1] / "src/deverino_v2/storage/migrations/alembic.ini"
 
 
 def alembic_config() -> Config:
@@ -617,9 +615,7 @@ async def sessionmaker(migrated_database):
     async with sm() as session:
         await session.execute(delete(EventRow))
         await session.execute(
-            update(EventLogPositionRow)
-            .where(EventLogPositionRow.id == 1)
-            .values(last_offset=-1)
+            update(EventLogPositionRow).where(EventLogPositionRow.id == 1).values(last_offset=-1)
         )
         await session.commit()
     yield sm

@@ -48,10 +48,10 @@ def _import_skill_module(module_name: str, skill_dir: Path):
     """
     path = skill_dir / f"{module_name}.py"
     if not path.is_file():
-        raise FileNotFoundError(
-        f"skill entrypoint module {module_name!r} not found at {path}"
+        raise FileNotFoundError(f"skill entrypoint module {module_name!r} not found at {path}")
+    spec = importlib.util.spec_from_file_location(
+        f"deverino_skill_{skill_dir.name}_{module_name}", path
     )
-    spec = importlib.util.spec_from_file_location(f"deverino_skill_{skill_dir.name}_{module_name}", path)
     if spec is None or spec.loader is None:
         raise ImportError(f"could not build a module spec for {path}")
     module = importlib.util.module_from_spec(spec)
@@ -134,8 +134,9 @@ class SkillRegistry:
             _log.info(
                 "skill name collision: %s already registered — keeping first (from %s)",
                 manifest.name,
-                self._tools[manifest.name].source if manifest.name in self._tools else
-                self._knowledge[manifest.name].source,
+                self._tools[manifest.name].source
+                if manifest.name in self._tools
+                else self._knowledge[manifest.name].source,
             )
             return
         self._tools[manifest.name] = manifest
@@ -248,7 +249,7 @@ class SkillRegistry:
         callables = [m for m in self._tools.values()]
         knowledge = [m for m in self._knowledge.values()]
         if callables:
-            lines.append("Skills (call after `load_capability(\"skills\")`):")
+            lines.append('Skills (call after `load_capability("skills")`):')
             for m in callables:
                 lines.append(f"- {m.name}: {m.description}")
         if knowledge:

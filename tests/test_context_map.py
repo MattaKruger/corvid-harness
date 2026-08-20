@@ -271,7 +271,9 @@ def test_runtime_replaces_context_map_between_model_requests(tmp_path):
             )
         )
         if len(marker_counts) == 1:
-            return ModelResponse(parts=[ToolCallPart(tool_name="list_directory", args={"path": "."})])
+            return ModelResponse(
+                parts=[ToolCallPart(tool_name="list_directory", args={"path": "."})]
+            )
         return ModelResponse(parts=[TextPart(content="ok")])
 
     agent = build_agent(deps, model="test")
@@ -318,7 +320,9 @@ def test_runtime_anchors_the_context_map_to_the_user_turn(tmp_path):
     def model(messages, _info):
         seen.append([message for message in messages if isinstance(message, ModelRequest)])
         if len(seen) == 1:
-            return ModelResponse(parts=[ToolCallPart(tool_name="list_directory", args={"path": "."})])
+            return ModelResponse(
+                parts=[ToolCallPart(tool_name="list_directory", args={"path": "."})]
+            )
         return ModelResponse(parts=[TextPart(content="ok")])
 
     agent = build_agent(deps, model="test")
@@ -372,7 +376,9 @@ def test_runtime_refresh_failure_uses_the_last_good_map(tmp_path):
 def test_runtime_distillation_does_not_consume_the_primary_request_limit(tmp_path):
     """The primary run gets its own request limit after the one nested refresh request."""
     deps = make_deps(tmp_path)
-    asyncio.run(deps.bus.publish(StateAppended(session_id="prior", section="notes", text="keep this")))
+    asyncio.run(
+        deps.bus.publish(StateAppended(session_id="prior", section="notes", text="keep this"))
+    )
     calls: list[str] = []
 
     def model(messages, _info):
@@ -410,7 +416,9 @@ async def test_refresh_distills_only_eligible_evidence():
 
     await context_map.refresh(FunctionModel(model), "s")
 
-    assert all(str(envelope.event.event_id) in prompts[0] for envelope in (tool, state, fact, summary))
+    assert all(
+        str(envelope.event.event_id) in prompts[0] for envelope in (tool, state, fact, summary)
+    )
     assert all(
         str(envelope.event.event_id) not in prompts[0]
         for envelope in (excluded, failed, empty, response)
@@ -466,9 +474,7 @@ async def test_refresh_limits_each_batch_to_fifty_evidence_events():
 async def test_refresh_truncates_oversized_evidence_and_advances_it():
     """An event larger than the character limit must not block all later refreshes."""
     context_map, bus = _refreshable_map()
-    oversized = await bus.publish(
-        StateAppended(session_id="s", section="notes", text="x" * 25_000)
-    )
+    oversized = await bus.publish(StateAppended(session_id="s", section="notes", text="x" * 25_000))
     later = await bus.publish(StateAppended(session_id="s", section="notes", text="later"))
     prompts: list[str] = []
 
@@ -487,9 +493,7 @@ async def test_refresh_truncates_oversized_evidence_and_advances_it():
 async def test_refresh_bounds_oversized_evidence_metadata_before_selecting_it():
     """An unbounded fact key must not leave its otherwise useful value pending forever."""
     context_map, bus = _refreshable_map()
-    evidence = await bus.publish(
-        FactSet(session_id="s", key="k" * 25_000, value="useful evidence")
-    )
+    evidence = await bus.publish(FactSet(session_id="s", key="k" * 25_000, value="useful evidence"))
     prompts: list[str] = []
 
     def model(messages, _info):
@@ -641,8 +645,7 @@ async def test_refresh_failure_leaves_selected_evidence_pending():
 
     assert context_map.processed_through_offset == -1
     assert not any(
-        isinstance(envelope.event, ContextMapDistilled)
-        for envelope in await bus.store.read()
+        isinstance(envelope.event, ContextMapDistilled) for envelope in await bus.store.read()
     )
 
 
@@ -733,9 +736,7 @@ async def test_projection_ignores_non_distilled_events_and_source_ids_are_not_re
     projection = ContextMap()
     source_id = uuid.uuid4()
 
-    await projection.apply(
-        EventEnvelope(offset=0, event=SessionStarted(session_id="s1"))
-    )
+    await projection.apply(EventEnvelope(offset=0, event=SessionStarted(session_id="s1")))
     await projection.apply(
         EventEnvelope(
             offset=1,
@@ -785,4 +786,6 @@ def test_context_map_token_budget_is_positive_and_defaults_to_1024(monkeypatch):
     assert Settings(_env_file=None).context_map_token_budget == 2048
 
     with pytest.raises(ValidationError):
-        Settings(_env_file=None, context_map_token_budget=0)  # invalid on purpose: asserts the gt=0 constraint fires
+        Settings(
+            _env_file=None, context_map_token_budget=0
+        )  # invalid on purpose: asserts the gt=0 constraint fires

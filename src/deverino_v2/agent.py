@@ -44,6 +44,7 @@ if TYPE_CHECKING:
 _log = logging.getLogger(__name__)
 _CONTEXT_MAP_METADATA = "deverino_v2.context_map"
 
+
 def _azure_deployment(provider: str) -> str:
     """The deployment an ``azure*`` provider targets on the one configured Azure resource.
 
@@ -104,9 +105,7 @@ def _event_hooks() -> Hooks:
         )
 
     @hooks.on.before_tool_execute
-    async def on_before_tool(
-        ctx: RunContext[Deps], *, call: ToolCallPart, tool_def, args
-    ):
+    async def on_before_tool(ctx: RunContext[Deps], *, call: ToolCallPart, tool_def, args):
         await ctx.deps.bus.publish(
             ToolCalled(
                 session_id=_session_id(ctx),
@@ -117,9 +116,7 @@ def _event_hooks() -> Hooks:
         return args
 
     @hooks.on.after_tool_execute
-    async def on_after_tool(
-        ctx: RunContext[Deps], *, call: ToolCallPart, tool_def, args, result
-    ):
+    async def on_after_tool(ctx: RunContext[Deps], *, call: ToolCallPart, tool_def, args, result):
         await ctx.deps.bus.publish(
             ToolReturned(
                 session_id=_session_id(ctx),
@@ -281,10 +278,7 @@ def without_context_map(messages: list[ModelMessage]) -> list[ModelMessage]:
             content = [
                 item
                 for item in part.content
-                if not (
-                    isinstance(item, TextContent)
-                    and item.metadata == _CONTEXT_MAP_METADATA
-                )
+                if not (isinstance(item, TextContent) and item.metadata == _CONTEXT_MAP_METADATA)
             ]
             if len(content) == len(part.content):
                 parts.append(part)
@@ -351,9 +345,7 @@ def _context_map_hooks() -> Hooks:
                 anchor,
                 parts=[
                     *anchor.parts,
-                    UserPromptPart(
-                        content=[TextContent(rendered, metadata=_CONTEXT_MAP_METADATA)]
-                    ),
+                    UserPromptPart(content=[TextContent(rendered, metadata=_CONTEXT_MAP_METADATA)]),
                 ],
             )
         return replace(request_context, messages=messages)

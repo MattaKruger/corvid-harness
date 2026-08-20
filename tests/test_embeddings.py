@@ -17,11 +17,7 @@ def _server(dimension: int = 4, capture: list | None = None) -> httpx.MockTransp
             capture.append({"url": str(request.url), "body": body})
         return httpx.Response(
             200,
-            json={
-                "data": [
-                    {"embedding": [0.1] * dimension} for _ in body["input"]
-                ]
-            },
+            json={"data": [{"embedding": [0.1] * dimension} for _ in body["input"]]},
         )
 
     return httpx.MockTransport(handler)
@@ -91,6 +87,4 @@ async def test_fake_embedder_is_deterministic_and_normalized():
 
 def test_both_implementations_satisfy_the_protocol():
     assert isinstance(FakeEmbedder(), Embedder)
-    assert isinstance(
-        VllmEmbedder(base_url="http://x", model="m", dimension=1), Embedder
-    )
+    assert isinstance(VllmEmbedder(base_url="http://x", model="m", dimension=1), Embedder)

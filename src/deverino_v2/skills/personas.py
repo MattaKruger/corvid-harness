@@ -95,9 +95,7 @@ def _delegation_metadata(
             or not isinstance(raw_max_tool_calls, int)
             or raw_max_tool_calls <= 0
         ):
-            raise ValueError(
-                f"persona {source}: max_tool_calls must be a positive integer"
-            )
+            raise ValueError(f"persona {source}: max_tool_calls must be a positive integer")
         max_tool_calls = raw_max_tool_calls
 
     return profile, max_tool_calls
@@ -129,16 +127,14 @@ def _parse(text: str, source: Path) -> PersonaManifest | None:
     """
     try:
         frontmatter, body = _split_frontmatter(text)
-    except (ValueError, YAMLError):
+    except ValueError, YAMLError:
         return None
     profile, max_tool_calls = _delegation_metadata(frontmatter, source)
     name = frontmatter.get("name")
     description = frontmatter.get("description")
     when_to_use = frontmatter.get("when_to_use")
     if not (
-        isinstance(name, str)
-        and isinstance(description, str)
-        and isinstance(when_to_use, str)
+        isinstance(name, str) and isinstance(description, str) and isinstance(when_to_use, str)
     ):
         return None
     return PersonaManifest(
@@ -150,6 +146,7 @@ def _parse(text: str, source: Path) -> PersonaManifest | None:
         persona_requested_profile=profile,
         max_tool_calls=max_tool_calls,
     )
+
 
 def discover_personas(workspace: Path) -> dict[str, PersonaManifest]:
     """Discover personas from the workspace + bundled roots (workspace first-wins).
@@ -201,7 +198,9 @@ def persona_catalog_text(workspace: Path) -> str:
         )
     lines = ["Personas (for delegate_task's `persona` argument):"]
     for manifest in personas.values():
-        lines.append(f"- {manifest.name}: {manifest.description} — use when: {manifest.when_to_use}")
+        lines.append(
+            f"- {manifest.name}: {manifest.description} — use when: {manifest.when_to_use}"
+        )
     return "\n".join(lines)
 
 

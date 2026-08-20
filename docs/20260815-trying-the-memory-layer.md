@@ -25,7 +25,8 @@ Two ways out. In a script, override the setting before building deps:
 
 ```python
 from deverino_v2.config import settings
-settings.database_url = ""          # in-memory EventStore
+
+settings.database_url = ""  # in-memory EventStore
 ```
 
 Or point `DATABASE_URL` at a throwaway database. Setting it to empty does not work.
@@ -51,7 +52,9 @@ async def main():
 
     await m.write(MemoryWriteRequest(kind="decision", content="use uv", stable_key="build-tool"))
     await m.write(MemoryWriteRequest(kind="constraint", content="tests run offline"))
-    await m.write(MemoryWriteRequest(kind="decision", content="use uv 0.9", stable_key="build-tool"))
+    await m.write(
+        MemoryWriteRequest(kind="decision", content="use uv 0.9", stable_key="build-tool")
+    )
 
     print("log:", [e.event.type for e in await deps.bus.store.read()])
     for hit in await m.search(MemorySearchRequest(query="uv")):
@@ -192,7 +195,9 @@ step = {"i": 0}
 async def model(messages, info):
     step["i"] += 1
     if step["i"] == 1:
-        return ModelResponse(parts=[ToolCallPart(tool_name="load_capability", args={"id": "skills"})])
+        return ModelResponse(
+            parts=[ToolCallPart(tool_name="load_capability", args={"id": "skills"})]
+        )
     if step["i"] - 2 < len(calls):
         return ModelResponse(parts=[ToolCallPart(tool_name="remember", args=calls[step["i"] - 2])])
     return ModelResponse(parts=[TextPart(content="done")])

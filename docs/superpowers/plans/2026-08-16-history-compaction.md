@@ -231,9 +231,7 @@ from pydantic_ai.messages import ModelRequest, ToolCallPart, ToolReturnPart, Use
 
 def _message_text(messages) -> str:
     return "\n".join(
-        str(getattr(part, "content", ""))
-        for message in messages
-        for part in message.parts
+        str(getattr(part, "content", "")) for message in messages for part in message.parts
     )
 
 

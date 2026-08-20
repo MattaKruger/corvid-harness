@@ -62,18 +62,14 @@ def _parse_entry(entry: ElementTree.Element) -> PaperMetadata | None:
         paper_id=match.group("id"),
         version=int(match.group("version")),
         title=_text(entry.find("atom:title", _NS)),
-        authors=tuple(
-            _text(name) for name in entry.findall("atom:author/atom:name", _NS)
-        ),
+        authors=tuple(_text(name) for name in entry.findall("atom:author/atom:name", _NS)),
         categories=tuple(
             term
             for category in entry.findall("atom:category", _NS)
             if (term := category.get("term"))
         ),
         abstract=_text(entry.find("atom:summary", _NS)),
-        published=(
-            None if published is None else _parse_timestamp(_text(published))
-        ),
+        published=(None if published is None else _parse_timestamp(_text(published))),
     )
 
 

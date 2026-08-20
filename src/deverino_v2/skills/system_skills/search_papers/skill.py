@@ -85,9 +85,7 @@ async def execute(ctx: SkillContext, arguments: dict[str, Any]) -> str:
     )
 
     try:
-        papers = await ctx.retrieval.search(
-            query, mode=mode, filters=filters, top_k=top_k
-        )
+        papers = await ctx.retrieval.search(query, mode=mode, filters=filters, top_k=top_k)
     except Exception as exc:  # noqa: BLE001 — an unreachable index is an answer, not a crash
         _log.warning("search_papers failed for %r: %s", query, exc)
         return (

@@ -51,6 +51,7 @@ StreamItem = str | dict[int, DeltaToolCall] | dict[int, DeltaThinkingPart]
 
 # --- a tiny "model" DSL -> stream_function -----------------------------------
 
+
 def _stream_from(
     steps: list[StreamItem],
 ) -> FunctionModel:
@@ -152,9 +153,11 @@ async def test_transcript_scrolls_while_model_stream_is_active(tmp_path):
             await entered.wait()
             baseline = column.scroll_y
             region = app.screen.find_widget(column).region
-            app.post_message(events.MouseScrollUp(
-                None, region.x + 1, region.y + 1, 0, -1, 0, False, False, False
-            ))
+            app.post_message(
+                events.MouseScrollUp(
+                    None, region.x + 1, region.y + 1, 0, -1, 0, False, False, False
+                )
+            )
             await pilot.pause()
             assert column.scroll_y < baseline
             release.set()
@@ -208,9 +211,11 @@ async def test_transcript_scrolls_while_sync_skill_tool_is_running(tmp_path, mon
 
         def burst() -> None:
             for _ in range(6):
-                app.post_message(events.MouseScrollUp(
-                    None, region.x + 1, region.y + 1, 0, -1, 0, False, False, False
-                ))
+                app.post_message(
+                    events.MouseScrollUp(
+                        None, region.x + 1, region.y + 1, 0, -1, 0, False, False, False
+                    )
+                )
 
         threading.Timer(0.025, burst).start()
         threading.Timer(0.25, release.set).start()
@@ -218,7 +223,8 @@ async def test_transcript_scrolls_while_sync_skill_tool_is_running(tmp_path, mon
         return "blocking-tool-finished"
 
     fake_module = types.ModuleType("deverino_fake_blocking_skill")
-    fake_module.execute = blocking_execute
+    # setattr, not assignment: ModuleType has no static `execute` attribute for ty to check.
+    setattr(fake_module, "execute", blocking_execute)  # noqa: B010
     monkeypatch.setattr(
         "deverino_v2.skills.registry._import_skill_module",
         lambda module_name, skill_dir: fake_module,
@@ -229,7 +235,11 @@ async def test_transcript_scrolls_while_sync_skill_tool_is_running(tmp_path, mon
     async def stream_fn(messages, info) -> AsyncIterator[StreamItem]:
         state["i"] += 1
         if state["i"] == 1:
-            yield {0: DeltaToolCall(name="load_capability", json_args='{"id": "skills"}', tool_call_id="0")}
+            yield {
+                0: DeltaToolCall(
+                    name="load_capability", json_args='{"id": "skills"}', tool_call_id="0"
+                )
+            }
         elif state["i"] == 2:
             yield {0: DeltaToolCall(name="blocking", json_args="{}", tool_call_id="1")}
         else:
@@ -419,11 +429,15 @@ async def test_textarea_ctrl_enter_submits_exact_multiline_prompt(tmp_path):
     prompts: list[str] = []
     app = DeverinoTUI(agent, deps, label="test")
 
-    async def run(self, *, prompt, history, model, cancellation_token):
-        prompts.append(prompt)
-        yield tui.TurnCompleted([], "", RunUsage())
+    class FakeRunner(tui.TurnRunner):
+        def __init__(self) -> None:
+            pass
 
-    app._runner = type("Runner", (), {"run": run})()
+        async def run(self, *, prompt, history, model, cancellation_token):
+            prompts.append(prompt)
+            yield tui.TurnCompleted([], "", RunUsage())
+
+    app._runner = FakeRunner()
     async with app.run_test(size=(80, 24)) as pilot:
         await pilot.pause()
         editor = app.query_one("#prompt", TextArea)
@@ -593,7 +607,9 @@ async def test_tui_status_shows_last_completed_turn_token_breakdown(tmp_path):
         status = app.query_one("#status", Static)
         assert "last: input=1,234 · output=5,678 · total=6,912" in str(status.content)
         await pilot.pause()
-        assert "last: input=1,234 · output=5,678 · total=6,912" in app.export_screenshot().replace("&#160;", " ")
+        assert "last: input=1,234 · output=5,678 · total=6,912" in app.export_screenshot().replace(
+            "&#160;", " "
+        )
 
 
 async def test_tui_status_shows_configured_total_token_limit(tmp_path):
@@ -716,8 +732,7 @@ async def test_tui_history_preserves_one_marked_context_map_per_turn(tmp_path):
             for part in getattr(message, "parts", [])
             if isinstance(part, UserPromptPart)
             for content in ([part.content] if isinstance(part.content, str) else part.content)
-            if isinstance(content, TextContent)
-            and content.metadata == "deverino_v2.context_map"
+            if isinstance(content, TextContent) and content.metadata == "deverino_v2.context_map"
         ]
 
     assert calls[:2] == ["distiller", "primary"]
@@ -744,9 +759,7 @@ async def test_tui_compacts_history_without_starting_a_primary_turn(tmp_path, mo
 
     def message_text(messages) -> str:
         return "\n".join(
-            str(getattr(part, "content", ""))
-            for message in messages
-            for part in message.parts
+            str(getattr(part, "content", "")) for message in messages for part in message.parts
         )
 
     def summary_fn(messages, _info):
@@ -791,7 +804,9 @@ async def test_tui_compacts_history_without_starting_a_primary_turn(tmp_path, mo
 
     assert len(summary_prompts) == 1
     assert "Give particular weight to: preserve decisions" in summary_prompts[0]
-    assert "Summary of previous conversation:\n\nsummary of earlier work" in message_text(app.history)
+    assert "Summary of previous conversation:\n\nsummary of earlier work" in message_text(
+        app.history
+    )
     assert "transient workspace map" not in message_text(app.history)
     assert "[history compacted: 4 →" in transcript
     assert "primary turn should not run" not in transcript
@@ -888,6 +903,47 @@ async def test_tui_collapses_large_tool_result_with_unicode_byte_size(tmp_path):
             assert not result.collapsed
             assert result.query_one("Contents").display
             assert payload in _transcript_text(app)
+
+
+async def test_tui_survives_tool_result_shaped_like_markup(tmp_path):
+    """A tool result containing ``[key=value]``-shaped text must not crash the run.
+
+    ``_tool_result_widget`` builds the ``Collapsible`` title as a plain string, which
+    Textual parses as content markup. Unescaped, text like a dependency pin
+    (``[requests==2.31.0]``) reads as a malformed tag and raises ``MarkupError``,
+    killing the turn mid-stream.
+    """
+    payload = "[requests==2.31.0]\n" * 20
+    deps = make_deps(tmp_path)
+    agent = build_agent(deps, model="test")
+
+    @agent.tool_plain
+    def list_pinned_dependencies() -> str:
+        """Return a result shaped like markup."""
+        return payload
+
+    call = {"made": False}
+
+    async def stream_fn(messages, info) -> AsyncIterator[StreamItem]:
+        if not call["made"]:
+            call["made"] = True
+            yield {
+                0: DeltaToolCall(
+                    name="list_pinned_dependencies", json_args="{}", tool_call_id="0"
+                )
+            }
+        else:
+            yield "done"
+
+    app = DeverinoTUI(agent, deps, label="test")
+    with agent.override(model=FunctionModel(stream_function=stream_fn)):
+        async with app.run_test(size=(100, 30)) as pilot:
+            await pilot.pause()
+            await _submit(app, pilot, "list pinned dependencies")
+            await pilot.pause()
+
+            result = app.query_one(Collapsible)
+            assert result.title.startswith("↳ list_pinned_dependencies · ")
 
 
 async def test_model_selector_offers_only_configured_providers(tmp_path, monkeypatch):

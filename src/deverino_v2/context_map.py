@@ -106,8 +106,7 @@ class ContextMap:
             else:
                 self._observations[observation.key] = observation
         self._observations = {
-            observation.key: observation
-            for observation in self._bounded_observations()
+            observation.key: observation for observation in self._bounded_observations()
         }
         self.processed_through_offset = event.processed_through_offset
 
@@ -118,7 +117,9 @@ class ContextMap:
 
     def render(self) -> str:
         """Render the bounded user-data block, or an empty string when no entry fits."""
-        lines = [self._render_observation(observation) for observation in self._bounded_observations()]
+        lines = [
+            self._render_observation(observation) for observation in self._bounded_observations()
+        ]
         return "" if not lines else "<context-map>\n" + "\n".join(lines) + "\n</context-map>"
 
     async def refresh(self, model: Model, session_id: str) -> None:
@@ -171,9 +172,15 @@ class ContextMap:
         if isinstance(event, ToolReturned):
             if event.failed or not event.result:
                 return None
-            return f"{prefix}tool_returned tool={_bounded_metadata(event.tool_name)}: ", event.result
+            return (
+                f"{prefix}tool_returned tool={_bounded_metadata(event.tool_name)}: ",
+                event.result,
+            )
         if isinstance(event, StateAppended):
-            return f"{prefix}state_appended section={_bounded_metadata(event.section)}: ", event.text
+            return (
+                f"{prefix}state_appended section={_bounded_metadata(event.section)}: ",
+                event.text,
+            )
         if isinstance(event, FactSet):
             return f"{prefix}fact_set key={_bounded_metadata(event.key)}: ", event.value
         if isinstance(event, SummarySet):
@@ -235,7 +242,9 @@ class ContextMap:
 
     @staticmethod
     def _render_observation(observation: ContextObservation) -> str:
-        return f"- {observation.kind} [{observation.key}]: {escape(observation.summary, quote=False)}"
+        return (
+            f"- {observation.kind} [{observation.key}]: {escape(observation.summary, quote=False)}"
+        )
 
 
 __all__ = ["ContextMap", "DistilledBatch"]

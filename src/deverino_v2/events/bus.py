@@ -100,4 +100,5 @@ class EventBus:
         """The sole workspace identity accepted by this bus."""
         return self._workspace_key
 
+
 __all__ = ["EventBus", "Subscriber"]

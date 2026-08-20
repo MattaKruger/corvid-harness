@@ -204,18 +204,14 @@ _VERSION_SUFFIX = re.compile(r"v\d+$")
 Then replace lines 66-67 with:
 
 ```python
-    categories = tuple(str(item) for item in arguments.get("categories") or ())
-    # ponytail: the version is dropped, not filtered on. The corpus holds one version per
-    # paper, and a hit renders its own versioned id, so a scoped search that crossed versions
-    # would say so. Add `version` to the clause if a second version is ever ingested.
-    paper_ids = tuple(
-        _VERSION_SUFFIX.sub("", str(item)) for item in arguments.get("paper_ids") or ()
-    )
-    filters = (
-        QueryFilters(categories=categories, paper_ids=paper_ids)
-        if categories or paper_ids
-        else None
-    )
+categories = tuple(str(item) for item in arguments.get("categories") or ())
+# ponytail: the version is dropped, not filtered on. The corpus holds one version per
+# paper, and a hit renders its own versioned id, so a scoped search that crossed versions
+# would say so. Add `version` to the clause if a second version is ever ingested.
+paper_ids = tuple(_VERSION_SUFFIX.sub("", str(item)) for item in arguments.get("paper_ids") or ())
+filters = (
+    QueryFilters(categories=categories, paper_ids=paper_ids) if categories or paper_ids else None
+)
 ```
 
 Add one bullet to the `## When to use` block of `SKILL.md`:
@@ -555,9 +551,7 @@ def _rendered_paths(document: ParsedDocument) -> list[str]:
     paths = [section.path for section in document.sections]
     roots = {path.split(" > ", 1)[0] for path in paths}
     if len(roots) == 1 and len(paths) >= 2:
-        paths = [
-            path.split(" > ", 1)[1] if " > " in path else "Front Matter" for path in paths
-        ]
+        paths = [path.split(" > ", 1)[1] if " > " in path else "Front Matter" for path in paths]
     seen: dict[str, int] = {}
     rendered: list[str] = []
     for path in paths:
@@ -566,17 +560,13 @@ def _rendered_paths(document: ParsedDocument) -> list[str]:
     return rendered
 
 
-def _listing(
-    document: ParsedDocument, paths: Sequence[str], indices: Sequence[int]
-) -> str:
+def _listing(document: ParsedDocument, paths: Sequence[str], indices: Sequence[int]) -> str:
     """One line per section: the addressable path and its size.
 
     Shared by the outline, the no-match reply, and the ambiguous reply, so a reply that lists
     candidates is directly usable as the next call's argument.
     """
-    return "\n".join(
-        f"  {paths[i]}  ({len(document.sections[i].text):,} chars)" for i in indices
-    )
+    return "\n".join(f"  {paths[i]}  ({len(document.sections[i].text):,} chars)" for i in indices)
 
 
 def _header(entry: ManifestEntry) -> str:
@@ -710,9 +700,7 @@ async def test_read_paper_lists_candidates_rather_than_picking_one(tmp_path: Pat
         sections=[("2 Related > Memory", "Prior work."), ("3 Method > Memory", "Ours.")],
     )
 
-    result = await execute(
-        _read_paper_ctx(deps), {"paper_id": "2409.00872v2", "section": "Memory"}
-    )
+    result = await execute(_read_paper_ctx(deps), {"paper_id": "2409.00872v2", "section": "Memory"})
 
     assert "2 Related > Memory" in result
     assert "3 Method > Memory" in result
@@ -904,9 +892,7 @@ def test_read_skill_serves_the_paper_workflow(tmp_path: Path):
         if step["i"] == 2:
             return ModelResponse(
                 parts=[
-                    ToolCallPart(
-                        tool_name="read_skill", args={"name": "paper_to_implementation"}
-                    )
+                    ToolCallPart(tool_name="read_skill", args={"name": "paper_to_implementation"})
                 ]
             )
         return ModelResponse(parts=[TextPart(content="done")])

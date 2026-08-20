@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 from pydantic_ai import CancellationToken
+from pydantic_ai.messages import NativeToolCallPart, NativeToolReturnPart
 from pydantic_ai.models.function import DeltaThinkingPart, DeltaToolCall, FunctionModel
 from pydantic_ai.usage import RunUsage, UsageLimits
 
@@ -27,7 +28,15 @@ from deverino_v2.tui_turn import (
 pytestmark = pytest.mark.asyncio
 
 
-async def _stream_from(steps) -> AsyncIterator[object]:
+_StreamStep = (
+    str
+    | dict[int, DeltaToolCall]
+    | dict[int, DeltaThinkingPart]
+    | dict[int, NativeToolCallPart | NativeToolReturnPart]
+)
+
+
+async def _stream_from(steps: list[_StreamStep]) -> AsyncIterator[_StreamStep]:
     for step in steps:
         yield step
 
@@ -36,7 +45,9 @@ async def _events(tmp_path: Path, steps, *, limits=None):
     deps = make_deps(tmp_path)
     agent = build_agent(deps, model="test")
     runner = TurnRunner(agent, deps, limits or usage_limits())
-    with agent.override(model=FunctionModel(stream_function=lambda messages, info: _stream_from(steps))):
+    with agent.override(
+        model=FunctionModel(stream_function=lambda messages, info: _stream_from(steps))
+    ):
         return [
             event
             async for event in runner.run(
@@ -98,7 +109,9 @@ async def test_runner_flushes_prose_before_tool_call(tmp_path: Path) -> None:
     assert events.index(ProseStarted("before tool")) < next(
         i for i, event in enumerate(events) if isinstance(event, ToolCallStarted)
     )
-    result_index = next(i for i, event in enumerate(events) if isinstance(event, ToolResultReceived))
+    result_index = next(
+        i for i, event in enumerate(events) if isinstance(event, ToolResultReceived)
+    )
     assert result_index < len(events) - 1
     assert isinstance(events[-1], TurnCompleted)
 
@@ -154,7 +167,11 @@ async def test_runner_recovers_after_raw_empty_tool_args(tmp_path: Path) -> None
             # Raw empty-string arguments fail schema validation before the tool runs.
             yield {0: DeltaToolCall(name="remember", json_args="", tool_call_id="a")}
         elif calls == 2:
-            yield {0: DeltaToolCall(name="remember", json_args='{"payload": "fixed"}', tool_call_id="b")}
+            yield {
+                0: DeltaToolCall(
+                    name="remember", json_args='{"payload": "fixed"}', tool_call_id="b"
+                )
+            }
         else:
             yield "recovered"
 

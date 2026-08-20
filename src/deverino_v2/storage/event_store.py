@@ -36,9 +36,7 @@ class SqlEventStore:
             )
             offset = await session.scalar(stmt)
             if offset is None:
-                raise RuntimeError(
-                    "event_log_position row is missing; run Alembic migrations"
-                )
+                raise RuntimeError("event_log_position row is missing; run Alembic migrations")
             session.add(
                 EventRow(
                     offset=offset,

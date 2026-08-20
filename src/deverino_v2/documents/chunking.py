@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from .models import Chunk, PaperMetadata, ParsedDocument
 
-CHUNKING_VERSION = "1"
+CHUNKING_VERSION = "2"
 # Character budget per chunk, roughly four characters per token — about 600 tokens, small
 # enough that a hit points at a specific claim rather than a whole section.
 MAX_CHUNK_CHARS = 2400
@@ -85,7 +85,7 @@ def chunk_document(parsed: ParsedDocument, paper: PaperMetadata) -> list[Chunk]:
                     ordinal=ordinal,
                     title=paper.title,
                     section_path=section.path,
-                    text=piece,
+                    text=piece.replace("\ufffe", "\ufffd").replace("\uffff", "\ufffd"),
                     chunking_version=CHUNKING_VERSION,
                     parser_version=parsed.parser_version,
                 )

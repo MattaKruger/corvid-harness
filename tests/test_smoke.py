@@ -50,6 +50,7 @@ def test_make_deps_selects_sql_store_before_bus_construction(tmp_path, monkeypat
     assert isinstance(deps.bus.store, SqlEventStore)
     assert deps.blackboard.bus is deps.bus
 
+
 def test_make_deps_uses_supplied_store_before_configured_database(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "database_url", "sqlite+aiosqlite:///:memory:")
     store = EventStore()
@@ -57,7 +58,6 @@ def test_make_deps_uses_supplied_store_before_configured_database(tmp_path, monk
     deps = make_deps(tmp_path, event_store=store)
 
     assert deps.bus.store is store
-
 
 
 def test_agent_constructs_with_harness_capabilities(tmp_path):
@@ -80,6 +80,7 @@ def test_agent_constructs_with_harness_capabilities(tmp_path):
         type(capability).__name__ for capability in agent.root_capability.capabilities
     ]
 
+
 def test_agent_evaluation_profile_omits_shell_and_adds_instrumentation(tmp_path):
     deps = make_deps(tmp_path)
     agent = build_agent(
@@ -89,9 +90,7 @@ def test_agent_evaluation_profile_omits_shell_and_adds_instrumentation(tmp_path)
         instrumentation=InstrumentationSettings(include_content=True),
     )
 
-    capabilities = [
-        type(capability).__name__ for capability in agent.root_capability.capabilities
-    ]
+    capabilities = [type(capability).__name__ for capability in agent.root_capability.capabilities]
 
     assert "FileSystem" in capabilities, capabilities
     assert "Shell" not in capabilities, capabilities
@@ -183,9 +182,10 @@ def test_repl_threads_history_across_turns(tmp_path):
     # Echo how many user messages the model has seen so far — proves history carried over.
     def model(messages, info):
         user_count = sum(
-            1 for m in messages if getattr(m, "parts", None) and any(
-                getattr(p, "part_kind", None) == "user-prompt" for p in m.parts
-            )
+            1
+            for m in messages
+            if getattr(m, "parts", None)
+            and any(getattr(p, "part_kind", None) == "user-prompt" for p in m.parts)
         )
         return ModelResponse(parts=[TextPart(content=f"turn sees {user_count} user msg(s)")])
 
@@ -210,9 +210,7 @@ def test_repl_compacts_history_without_sending_the_command(tmp_path, monkeypatch
 
     def message_text(messages) -> str:
         return "\n".join(
-            str(getattr(part, "content", ""))
-            for message in messages
-            for part in message.parts
+            str(getattr(part, "content", "")) for message in messages for part in message.parts
         )
 
     def model(messages, _info):
@@ -238,7 +236,9 @@ def test_repl_compacts_history_without_sending_the_command(tmp_path, monkeypatch
     assert len(summary_prompts) == 1
     assert "Give particular weight to: preserve open questions" in summary_prompts[0]
     assert all("/compact" not in prompt for prompt in primary_prompts)
-    assert "Summary of previous conversation:\n\nsummary of the first turns" in message_text(history)
+    assert "Summary of previous conversation:\n\nsummary of the first turns" in message_text(
+        history
+    )
     assert any("[history compacted:" in line for line in captured), captured
 
 

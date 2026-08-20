@@ -80,4 +80,6 @@ class StateRepo:
         elif isinstance(event, SummarySet):
             cur = self._payloads.get(event.session_id, StatePayload())
             self._payloads[event.session_id] = cur.set_summary(event.summary)
+
+
 __all__ = ["StateRepo"]

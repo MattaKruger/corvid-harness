@@ -19,6 +19,9 @@ class RecordingIndex:
     async def feed_chunks(self, chunks):
         raise AssertionError("retrieval must not feed")
 
+    async def document_count(self) -> int:
+        return len(self.papers)
+
     async def search(
         self,
         query: str,

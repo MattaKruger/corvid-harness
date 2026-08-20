@@ -123,15 +123,17 @@ class PauseReason(StrEnum):
     consecutive_failures = "consecutive_failures"
     # budget_exhausted is intentionally NOT here — it is UsageLimitExceeded.
 
+
 class RunPaused(Exception):
     """Raised by a control-plane hook to abort the run cleanly.
 
     NOT ToolFailed: we do not want the model to 'see and adapt' — we want the run to end.
     Propagates out of agent.run; the REPL catches it and surfaces content/reason unchanged.
     """
+
     reason: PauseReason
-    content: str | None       # for human_action_required: the tool content to surface verbatim
-    threshold: str | None     # for consecutive_failures: the breached limit, for observability
+    content: str | None  # for human_action_required: the tool content to surface verbatim
+    threshold: str | None  # for consecutive_failures: the breached limit, for observability
 ```
 
 A `RunControl` projection (or just fields on `Deps` — see "where does state live") tracks the

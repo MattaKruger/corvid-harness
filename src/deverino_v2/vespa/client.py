@@ -41,6 +41,8 @@ class VespaIndex(Protocol):
 
     async def feed_chunks(self, chunks: Sequence[IndexedChunk]) -> FeedReport: ...
 
+    async def document_count(self) -> int: ...
+
     async def search(
         self,
         query: str,
@@ -58,9 +60,7 @@ def _filter_clause(filters: QueryFilters | None) -> str:
         return ""
     clauses = []
     if filters.categories:
-        terms = " or ".join(
-            f'categories contains "{category}"' for category in filters.categories
-        )
+        terms = " or ".join(f'categories contains "{category}"' for category in filters.categories)
         clauses.append(f"({terms})")
     if filters.paper_ids:
         terms = " or ".join(f'paper_id contains "{paper}"' for paper in filters.paper_ids)
@@ -149,10 +149,7 @@ class HttpVespaIndex:
         self._client = client
 
     def _document_url(self, document_id: str) -> str:
-        return (
-            f"{self._base_url}/document/v1/{_NAMESPACE}/{_DOCUMENT_TYPE}"
-            f"/docid/{document_id}"
-        )
+        return f"{self._base_url}/document/v1/{_NAMESPACE}/{_DOCUMENT_TYPE}/docid/{document_id}"
 
     async def feed_chunks(self, chunks: Sequence[IndexedChunk]) -> FeedReport:
         """PUT every chunk, reporting failures rather than raising on the first one.
@@ -206,6 +203,27 @@ class HttpVespaIndex:
 
         fed = sum(results)
         return FeedReport(fed=fed, failed=len(results) - fed, errors=tuple(errors[:20]))
+
+    async def document_count(self) -> int:
+        """Return Vespa's current number of indexed chunk documents."""
+        owned = self._client is None
+        client = self._client or httpx.AsyncClient(timeout=60.0)
+        try:
+            response = await client.post(
+                f"{self._base_url}/search/",
+                json={"yql": f"select * from {_DOCUMENT_TYPE} where true", "hits": 0},
+            )
+            response.raise_for_status()
+            payload = response.json()
+        finally:
+            if owned:
+                await client.aclose()
+
+        try:
+            return int(payload["root"]["fields"]["totalCount"])
+        except (KeyError, TypeError, ValueError) as exc:
+            msg = "Vespa search response has no numeric totalCount"
+            raise ValueError(msg) from exc
 
     async def search(
         self,

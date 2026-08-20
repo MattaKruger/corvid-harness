@@ -202,12 +202,14 @@ async def test_search_filters_by_scope():
     store, bb = await _memory()
     workspace = await bb.agent_memory.write(_write(content="w"))
     session = await bb.agent_memory.write(_write(content="s", scope="session"))
-    assert [h.memory.memory_id for h in await bb.agent_memory.search(
-        MemorySearchRequest(scope="workspace")
-    )] == [workspace.memory_id]
-    assert [h.memory.memory_id for h in await bb.agent_memory.search(
-        MemorySearchRequest(scope="session")
-    )] == [session.memory_id]
+    assert [
+        h.memory.memory_id
+        for h in await bb.agent_memory.search(MemorySearchRequest(scope="workspace"))
+    ] == [workspace.memory_id]
+    assert [
+        h.memory.memory_id
+        for h in await bb.agent_memory.search(MemorySearchRequest(scope="session"))
+    ] == [session.memory_id]
 
 
 # --- Replay ------------------------------------------------------------------

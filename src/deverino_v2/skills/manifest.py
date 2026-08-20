@@ -82,16 +82,12 @@ def _split_frontmatter(text: str) -> tuple[dict[str, Any], str]:
             close_idx = i
             break
     if close_idx is None:
-        raise ValueError(
-            "SKILL.md frontmatter is not terminated: expected a closing `---` fence"
-        )
+        raise ValueError("SKILL.md frontmatter is not terminated: expected a closing `---` fence")
     yaml_text = "\n".join(lines[1:close_idx])
     body = "\n".join(lines[close_idx + 1 :]).strip("\n")
     data = yaml.safe_load(yaml_text) if yaml_text.strip() else {}
     if not isinstance(data, dict):
-        raise ValueError(
-            f"SKILL.md frontmatter must be a YAML mapping, got {type(data).__name__}"
-        )
+        raise ValueError(f"SKILL.md frontmatter must be a YAML mapping, got {type(data).__name__}")
     return data, body
 
 

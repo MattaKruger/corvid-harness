@@ -108,9 +108,7 @@ def test_every_profile_groups_to_papers_in_vespa():
 
 def test_the_neighbour_operand_keeps_its_own_parentheses():
     """Without them the ``or`` stops parsing once the grouping clause follows it."""
-    body = build_query_body(
-        "x", embedding=[0.1], rank_profile="hybrid", filters=None, top_k=5
-    )
+    body = build_query_body("x", embedding=[0.1], rank_profile="hybrid", filters=None, top_k=5)
 
     assert "(userQuery() or ({targetHits:20}nearestNeighbor(embedding, q)))" in body["yql"]
 
@@ -131,9 +129,7 @@ def test_a_filter_restricts_recall_rather_than_the_grouping():
 
 def test_a_vector_mode_without_an_embedding_is_rejected():
     with pytest.raises(ValueError, match="requires a query embedding"):
-        build_query_body(
-            "x", embedding=None, rank_profile="dense", filters=None, top_k=5
-        )
+        build_query_body("x", embedding=None, rank_profile="dense", filters=None, top_k=5)
 
 
 # --- Feeding -----------------------------------------------------------------
@@ -157,8 +153,7 @@ async def test_feed_uses_a_derived_document_id_so_refeeding_overwrites():
     # POST, not PUT: PUT is /document/v1's partial-update verb and rejects a whole
     # document field by field.
     assert seen[0] == (
-        "POST http://localhost:8080/document/v1/deverino/paper_chunk"
-        "/docid/2301.01234v2-0"
+        "POST http://localhost:8080/document/v1/deverino/paper_chunk/docid/2301.01234v2-0"
     )
 
 
@@ -310,6 +305,39 @@ async def test_search_posts_to_the_search_endpoint():
 
     assert seen[0]["url"] == "http://localhost:8080/search/"
     assert seen[0]["body"]["ranking.profile"] == "bm25"
+
+
+async def test_document_count_reads_the_via_search_total_count():
+    seen: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append({"url": str(request.url), "body": json.loads(request.content)})
+        return httpx.Response(200, json={"root": {"fields": {"totalCount": 3967}}})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        count = await HttpVespaIndex("http://localhost:8080/", client=client).document_count()
+
+    assert count == 3967
+    assert seen == [
+        {
+            "url": "http://localhost:8080/search/",
+            "body": {"yql": "select * from paper_chunk where true", "hits": 0},
+        }
+    ]
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [{"root": {"fields": {}}}, {"root": {"fields": {"totalCount": "many"}}}],
+)
+async def test_document_count_rejects_an_invalid_total_count(payload: dict):
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(lambda request: httpx.Response(200, json=payload))
+    ) as client:
+        index = HttpVespaIndex("http://x", client=client)
+
+        with pytest.raises(ValueError, match="totalCount"):
+            await index.document_count()
 
 
 # --- Application package -----------------------------------------------------

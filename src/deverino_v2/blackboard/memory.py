@@ -48,9 +48,7 @@ class MemoryRepo:
             msg = f"skill has memory=none|read — cannot write memory key {key!r}"
             raise PermissionError(msg)
         body = payload if isinstance(payload, str) else str(payload)
-        await self.bus.publish(
-            MemoryWritten(session_id=self.session_id, key=key, payload=body)
-        )
+        await self.bus.publish(MemoryWritten(session_id=self.session_id, key=key, payload=body))
 
     # --- Reader ---------------------------------------------------------------
 
@@ -66,4 +64,6 @@ class MemoryRepo:
         event = envelope.event
         if isinstance(event, MemoryWritten):
             self._values.setdefault(event.session_id, {})[event.key] = event.payload
+
+
 __all__ = ["MemoryRepo"]

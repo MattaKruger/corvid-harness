@@ -40,9 +40,7 @@ async def test_run_control_counts_consecutive_failures_from_log():
     control = RunControl(max_retries=3)
     for failed in (True, True, False, True, True, True):
         await store.append(
-            ToolReturned(
-                session_id="s", tool_name="t", failed=failed, workspace_key="workspace"
-            )
+            ToolReturned(session_id="s", tool_name="t", failed=failed, workspace_key="workspace")
         )
     bus = EventBus(store, "workspace")
     bus.subscribe(control.apply)
@@ -76,9 +74,7 @@ async def test_stop_signal_hook_raises_run_paused_for_action_required():
     hooks = stop_signal_hooks()
     wrap = _tool_execute_wrap(hooks)
 
-    payload = json.dumps(
-        {"orchestrator_action_required": True, "content": "please approve this"}
-    )
+    payload = json.dumps({"orchestrator_action_required": True, "content": "please approve this"})
 
     class _Ctx:
         deps = None
@@ -123,15 +119,15 @@ def test_duplicate_tool_call_publishes_failed_tool_returned(tmp_path):
     def model(messages, info):
         if step["i"] < 2:
             step["i"] += 1
-            return ModelResponse(parts=[ToolCallPart(tool_name="list_directory", args={"path": "."})])
+            return ModelResponse(
+                parts=[ToolCallPart(tool_name="list_directory", args={"path": "."})]
+            )
         return ModelResponse(parts=[TextPart(content="done")])
 
     with agent.override(model=FunctionModel(model)):
         agent.run_sync("list twice", deps=deps)
 
-    returns = [
-        e.event for e in deps.bus.store._events if isinstance(e.event, ToolReturned)
-    ]
+    returns = [e.event for e in deps.bus.store._events if isinstance(e.event, ToolReturned)]
     assert len(returns) == 2
     assert returns[0].failed is False  # the first call executed
     assert returns[1].failed is True  # the duplicate was refused by policy

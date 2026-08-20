@@ -217,8 +217,7 @@ async def run_delegated_agent(
     policy: DelegationPolicy,
     limits: DelegatedRunLimits,
     cancellation_token: CancellationToken | None = None,
-) -> DelegatedTaskOutput:
-    ...
+) -> DelegatedTaskOutput: ...
 ```
 
 The existing `execute()` function remains the public skill entrypoint. It resolves the persona,

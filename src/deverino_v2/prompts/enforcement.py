@@ -62,7 +62,7 @@ class ToolPolicy:
 def _args_key(args: Any) -> str:
     try:
         return json.dumps(args, sort_keys=True, default=str)
-    except (TypeError, ValueError):
+    except TypeError, ValueError:
         return repr(args)
 
 

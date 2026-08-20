@@ -35,9 +35,7 @@ class Settings(BaseSettings):
 
     # Production defaults to the local PostgreSQL Compose service. Tests explicitly
     # override this to use the in-memory event store or their SQLite/PostgreSQL fixture.
-    database_url: str = (
-        "postgresql+asyncpg://deverino:deverino@localhost:55432/deverino"
-    )
+    database_url: str = "postgresql+asyncpg://deverino:deverino@localhost:55432/deverino"
 
     azure_openai_base_url: str = ""
     azure_openai_api_key: str = ""

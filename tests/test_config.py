@@ -33,9 +33,7 @@ def test_azure_base_url_binds_to_its_environment_variable(monkeypatch):
     """The Azure endpoint is configured by ``AZURE_OPENAI_BASE_URL``, not the old name."""
     monkeypatch.setenv("AZURE_OPENAI_BASE_URL", "https://example.openai.azure.com")
 
-    assert (
-        Settings(_env_file=None).azure_openai_base_url == "https://example.openai.azure.com"
-    )
+    assert Settings(_env_file=None).azure_openai_base_url == "https://example.openai.azure.com"
 
 
 def test_env_example_keys_all_bind_to_settings_fields():

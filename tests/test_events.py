@@ -38,9 +38,7 @@ async def test_store_read_replays_in_order_from_offset():
     await store.append(ToolCalled(session_id="s", tool_name="a"))
     await store.append(ToolCalled(session_id="s", tool_name="b"))
 
-    tool_calls = [
-        e.event.tool_name for e in await store.read() if isinstance(e.event, ToolCalled)
-    ]
+    tool_calls = [e.event.tool_name for e in await store.read() if isinstance(e.event, ToolCalled)]
     assert tool_calls == ["a", "b"]
     from_offset = await store.read(from_offset=2)
     assert [e.offset for e in from_offset] == [2]

@@ -114,8 +114,8 @@ Implementation reads the two things ingestion already wrote:
 
 ```python
 manifest = CorpusManifest(corpus_root(ctx.workspace)).load()
-entry = manifest.get(key)          # PaperMetadata: title, abstract, categories
-raw = manifest.read_parsed(key)    # ParsedDocument: sections
+entry = manifest.get(key)  # PaperMetadata: title, abstract, categories
+raw = manifest.read_parsed(key)  # ParsedDocument: sections
 ```
 
 reusing `documents/ingest.py:57`, `documents/manifest.py:99`, and `documents/manifest.py:159`.

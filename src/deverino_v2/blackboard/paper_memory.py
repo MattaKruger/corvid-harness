@@ -141,8 +141,7 @@ class PaperMemoryService:
         records = [
             _derive(hit.memory)
             for hit in hits
-            if hit.memory.stable_key is not None
-            and hit.memory.stable_key.startswith(_NAMESPACE)
+            if hit.memory.stable_key is not None and hit.memory.stable_key.startswith(_NAMESPACE)
         ]
         if request.paper_ids:
             wanted = set(request.paper_ids)
@@ -170,9 +169,7 @@ def _derive(record: MemoryRecord) -> PaperMemoryRecord:
         memory=record,
         paper_ids=tuple(dict.fromkeys(_RENDERED_ID.findall(record.content))),
         topic_keys=tuple(
-            _normalise(segment)
-            for segment in key.removeprefix(_NAMESPACE).split(".")
-            if segment
+            _normalise(segment) for segment in key.removeprefix(_NAMESPACE).split(".") if segment
         ),
     )
 

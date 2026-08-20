@@ -88,9 +88,7 @@ class CorpusManifest:
 
     def save(self) -> None:
         self.root.mkdir(parents=True, exist_ok=True)
-        payload = "\n".join(
-            entry.model_dump_json() for entry in self._entries.values()
-        )
+        payload = "\n".join(entry.model_dump_json() for entry in self._entries.values())
         self.path.write_text(f"{payload}\n" if payload else "", encoding="utf-8")
 
     def entries(self) -> list[ManifestEntry]:

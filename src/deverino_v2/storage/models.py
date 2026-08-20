@@ -18,9 +18,7 @@ class Base(DeclarativeBase):
 
 class EventLogPositionRow(Base):
     __tablename__ = "event_log_position"
-    __table_args__ = (
-        CheckConstraint("id = 1", name="ck_event_log_position_singleton"),
-    )
+    __table_args__ = (CheckConstraint("id = 1", name="ck_event_log_position_singleton"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
     last_offset: Mapped[int] = mapped_column(BigInteger, nullable=False)

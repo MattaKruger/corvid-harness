@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 from alembic import command
 from alembic.config import Config
+from pydantic_ai import CancellationToken
 from pydantic_ai.models.function import FunctionModel
 from sqlalchemy import delete, update
 from sqlalchemy.engine import make_url
@@ -27,9 +28,7 @@ DATABASE_URL = os.environ.get("TEST_DATABASE_URL")
 if DATABASE_URL and not (make_url(DATABASE_URL).database or "").endswith("_test"):
     raise RuntimeError("TEST_DATABASE_URL database name must end with '_test'")
 pytestmark = pytest.mark.skipif(not DATABASE_URL, reason="TEST_DATABASE_URL is not set")
-ALEMBIC_INI = (
-    Path(__file__).parents[1] / "src/deverino_v2/storage/migrations/alembic.ini"
-)
+ALEMBIC_INI = Path(__file__).parents[1] / "src/deverino_v2/storage/migrations/alembic.ini"
 
 
 def alembic_config() -> Config:
@@ -61,9 +60,7 @@ async def sessionmaker(migrated_database):
     async with sm() as session:
         await session.execute(delete(EventRow))
         await session.execute(
-            update(EventLogPositionRow)
-            .where(EventLogPositionRow.id == 1)
-            .values(last_offset=-1)
+            update(EventLogPositionRow).where(EventLogPositionRow.id == 1).values(last_offset=-1)
         )
         await session.commit()
     yield sm
@@ -111,7 +108,7 @@ async def test_tui_turn_persists_events(sessionmaker, tmp_path, monkeypatch):
     try:
         async with app.run_test(size=(80, 24)) as pilot:
             await pilot.pause()
-            await app._execute("write this event")
+            await app._run_turn("write this event", CancellationToken())
             await pilot.pause()
 
         stored = await SqlEventStore(sessionmaker).read()

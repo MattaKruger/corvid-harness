@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from shutil import copytree
@@ -14,10 +15,19 @@ from pydantic_ai.models.instrumented import InstrumentationSettings
 
 from ..agent import build_agent, build_model
 from ..deps import make_deps
-from ..events import EventStore
+from ..events import EventStore, ToolCalled
 from .models import EvalEvent, EvalInput, EvalTurn
 
 EvalTask = Callable[[EvalInput], Awaitable[EvalTurn]]
+
+
+def _parse_tool_arguments(raw: str) -> dict[str, object] | None:
+    """Decode bounded tool-call arguments for evaluation projections."""
+    try:
+        value = json.loads(raw)
+    except (TypeError, json.JSONDecodeError):
+        return None
+    return value if isinstance(value, dict) else None
 
 
 def configure_tracing() -> None:
@@ -47,7 +57,9 @@ def make_eval_task(provider: str, fixtures_root: Path) -> EvalTask:
         with TemporaryDirectory(prefix="deverino-eval-") as temporary_directory:
             workspace = Path(temporary_directory)
             if inputs.fixture is not None:
-                copytree(_fixture_source(fixtures_root, inputs.fixture), workspace, dirs_exist_ok=True)
+                copytree(
+                    _fixture_source(fixtures_root, inputs.fixture), workspace, dirs_exist_ok=True
+                )
 
             event_store = EventStore()
             deps = make_deps(workspace, event_store=event_store)
@@ -66,6 +78,11 @@ def make_eval_task(provider: str, fixtures_root: Path) -> EvalTask:
                 EvalEvent(
                     type=type(envelope.event).__name__,
                     tool_name=getattr(envelope.event, "tool_name", None),
+                    arguments=(
+                        _parse_tool_arguments(envelope.event.args)
+                        if isinstance(envelope.event, ToolCalled)
+                        else None
+                    ),
                     failed=getattr(envelope.event, "failed", None),
                 )
                 for envelope in events

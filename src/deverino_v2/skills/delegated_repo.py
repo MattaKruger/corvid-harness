@@ -89,9 +89,7 @@ def is_denied(relative_path: PurePath) -> bool:
     )
 
 
-def bounded_text(
-    lines: Iterable[str], *, char_limit: int, item_limit: int
-) -> tuple[str, bool]:
+def bounded_text(lines: Iterable[str], *, char_limit: int, item_limit: int) -> tuple[str, bool]:
     """Join complete rows without exceeding the result's item or character budget."""
     emitted: list[str] = []
     used = 0
@@ -150,7 +148,9 @@ def _resolve_request_path(
     return resolved, _relative_display_path(raw_path)
 
 
-def _confined_entry(root: Path, entry_path: Path, policy: DelegatedToolPolicy) -> tuple[Path, PurePath]:
+def _confined_entry(
+    root: Path, entry_path: Path, policy: DelegatedToolPolicy
+) -> tuple[Path, PurePath]:
     lexical_relative = entry_path.relative_to(root)
     if _is_policy_denied(lexical_relative, policy):
         raise ToolFailed("path is denied by delegated repository policy")
@@ -228,14 +228,14 @@ def _files_under(
                     elif entry.is_file(follow_symlinks=True):
                         yield resolved, relative
                     else:
-                        raise ToolFailed("repository entry is neither a regular file nor a directory")
+                        raise ToolFailed(
+                            "repository entry is neither a regular file nor a directory"
+                        )
                 except OSError as error:
                     raise ToolFailed(f"cannot inspect repository entry: {error}") from error
 
 
-def _text_lines(
-    path: Path, *, byte_limit: int, line_limit: int
-) -> Iterator[tuple[int, str]]:
+def _text_lines(path: Path, *, byte_limit: int, line_limit: int) -> Iterator[tuple[int, str]]:
     """Yield decoded, bounded lines while rejecting binary and generated files."""
     buffered = ""
     decoder = codecs.getincrementaldecoder("utf-8")()
@@ -443,9 +443,7 @@ def _run_operation(
     return operation(_validated_root(workspace_root, policy), *arguments, policy)
 
 
-async def _run_tool(
-    ctx: RunContext[DelegatedDeps], operation, *arguments: object
-) -> str:
+async def _run_tool(ctx: RunContext[DelegatedDeps], operation, *arguments: object) -> str:
     try:
         workspace_root, policy = _policy_inputs(ctx)
         return await asyncio.to_thread(_run_operation, operation, workspace_root, policy, arguments)
@@ -458,9 +456,7 @@ async def list_directory(ctx: RunContext[DelegatedDeps], path: str = ".") -> str
     return await _run_tool(ctx, _list_directory, path)
 
 
-async def find_files(
-    ctx: RunContext[DelegatedDeps], pattern: str, path: str = "."
-) -> str:
+async def find_files(ctx: RunContext[DelegatedDeps], pattern: str, path: str = ".") -> str:
     """Find repository files below a delegated relative directory by glob pattern."""
     return await _run_tool(ctx, _find_files, path, pattern)
 

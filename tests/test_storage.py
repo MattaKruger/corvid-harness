@@ -216,7 +216,9 @@ async def test_sql_agent_memory_rebuilds_the_same_state_as_in_memory(tmp_path: P
         )
 
     assert shape(rebuilt) == shape(memory_bb)
-    assert [hit.memory.content for hit in await rebuilt.agent_memory.search(MemorySearchRequest())] == [
+    assert [
+        hit.memory.content for hit in await rebuilt.agent_memory.search(MemorySearchRequest())
+    ] == [
         "tests run offline",
         "use uv 0.9",
     ]

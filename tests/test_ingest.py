@@ -5,9 +5,11 @@ from __future__ import annotations
 import dataclasses
 from pathlib import Path
 
+import pytest
+
 from deverino_v2.deps import make_deps
 from deverino_v2.documents import ingest as ingest_module
-from deverino_v2.documents.ingest import corpus_root, ingest, local_pdf_ids
+from deverino_v2.documents.ingest import corpus_root, ingest, local_pdf_ids, rebuild_index
 from deverino_v2.documents.manifest import CorpusManifest
 from deverino_v2.documents.models import PaperMetadata
 from deverino_v2.embeddings import FakeEmbedder
@@ -43,6 +45,9 @@ class CollectingIndex:
         self.searches.append(query)
         return []
 
+    async def document_count(self) -> int:
+        return len(self.fed)
+
 
 class RejectingIndex(CollectingIndex):
     async def feed_chunks(self, chunks) -> FeedReport:
@@ -70,6 +75,12 @@ def _stub_acquisition(monkeypatch, *, downloads: list[str] | None = None):
 
     monkeypatch.setattr(ingest_module, "fetch_metadata", fetch_metadata)
     monkeypatch.setattr(ingest_module, "download_pdf", download_pdf)
+
+
+def test_ingest_parser_accepts_the_rebuild_index_flag():
+    args = ingest_module.parse_args(["--rebuild-index"])
+
+    assert args.rebuild_index is True
 
 
 def _event_types(deps) -> list[str]:
@@ -146,6 +157,38 @@ async def test_ingest_resumes_without_redownloading_or_reparsing(tmp_path, monke
     assert [e.parsed for e in parsed] == [1, 0]
 
 
+async def test_rebuild_index_refeeds_the_manifest_without_acquisition(tmp_path, monkeypatch):
+    downloads: list[str] = []
+    _stub_acquisition(monkeypatch, downloads=downloads)
+    index = CollectingIndex()
+    deps = _deps(tmp_path, index)
+
+    await ingest(deps, query="cat:cs.IR", limit=1)
+    original_chunks = len(index.fed)
+    index.fed.clear()  # Represents a freshly reset Vespa projection.
+
+    manifest = await rebuild_index(deps)
+
+    entry = manifest.get("2301.01234v2")
+    assert entry is not None and entry.stage == "fed"
+    assert len(index.fed) == original_chunks
+    assert downloads == ["2301.01234v2"]
+
+
+async def test_rebuild_index_refuses_a_nonempty_projection(tmp_path, monkeypatch):
+    _stub_acquisition(monkeypatch)
+    index = CollectingIndex()
+    deps = _deps(tmp_path, index)
+
+    await ingest(deps, query="cat:cs.IR", limit=1)
+
+    with pytest.raises(ValueError, match="must be empty"):
+        await rebuild_index(deps)
+
+    entry = CorpusManifest(corpus_root(tmp_path)).load().get("2301.01234v2")
+    assert entry is not None and entry.stage == "fed"
+
+
 async def test_a_rejected_feed_leaves_the_paper_retryable(tmp_path, monkeypatch):
     _stub_acquisition(monkeypatch)
     deps = _deps(tmp_path, RejectingIndex())
@@ -158,9 +201,7 @@ async def test_a_rejected_feed_leaves_the_paper_retryable(tmp_path, monkeypatch)
     assert "feed" in entry.error
 
 
-async def test_metadata_only_skips_extraction_and_indexes_abstracts(
-    tmp_path, monkeypatch
-):
+async def test_metadata_only_skips_extraction_and_indexes_abstracts(tmp_path, monkeypatch):
     downloads: list[str] = []
     _stub_acquisition(monkeypatch, downloads=downloads)
     index = CollectingIndex()
@@ -195,10 +236,10 @@ async def test_corpus_lives_under_the_workspace(tmp_path, monkeypatch):
 
 def test_local_pdf_ids_recognises_the_shapes_a_hand_built_corpus_has(tmp_path: Path):
     for name in (
-        "2605.18747.pdf",           # bare identifier
-        "2508.08322v1.pdf",         # versioned
+        "2605.18747.pdf",  # bare identifier
+        "2508.08322v1.pdf",  # versioned
         "code_as_agent_harness__2605.19932.pdf",  # prefixed by a human
-        "notes.pdf",                # no identifier at all
+        "notes.pdf",  # no identifier at all
     ):
         (tmp_path / name).write_bytes(b"%PDF-1.4")
 
@@ -208,9 +249,7 @@ def test_local_pdf_ids_recognises_the_shapes_a_hand_built_corpus_has(tmp_path: P
     assert found["2605.19932"].name == "code_as_agent_harness__2605.19932.pdf"
 
 
-async def test_pdf_dir_ingest_resolves_titles_and_copies_into_the_corpus(
-    tmp_path, monkeypatch
-):
+async def test_pdf_dir_ingest_resolves_titles_and_copies_into_the_corpus(tmp_path, monkeypatch):
     """Files are named by identifier; the title has to come from arXiv or nothing does."""
     source = tmp_path / "papers"
     source.mkdir()

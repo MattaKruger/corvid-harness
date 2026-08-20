@@ -67,6 +67,7 @@ from textual.binding import Binding
 from textual.containers import Horizontal, VerticalScroll
 from textual.css.query import NoMatches
 from textual.geometry import Offset
+from textual.markup import escape
 from textual.screen import Screen
 from textual.timer import Timer
 from textual.widget import Widget
@@ -127,6 +128,13 @@ _INLINE_RESULT_CHARS = 240
 _INLINE_RESULT_LINES = 2
 _RESULT_PREVIEW_CHARS = 80
 
+# Braille spinner frames — one glyph per column keeps the status line from shifting
+# width as it cycles, unlike an ascii ``|/-\`` spinner.
+_SPINNER_FRAMES = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
+_SPINNER_INTERVAL = 0.08
+
+_REVEAL_DURATION = 0.15
+
 
 def _tool_result_widget(tool_name: str | None, content: object) -> Widget:
     """Render a short result inline or retain a long one behind native disclosure."""
@@ -137,13 +145,18 @@ def _tool_result_widget(tool_name: str | None, content: object) -> Widget:
 
     preview = " ".join(text.split())
     if len(preview) > _RESULT_PREVIEW_CHARS:
-        preview = f"{preview[:_RESULT_PREVIEW_CHARS - 1].rstrip()}…"
+        preview = f"{preview[: _RESULT_PREVIEW_CHARS - 1].rstrip()}…"
     unit = "line" if line_count == 1 else "lines"
+    # ``Collapsible(title=...)`` renders through Textual's content-markup parser, unlike
+    # the ``Text``-wrapped body above. Tool output is arbitrary text (paths, tracebacks,
+    # dependency pins) and routinely contains ``[...]`` that reads as a malformed tag,
+    # raising ``MarkupError`` and crashing the run — escape it at this boundary.
     title = (
-        f"↳ {tool_name or 'tool'} · {len(text.encode('utf-8')) / 1024:.1f} KiB · "
-        f"{line_count} {unit} · {preview}"
+        f"↳ {escape(tool_name or 'tool')} · {len(text.encode('utf-8')) / 1024:.1f} KiB · "
+        f"{line_count} {unit} · {escape(preview)}"
     )
     return Collapsible(Static(Text(text, style="dim")), title=title)
+
 
 class _SelectionSafeScreen(Screen[None]):
     """Hit-testing that ignores widgets which have already left the DOM.
@@ -233,6 +246,11 @@ class DeverinoTUI(app.App[None]):
         self._turn_worker: Worker[None] | None = None
         self._runner = TurnRunner(agent, deps, self._limits)
         self._last_usage: RunUsage | None = None
+        # Cycles the status line's leading glyph while a turn or compaction is in flight.
+        # Paused whenever nothing is busy, so an idle app is not woken 12 times a second.
+        self._spinner: Timer | None = None
+        self._spinner_index = 0
+        self._busy_label = ""
 
     # --- layout ----------------------------------------------------------------
 
@@ -275,6 +293,7 @@ class DeverinoTUI(app.App[None]):
         # firing while ``_execute`` occupies the message handler. Starts paused so an idle app
         # is not woken 60 times a second.
         self._pacer = self.set_interval(_TICK, self._drain, pause=True)
+        self._spinner = self.set_interval(_SPINNER_INTERVAL, self._tick_spinner, pause=True)
         import uuid  # noqa: PLC0415
 
         # Feature 2: stable conversation id for the durable blackboard (the TUI is
@@ -290,12 +309,17 @@ class DeverinoTUI(app.App[None]):
         mount lifecycle, so ordering holds without awaiting — which keeps the sync callers
         (:meth:`_banner`, :meth:`_on_model_changed`) sync.
         """
-        self.query_one("#transcript", VerticalScroll).mount(
-            entry if isinstance(entry, Widget) else Static(entry)
-        )
+        widget = entry if isinstance(entry, Widget) else Static(entry)
+        widget.styles.opacity = 0.0
+        self.query_one("#transcript", VerticalScroll).mount(widget)
+        widget.styles.animate("opacity", value=1.0, duration=_REVEAL_DURATION)
 
     def _banner(self) -> None:
-        self._say(Text(f"deverino-v2 ({self.label}) — Textual TUI. blank/exit to quit.", style="bold cyan"))
+        self._say(
+            Text(
+                f"deverino-v2 ({self.label}) — Textual TUI. blank/exit to quit.", style="bold cyan"
+            )
+        )
         if self.session:
             self._say(Text(f"session: {self.session}", style="cyan"))
 
@@ -323,6 +347,26 @@ class DeverinoTUI(app.App[None]):
     def _refresh_status(self) -> None:
         self.query_one("#status", Static).update(self._status_text())
 
+    def _tick_spinner(self) -> None:
+        self._spinner_index = (self._spinner_index + 1) % len(_SPINNER_FRAMES)
+        self.query_one("#status", Static).update(
+            f"{_SPINNER_FRAMES[self._spinner_index]} {self._busy_label} · {self._status_text()}"
+        )
+
+    def _start_busy(self, label: str) -> None:
+        """Show a cycling spinner in the status line for the duration of one awaited call."""
+        self._busy_label = label
+        self._spinner_index = 0
+        self.query_one("#status", Static).update(
+            f"{_SPINNER_FRAMES[0]} {label} · {self._status_text()}"
+        )
+        if self._spinner is not None:  # unset only before on_mount, which precedes every turn
+            self._spinner.resume()
+
+    def _stop_busy(self) -> None:
+        if self._spinner is not None:
+            self._spinner.pause()
+
     # --- input -----------------------------------------------------------------
 
     def _set_turn_state(self, state: TurnState) -> None:
@@ -335,13 +379,12 @@ class DeverinoTUI(app.App[None]):
         selector.disabled = busy
         cancel.disabled = state is not TurnState.RUNNING
         if state is TurnState.RUNNING:
-            self.query_one("#status", Static).update(
-                f"working · refreshing context / waiting for model · {self._status_text()}"
-            )
+            self._start_busy("working · refreshing context / waiting for model")
         elif state is TurnState.CANCELLING:
-            self.query_one("#status", Static).update(f"cancelling · {self._status_text()}")
+            self._start_busy("cancelling")
         else:
             editor.focus()
+            self._stop_busy()
             self._refresh_status()
 
     async def action_submit_prompt(self) -> None:
@@ -368,7 +411,6 @@ class DeverinoTUI(app.App[None]):
             exit_on_error=True,
         )
 
-
     async def _compact_history(self, prompt: str) -> None:
         """Replace stored history through an explicit harness compaction call."""
         model = self.model or self.agent.model
@@ -378,6 +420,7 @@ class DeverinoTUI(app.App[None]):
 
         usage = RunUsage()
         before = len(self.history)
+        self._start_busy("compacting history")
         try:
             compacted = await compact_history(
                 self.history,
@@ -386,13 +429,17 @@ class DeverinoTUI(app.App[None]):
                 usage=usage,
             )
         except Exception as exc:  # noqa: BLE001 — retain history after provider failures
+            self._stop_busy()
+            self._refresh_status()
             self._say(Text(f"[history compaction failed: {exc}]", style="bold red"))
             return
+        self._stop_busy()
 
         self.history = compacted
         if usage.requests:
             self._last_usage = usage
-            self._refresh_status()
+        self._refresh_status()
+        if usage.requests:
             self._say(
                 Text(
                     f"[history compacted: {before} → {len(self.history)} messages]",
@@ -401,6 +448,7 @@ class DeverinoTUI(app.App[None]):
             )
         else:
             self._say(Text(f"[history unchanged: {before} messages]", style="bold cyan"))
+
     async def action_cancel_turn(self) -> None:
         if self._turn_state is not TurnState.RUNNING or self._turn_token is None:
             return

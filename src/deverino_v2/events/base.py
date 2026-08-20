@@ -78,6 +78,7 @@ def deserialize_event(payload: dict) -> BaseEvent:
 
 # --- Concrete events --------------------------------------------------------
 
+
 @register_event
 class SessionStarted(BaseEvent):
     type: Literal["session_started"] = "session_started"
@@ -251,6 +252,7 @@ class ContextMapDistilled(BaseEvent):
 # No projection consumes these yet. That is deliberate — a projection with no reader is
 # state nobody derives anything from. Add one when something needs to answer a question
 # about the corpus from the log rather than from the manifest.
+
 
 @register_event
 class CorpusSnapshotCreated(BaseEvent):

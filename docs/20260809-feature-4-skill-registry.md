@@ -178,12 +178,12 @@ class SkillManifest:
     type: Literal["tool", "skill", "knowledge"]
     version: str
     auto_invokable: bool
-    parameters: dict[str, Any]        # JSON Schema
-    entrypoint: tuple[str, str]       # (module, function)
+    parameters: dict[str, Any]  # JSON Schema
+    entrypoint: tuple[str, str]  # (module, function)
     aliases: list[str]
     permissions: dict[str, str]
-    source: Path                       # the SKILL.md path (for knowledge serving + errors)
-    body: str                          # markdown body (for knowledge skills)
+    source: Path  # the SKILL.md path (for knowledge serving + errors)
+    body: str  # markdown body (for knowledge skills)
 ```
 
 Discovery is async, deterministic, and idempotent:
@@ -195,6 +195,7 @@ class SkillRegistry:
         """Glob ``*/SKILL.md`` under each root, parse, dedupe by name (first wins),
         skip ``type == "knowledge"`` for the tool registry (kept in a separate map for
         on-demand serving). Cache by (path, mtime)."""
+
     def build_tools(self) -> list[Tool]: ...
     def catalog_text(self) -> str: ...
     def resolve(self, name: str) -> SkillManifest | None: ...
@@ -261,11 +262,11 @@ implementation uses sync `importlib.util` import, which is fine inside the async
 ```python
 # Draft (reference only — superseded by the implementation above):
 async def _skill_tool(ctx: RunContext[Deps], **arguments: Any) -> Any:
-    manifest = ctx.deps.skills.resolve(_alias_or_name)   # alias resolved here
+    manifest = ctx.deps.skills.resolve(_alias_or_name)  # alias resolved here
     skill_ctx = SkillContext.from_run(ctx, arguments)
     mod = await import_module_async(manifest.entrypoint.module, manifest.source.parent)
     fn = getattr(mod, manifest.entrypoint.function)
-    return await maybe_await(fn(skill_ctx, arguments))   # async throughout
+    return await maybe_await(fn(skill_ctx, arguments))  # async throughout
 ```
 
 ## Progressive disclosure — the `SkillCatalog` capability
@@ -286,7 +287,7 @@ def SkillCatalog(registry: SkillRegistry) -> Capability[Deps]:
         description=lambda ctx: ctx.deps.skills.catalog_text(),  # dynamic, per-run
         instructions=SKILL_USAGE_INSTRUCTIONS,
         defer_loading=True,
-        tools=[*registry.build_tools(), _read_skill_tool()],   # read_skill lands in 4d
+        tools=[*registry.build_tools(), _read_skill_tool()],  # read_skill lands in 4d
     )
 ```
 
@@ -300,14 +301,19 @@ class SkillCatalog(AbstractCapability[Deps]):
     def __init__(self, registry: SkillRegistry) -> None:
         super().__init__(id="skills", defer_loading=True)
         self._registry = registry
+
     def get_description(self):
         def describe(ctx: RunContext[Deps]) -> str:
             return ctx.deps.skills.catalog_text()
+
         return describe
+
     def get_instructions(self):
         def load(ctx: RunContext[Deps]) -> str:
             return SKILL_USAGE_INSTRUCTIONS
+
         return load
+
     def get_tools(self):
         return self._registry.build_tools() + [self._read_skill_tool()]
 ```

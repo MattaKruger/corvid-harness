@@ -140,6 +140,28 @@ uv run ruff format --check .
 `just --list` covers the rest: `just run`, `just tui`, `just services-up`, `just memories`
 (every agent-memory event straight out of the log), `just ingest`, `just eval`.
 
+## Agent evaluation
+
+The read-only tool-use dataset exercises tool selection, exact arguments, event lifecycle,
+truthful output evidence, and request/tool-call budgets in isolated fixture workspaces:
+
+```bash
+uv run deverino-eval evals/datasets/tool-use.yaml --provider azure
+```
+
+Use `--repeat N` for repeated provider-backed runs when checking trajectory variance:
+
+```bash
+uv run deverino-eval evals/datasets/tool-use.yaml --provider azure --repeat 3
+```
+
+These commands require credentials for the selected provider. Provider unavailability is an
+environment failure, not a passing evaluation. The dataset's trajectory, argument, event,
+and budget assertions are hard contracts; response `Contains` assertions require evidence
+without requiring an exact response wording. The existing `evals/datasets/agent-turns.yaml`
+remains a small compatibility smoke dataset, while `tool-use.yaml` is the multi-case contract
+suite.
+
 `PROVIDER` selects the model backend, and the active provider's model is built in
 `agent.py` (`azure_model()` / `anthropic_model()` / `default_model()`):
 

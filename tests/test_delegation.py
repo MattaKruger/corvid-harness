@@ -157,11 +157,11 @@ def test_unknown_capability_profile_is_rejected_at_request_boundary():
         DelegationRequest(persona="planner", objective="inspect", access="write")
 
 
-
 def test_runtime_invalid_profile_is_denied_by_limits_resolver():
     """A bypassed runtime profile must not inherit repo-read limits."""
     with pytest.raises(PolicyDenied, match="unsupported capability profile"):
         limits_for_profile("write", None)  # type: ignore
+
 
 def test_repo_read_tool_budget_is_clamped_to_its_runtime_maximum():
     """A valid caller tool budget cannot exceed the repo-read allowance."""
@@ -255,16 +255,11 @@ def test_repo_tool_inventory_is_exact_and_timed_out():
 async def test_repo_tool_schemas_expose_the_documented_read_contracts(tmp_path: Path):
     """Changing tool argument names or defaults would break delegated tool calls."""
     from typing import cast, Any
-    
+
     schemas: dict[str, Any] = {}
 
     def model(_messages, info):
-        schemas.update(
-            {
-                tool.name: tool.parameters_json_schema
-                for tool in info.function_tools
-            }
-        )
+        schemas.update({tool.name: tool.parameters_json_schema for tool in info.function_tools})
         return ModelResponse(parts=[TextPart(content='{"status":"completed","summary":"ok"}')])
 
     agent = Agent(
@@ -311,7 +306,15 @@ async def test_repo_tools_reject_symlink_escapes(tmp_path: Path):
 
 @pytest.mark.parametrize(
     "path",
-    [".git/config", ".env", ".env.local", "server.pem", "server.key", "secrets.txt", "nested/secrets.yml"],
+    [
+        ".git/config",
+        ".env",
+        ".env.local",
+        "server.pem",
+        "server.key",
+        "secrets.txt",
+        "nested/secrets.yml",
+    ],
 )
 async def test_repo_tools_reject_secret_paths(tmp_path: Path, path: str):
     """Weakening a deny pattern would disclose a secret-bearing path."""
@@ -347,9 +350,7 @@ async def test_search_files_treats_the_pattern_as_literal_text(tmp_path: Path):
     """Switching to regex matching would make dots match arbitrary characters."""
     (tmp_path / "literal.txt").write_text("a.b\nacb\n")
 
-    response = await _call_repo_tool(
-        tmp_path, "search_files", {"path": ".", "pattern": "a.b"}
-    )
+    response = await _call_repo_tool(tmp_path, "search_files", {"path": ".", "pattern": "a.b"})
 
     assert "path=. returned=1 truncated=false" in response
     assert "literal.txt:1:a.b" in response
@@ -405,9 +406,7 @@ async def test_find_files_caps_results_at_500_rows(tmp_path: Path):
     for index in range(501):
         (tmp_path / f"entry-{index:03}.txt").write_text("x")
 
-    response = await _call_repo_tool(
-        tmp_path, "find_files", {"path": ".", "pattern": "*.txt"}
-    )
+    response = await _call_repo_tool(tmp_path, "find_files", {"path": ".", "pattern": "*.txt"})
 
     assert "path=. returned=500 truncated=true" in response
 
@@ -416,9 +415,7 @@ async def test_search_files_caps_matches_at_100_rows(tmp_path: Path):
     """Returning more than 100 matches would exceed the search result contract."""
     (tmp_path / "matches.txt").write_text("needle\n" * 101)
 
-    response = await _call_repo_tool(
-        tmp_path, "search_files", {"path": ".", "pattern": "needle"}
-    )
+    response = await _call_repo_tool(tmp_path, "search_files", {"path": ".", "pattern": "needle"})
 
     assert "path=. returned=100 truncated=true" in response
 
@@ -578,9 +575,7 @@ async def test_oversized_supplied_limits_block_before_invoking_the_model(tmp_pat
         workspace=tmp_path,
         parent_run_id="parent-1",
         policy=_context_only_policy(),
-        limits=replace(
-            limits_for_profile(CapabilityProfile.context_only, None), max_tool_calls=1
-        ),
+        limits=replace(limits_for_profile(CapabilityProfile.context_only, None), max_tool_calls=1),
     )
 
     assert output.status == "blocked"
@@ -664,6 +659,7 @@ async def test_tool_call_exhaustion_returns_a_blocked_envelope(tmp_path: Path):
 
 async def test_output_token_exhaustion_returns_a_blocked_envelope(tmp_path: Path):
     """Omitting the output-token budget would let a child exceed its allocated output."""
+
     def model(_messages, _info):
         return ModelResponse(
             parts=[TextPart(content='{"status":"completed","summary":"too large"}')],
@@ -677,7 +673,9 @@ async def test_output_token_exhaustion_returns_a_blocked_envelope(tmp_path: Path
         workspace=tmp_path,
         parent_run_id="parent-1",
         policy=_context_only_policy(),
-        limits=replace(limits_for_profile(CapabilityProfile.context_only, None), max_output_tokens=1),
+        limits=replace(
+            limits_for_profile(CapabilityProfile.context_only, None), max_output_tokens=1
+        ),
     )
 
     assert output.status == "blocked"
@@ -719,7 +717,9 @@ async def test_timeout_returns_a_blocked_envelope(tmp_path: Path, monkeypatch: p
         await release.wait()
         return "released"
 
-    monkeypatch.setattr(delegation, "build_repo_read_tools", lambda: [Tool(wait_forever, name="wait")])
+    monkeypatch.setattr(
+        delegation, "build_repo_read_tools", lambda: [Tool(wait_forever, name="wait")]
+    )
 
     def model(_messages, _info):
         return ModelResponse(parts=[ToolCallPart(tool_name="wait", args={})])
@@ -750,7 +750,9 @@ async def test_task_cancellation_propagates_from_a_waiting_child(
         await release.wait()
         return "released"
 
-    monkeypatch.setattr(delegation, "build_repo_read_tools", lambda: [Tool(wait_forever, name="wait")])
+    monkeypatch.setattr(
+        delegation, "build_repo_read_tools", lambda: [Tool(wait_forever, name="wait")]
+    )
 
     def model(_messages, _info):
         return ModelResponse(parts=[ToolCallPart(tool_name="wait", args={})])
@@ -774,7 +776,9 @@ async def test_task_cancellation_propagates_from_a_waiting_child(
         await task
 
 
-async def test_failure_logging_uses_only_safe_metadata(tmp_path: Path, caplog: pytest.LogCaptureFixture):
+async def test_failure_logging_uses_only_safe_metadata(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+):
     """Logging request context or provider failures would disclose delegated task data."""
     caplog.set_level("INFO", logger=delegation.__name__)
 
@@ -797,7 +801,9 @@ async def test_failure_logging_uses_only_safe_metadata(tmp_path: Path, caplog: p
     assert output.summary == "Delegated task failed: RuntimeError."
     assert "private-objective" not in caplog.text
     assert "private-context" not in caplog.text
-    record = next(record for record in caplog.records if record.message == "delegated agent finished")
+    record = next(
+        record for record in caplog.records if record.message == "delegated agent finished"
+    )
     assert record.parent_run_id == "parent-1"  # type: ignore
     assert record.child_run_id != record.parent_run_id  # type: ignore
     assert {"objective", "context"}.isdisjoint(record.__dict__)

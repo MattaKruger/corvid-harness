@@ -170,11 +170,7 @@ def _log_outcome(
     )
 
 
-
-
-def _limits_exceed_profile_maxima(
-    limits: DelegatedRunLimits, profile: CapabilityProfile
-) -> bool:
+def _limits_exceed_profile_maxima(limits: DelegatedRunLimits, profile: CapabilityProfile) -> bool:
     """Return whether caller-supplied limits exceed the closed profile ceilings."""
     maximum = limits_for_profile(profile, None)
     return any(
@@ -199,6 +195,7 @@ def _limits_exceed_profile_maxima(
             strict=True,
         )
     )
+
 
 async def run_delegated_agent(
     *,
@@ -369,9 +366,7 @@ def resolve_effective_profile(
         if requested is None:
             continue
         if _PROFILE_RANK[requested] > _PROFILE_RANK[permitted]:
-            raise PolicyDenied(
-                f"requested profile {requested.value!r} exceeds {permitted.value!r}"
-            )
+            raise PolicyDenied(f"requested profile {requested.value!r} exceeds {permitted.value!r}")
         permitted = requested
     return permitted
 
@@ -396,9 +391,7 @@ def limits_for_profile(
             max_serialized_output_chars=20_000,
         )
 
-    max_tool_calls = (
-        12 if requested_max_tool_calls is None else min(requested_max_tool_calls, 12)
-    )
+    max_tool_calls = 12 if requested_max_tool_calls is None else min(requested_max_tool_calls, 12)
     return DelegatedRunLimits(
         max_model_requests=20,
         max_tool_calls=max_tool_calls,

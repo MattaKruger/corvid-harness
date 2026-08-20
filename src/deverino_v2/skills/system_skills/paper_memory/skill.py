@@ -59,9 +59,7 @@ async def execute(ctx: SkillContext, arguments: dict[str, Any]) -> str:
         paper_ids = ()
 
     topic = (arguments.get("topic") or "").strip()
-    records = await papers.search(
-        PaperMemorySearchRequest(paper_ids=paper_ids, topic=topic)
-    )
+    records = await papers.search(PaperMemorySearchRequest(paper_ids=paper_ids, topic=topic))
     if not records:
         scope = " for " + (topic or ", ".join(paper_ids)) if topic or paper_ids else ""
         return f"{wrote}No paper leads held{scope}."

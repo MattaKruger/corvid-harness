@@ -32,7 +32,13 @@ messages: list[ModelMessage] = []
 Add `ModelMessage` to the existing import at `agent.py:22`:
 
 ```python
-from pydantic_ai.messages import ModelMessage, ModelRequest, TextContent, ToolCallPart, UserPromptPart
+from pydantic_ai.messages import (
+    ModelMessage,
+    ModelRequest,
+    TextContent,
+    ToolCallPart,
+    UserPromptPart,
+)
 ```
 
 `ModelMessage` is exported from `pydantic_ai.messages` (verified: it is an annotated

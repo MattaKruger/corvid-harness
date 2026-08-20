@@ -58,9 +58,7 @@ def corpus_root(workspace: Path) -> Path:
     return workspace / "deverino" / "corpus"
 
 
-async def _fetch(
-    manifest: CorpusManifest, query: str, limit: int
-) -> list[ManifestEntry]:
+async def _fetch(manifest: CorpusManifest, query: str, limit: int) -> list[ManifestEntry]:
     papers = await fetch_metadata(query, limit=limit)
     entries = [manifest.add(paper) for paper in papers]
     manifest.save()
@@ -123,9 +121,7 @@ async def _adopt_local(
     return entries, len(missing)
 
 
-async def _download(
-    manifest: CorpusManifest, entries: list[ManifestEntry]
-) -> tuple[int, int]:
+async def _download(manifest: CorpusManifest, entries: list[ManifestEntry]) -> tuple[int, int]:
     """Download the PDFs of entries not past ``fetched``. Returns (downloaded, failed).
 
     Counts work actually done, not corpus size. A resumed run downloads nothing and must
@@ -218,9 +214,7 @@ async def _embed_and_feed(
             manifest.fail(entry.key, "no chunks produced")
             continue
 
-        vectors = await embedder.embed_documents(
-            [embedding_input(chunk) for chunk in chunks]
-        )
+        vectors = await embedder.embed_documents([embedding_input(chunk) for chunk in chunks])
         published = entry.paper.published
         report = await index.feed_chunks(
             [
@@ -277,9 +271,7 @@ async def ingest(
             )
         )
         await deps.bus.publish(
-            DocumentsFetched(
-                session_id=session_id, downloaded=len(entries), failed=unresolved
-            )
+            DocumentsFetched(session_id=session_id, downloaded=len(entries), failed=unresolved)
         )
         parsed, degraded = _parse(manifest, manifest.entries())
         await deps.bus.publish(
@@ -295,9 +287,7 @@ async def ingest(
 
     entries = await _fetch(manifest, query, limit)
     await deps.bus.publish(
-        CorpusSnapshotCreated(
-            session_id=session_id, query=query, paper_count=len(entries)
-        )
+        CorpusSnapshotCreated(session_id=session_id, query=query, paper_count=len(entries))
     )
 
     if metadata_only:
@@ -319,9 +309,7 @@ async def ingest(
     else:
         downloaded, failures = await _download(manifest, entries)
         await deps.bus.publish(
-            DocumentsFetched(
-                session_id=session_id, downloaded=downloaded, failed=failures
-            )
+            DocumentsFetched(session_id=session_id, downloaded=downloaded, failed=failures)
         )
         parsed, degraded = _parse(manifest, manifest.entries())
         await deps.bus.publish(
@@ -337,9 +325,33 @@ async def ingest(
     return await _finish(deps, manifest, session_id)
 
 
-async def _finish(
-    deps: Deps, manifest: CorpusManifest, session_id: str
-) -> CorpusManifest:
+async def rebuild_index(deps: Deps, *, session_id: str = "rebuild-index") -> CorpusManifest:
+    """Refeed a manually reset Vespa projection from cached parsed corpus documents."""
+    manifest = CorpusManifest(corpus_root(deps.workspace)).load()
+    fed_entries = [entry for entry in manifest.entries() if entry.stage == "fed"]
+    if not fed_entries:
+        raise ValueError(f"no fed corpus at {manifest.path}; ingest before rebuilding the index")
+    missing_parsed = [entry.key for entry in fed_entries if manifest.read_parsed(entry.key) is None]
+    if missing_parsed:
+        raise ValueError(f"fed entries have no cached parsed document: {', '.join(missing_parsed)}")
+    document_count = await deps.retrieval.index.document_count()
+    if document_count:
+        raise ValueError(
+            f"Vespa projection must be empty before rebuilding the index; found {document_count} documents"
+        )
+
+    for entry in fed_entries:
+        manifest.advance(
+            entry.key,
+            "parsed",
+            chunk_count=entry.chunk_count,
+            parser=entry.parser,
+        )
+    manifest.save()
+    return await _finish(deps, manifest, session_id)
+
+
+async def _finish(deps: Deps, manifest: CorpusManifest, session_id: str) -> CorpusManifest:
     """Embed and feed everything parsed-but-unfed, whatever brought it into the corpus."""
     try:
         chunks, fed, failed = await _embed_and_feed(
@@ -358,14 +370,12 @@ async def _finish(
             chunk_count=chunks,
         )
     )
-    await deps.bus.publish(
-        VespaFeedCompleted(session_id=session_id, fed=fed, failed=failed)
-    )
+    await deps.bus.publish(VespaFeedCompleted(session_id=session_id, fed=fed, failed=failed))
     return manifest
 
 
-def main() -> None:
-    """``deverino-ingest`` — run the pipeline from a terminal."""
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    """Parse ingestion and projection-rebuild options."""
     parser = argparse.ArgumentParser(description="Ingest an arXiv corpus into Vespa.")
     parser.add_argument("--query", default="cat:cs.IR", help="arXiv search query")
     parser.add_argument("--limit", type=int, default=100, help="papers to ingest")
@@ -382,26 +392,41 @@ def main() -> None:
         action="store_true",
         help="index abstracts only; skip PDF download and extraction",
     )
-    args = parser.parse_args()
+    parser.add_argument(
+        "--rebuild-index",
+        action="store_true",
+        help="refeed the cached corpus into an empty, manually reset Vespa projection",
+    )
+    return parser.parse_args(argv)
+
+
+def main() -> None:
+    """``deverino-ingest`` — run ingestion or refeed a reset Vespa projection."""
+    args = parse_args()
     if args.pdf_dir is not None and not args.pdf_dir.is_dir():
         raise SystemExit(f"not a directory: {args.pdf_dir}")
+    if args.rebuild_index and (args.pdf_dir is not None or args.metadata_only):
+        raise SystemExit("--rebuild-index cannot be combined with --pdf-dir or --metadata-only")
 
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 
     from ..deps import make_deps  # noqa: PLC0415 — CLI entry point only
 
     deps = make_deps(Path.cwd())
-    manifest = asyncio.run(
-        ingest(
-            deps,
-            query=args.query,
-            limit=args.limit,
-            pdf_dir=args.pdf_dir,
-            metadata_only=args.metadata_only,
+    if args.rebuild_index:
+        manifest = asyncio.run(rebuild_index(deps))
+    else:
+        manifest = asyncio.run(
+            ingest(
+                deps,
+                query=args.query,
+                limit=args.limit,
+                pdf_dir=args.pdf_dir,
+                metadata_only=args.metadata_only,
+            )
         )
-    )
     fed = sum(1 for entry in manifest.entries() if entry.reached("fed"))
     print(f"{fed}/{len(manifest.entries())} papers indexed — {manifest.path}")
 
 
-__all__ = ["corpus_root", "ingest", "local_pdf_ids", "main"]
+__all__ = ["corpus_root", "ingest", "local_pdf_ids", "main", "parse_args", "rebuild_index"]

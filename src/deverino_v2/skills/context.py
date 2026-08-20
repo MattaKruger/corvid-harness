@@ -46,6 +46,7 @@ if TYPE_CHECKING:
     from ..retrieval import RetrievalService
     from .registry import SkillRegistry
 
+
 @dataclass(frozen=True, slots=True)
 class SkillContext:
     """A frozen, framework-agnostic context built from ``RunContext[Deps]``.

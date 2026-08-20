@@ -119,8 +119,8 @@ list, so it loads with the catalog (`load_capability("skills")`) and is hidden u
 def SkillCatalog(registry: SkillRegistry) -> Capability[Deps]:
     return Capability[Deps](
         id="skills",
-        description=_catalog_description,          # catalog_text() — lists knowledge skills
-        instructions=SKILL_USAGE_INSTRUCTIONS,      # already mentions read_skill (4b)
+        description=_catalog_description,  # catalog_text() — lists knowledge skills
+        instructions=SKILL_USAGE_INSTRUCTIONS,  # already mentions read_skill (4b)
         defer_loading=True,
         tools=[*registry.build_tools(), _read_skill_tool()],
     )

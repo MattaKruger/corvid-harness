@@ -11,13 +11,15 @@ from pydantic_evals import Dataset
 
 from ..agent import configured_providers
 from ..config import settings
-from .evaluators import EventSequence
+from .evaluators import EventSequence, NormalizedArgumentCorrectness, ToolReturnMatchesCall
 from .models import EvalInput, EvalTurn
 from .runner import configure_tracing, make_eval_task
 
 
 def _parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="Evaluate Deverino agent turns from a YAML dataset.")
+    parser = argparse.ArgumentParser(
+        description="Evaluate Deverino agent turns from a YAML dataset."
+    )
     parser.add_argument("dataset", type=Path)
     parser.add_argument("--provider", default=settings.provider)
     parser.add_argument("--repeat", type=int, default=1)
@@ -45,7 +47,11 @@ def run(argv: Sequence[str] | None = None) -> int:
 
     configure_tracing()
     dataset = Dataset[EvalInput, EvalTurn, None].from_file(
-        args.dataset, custom_evaluator_types=[EventSequence]
+        args.dataset, custom_evaluator_types=[
+            EventSequence,
+            NormalizedArgumentCorrectness,
+            ToolReturnMatchesCall,
+        ]
     )
     report = asyncio.run(
         dataset.evaluate(

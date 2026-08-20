@@ -92,8 +92,7 @@ def drop_shared_root(sections: list[Section]) -> list[Section]:
     if len(roots) != 1 or any(" > " not in section.path for section in sections):
         return sections
     return [
-        section.model_copy(update={"path": section.path.split(" > ", 1)[1]})
-        for section in sections
+        section.model_copy(update={"path": section.path.split(" > ", 1)[1]}) for section in sections
     ]
 
 

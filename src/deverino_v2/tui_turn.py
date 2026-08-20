@@ -152,7 +152,9 @@ class TurnRunner:
                     elif Agent.is_end_node(node):
                         result = run.result
                         if result is not None:
-                            yield TurnCompleted(result.all_messages(), str(result.output), result.usage)
+                            yield TurnCompleted(
+                                result.all_messages(), str(result.output), result.usage
+                            )
         except RunPaused as pause:
             yield TurnPaused(pause)
         except UsageLimitExceeded as exhausted:

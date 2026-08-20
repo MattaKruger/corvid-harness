@@ -64,9 +64,7 @@ def _rendered_paths(document: ParsedDocument) -> list[str]:
     paths = [section.path for section in document.sections]
     roots = {path.split(" > ", 1)[0] for path in paths}
     if len(roots) == 1 and len(paths) >= 2:
-        paths = [
-            path.split(" > ", 1)[1] if " > " in path else "Front Matter" for path in paths
-        ]
+        paths = [path.split(" > ", 1)[1] if " > " in path else "Front Matter" for path in paths]
     seen: dict[str, int] = {}
     rendered: list[str] = []
     for path in paths:
@@ -89,17 +87,13 @@ def _match_section(paths: Sequence[str], wanted: str) -> list[int]:
     return [i for i, path in enumerate(paths) if path.casefold().endswith(needle)]
 
 
-def _listing(
-    document: ParsedDocument, paths: Sequence[str], indices: Sequence[int]
-) -> str:
+def _listing(document: ParsedDocument, paths: Sequence[str], indices: Sequence[int]) -> str:
     """One line per section: the addressable path and its size.
 
     Shared by the outline, the no-match reply, and the ambiguous reply, so a reply that lists
     candidates is directly usable as the next call's argument.
     """
-    return "\n".join(
-        f"  {paths[i]}  ({len(document.sections[i].text):,} chars)" for i in indices
-    )
+    return "\n".join(f"  {paths[i]}  ({len(document.sections[i].text):,} chars)" for i in indices)
 
 
 def _header(entry: ManifestEntry) -> str:

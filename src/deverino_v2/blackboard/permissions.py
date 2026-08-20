@@ -39,9 +39,7 @@ _VALID: frozenset[RepoPermission] = frozenset({"none", "read", "read_write"})
 # ``agent_memory`` is the typed memory layer, a separate grant from ``memory`` (the
 # session scratchpad) because they are separate projections with separate lifecycles.
 # See docs/20260815-mindmemos-memory-layer-spec.md §4.4.1.
-_KNOWN_REPOS: frozenset[str] = frozenset(
-    {"memory", "agent_memory", "state", "docs", "context_map"}
-)
+_KNOWN_REPOS: frozenset[str] = frozenset({"memory", "agent_memory", "state", "docs", "context_map"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -123,5 +121,6 @@ class SkillBlackboard:
     @property
     def state(self):
         return self._view("state", "state")
+
 
 __all__ = ["RepoPermission", "SkillBlackboard", "SkillPermissions"]
