@@ -18,15 +18,17 @@ import sys
 import threading
 import time
 import types
+import uuid
 from collections.abc import AsyncIterator
 from math import ceil
 
 import pytest
-from pydantic_ai import ModelResponse, TextContent, TextPart
+from pydantic_ai import ModelResponse, ModelRetry, TextContent, TextPart
 from pydantic_ai.messages import ModelRequest, UserPromptPart
 from pydantic_ai.models.function import DeltaThinkingPart, DeltaToolCall, FunctionModel
 from pydantic_ai.usage import RunUsage, UsageLimits
 from textual import events
+from textual.color import Color
 from textual.containers import VerticalScroll
 from textual.geometry import Region
 from textual.selection import SELECT_ALL
@@ -34,12 +36,13 @@ from textual.widget import Widget
 from textual.widgets import Collapsible, Markdown, Select, Static, TextArea
 from textual.widgets.markdown import MarkdownBlock, MarkdownStream
 
-from deverino_v2 import tui
+from deverino_v2 import session, tui
 from deverino_v2.agent import build_agent
 from deverino_v2.config import settings
 from deverino_v2.deps import make_deps
-from deverino_v2.events import StateAppended
-from deverino_v2.tui import DeverinoTUI, TurnState
+from deverino_v2.events import ContextMapDistilled, ContextObservation, StateAppended
+from deverino_v2.session import SessionCoordinator
+from deverino_v2.tui import DEVERINO_DARK, DeverinoTUI, TurnState
 
 pytestmark = pytest.mark.asyncio
 
@@ -286,7 +289,7 @@ async def test_escape_cancels_active_turn_and_preserves_partial_prose(tmp_path):
             release.set()
             await _settle_cancelled(app, pilot)
             assert "partial" in _transcript_text(app)
-            assert "[run cancelled]" in _transcript_text(app)
+            assert "· run cancelled" in _transcript_text(app)
             assert app.query_one("#prompt", TextArea).has_focus
 
 
@@ -304,7 +307,7 @@ async def test_cancel_button_cancels_active_turn(tmp_path):
             await pilot.click("#cancel")
             release.set()
             await _settle_cancelled(app, pilot)
-            assert "[run cancelled]" in _transcript_text(app)
+            assert "· run cancelled" in _transcript_text(app)
             assert app._turn_state is TurnState.IDLE
 
 
@@ -330,16 +333,16 @@ async def test_cancelled_turn_does_not_replace_completed_history(tmp_path):
         async with app.run_test(size=(80, 24)) as pilot:
             await pilot.pause()
             await _submit(app, pilot, "first")
-            completed_history = list(app.history)
+            completed_history = app._coordinator.history
             app.query_one("#prompt", TextArea).text = "second"
             app.post_message(events.Key("ctrl+enter", None))
             await entered.wait()
             await pilot.press("escape")
             release.set()
             await _settle_cancelled(app, pilot)
-            assert app.history == completed_history
+            assert app._coordinator.history == completed_history
             assert "partial" in _transcript_text(app)
-            assert "[run cancelled]" in _transcript_text(app)
+            assert "· run cancelled" in _transcript_text(app)
 
 
 async def test_tool_retry_exhaustion_renders_recoverable_model_error(tmp_path):
@@ -361,7 +364,7 @@ async def test_tool_retry_exhaustion_renders_recoverable_model_error(tmp_path):
         async with app.run_test(size=(80, 24)) as pilot:
             await pilot.pause()
             await _submit(app, pilot, "go")
-            assert "[model error: Tool '" in _transcript_text(app)
+            assert "⚠ model error: Tool '" in _transcript_text(app)
             assert app._turn_state is TurnState.IDLE
             assert app.query_one("#prompt", TextArea).text == ""
 
@@ -407,7 +410,7 @@ async def test_tui_renders_final_output(tmp_path):
         text = await _drive(agent, deps, "hi")
 
     assert "hello from the agent" in text
-    assert "> hi" in text
+    assert "› hi" in text
 
 
 async def test_textarea_enter_inserts_newline(tmp_path):
@@ -429,15 +432,12 @@ async def test_textarea_ctrl_enter_submits_exact_multiline_prompt(tmp_path):
     prompts: list[str] = []
     app = DeverinoTUI(agent, deps, label="test")
 
-    class FakeRunner(tui.TurnRunner):
-        def __init__(self) -> None:
-            pass
-
-        async def run(self, *, prompt, history, model, cancellation_token):
+    class FakeCoordinator(SessionCoordinator):
+        async def run_turn(self, prompt, *, model=None, cancellation_token=None):
             prompts.append(prompt)
             yield tui.TurnCompleted([], "", RunUsage())
 
-    app._runner = FakeRunner()
+    app._coordinator = FakeCoordinator(agent, deps, session_id="s")
     async with app.run_test(size=(80, 24)) as pilot:
         await pilot.pause()
         editor = app.query_one("#prompt", TextArea)
@@ -561,11 +561,11 @@ async def test_prose_finishes_before_a_tool_call_is_logged(tmp_path, monkeypatch
     at_tool_call: list[str] = []
     original_say = DeverinoTUI._say
 
-    def spy(self, line) -> None:
+    def spy(self, line, **kwargs) -> Widget:
         if str(line).startswith("⟡"):
             block = self.query_one("#transcript", VerticalScroll).query(Markdown).first()
             at_tool_call.append(block.source)
-        original_say(self, line)
+        return original_say(self, line, **kwargs)
 
     monkeypatch.setattr(DeverinoTUI, "_say", spy)
 
@@ -615,7 +615,9 @@ async def test_tui_status_shows_last_completed_turn_token_breakdown(tmp_path):
 async def test_tui_status_shows_configured_total_token_limit(tmp_path):
     deps = make_deps(tmp_path)
     app = DeverinoTUI(build_agent(deps, model="test"), deps, label="test")
-    app._limits = UsageLimits(total_tokens_limit=10_000)
+    app._coordinator = SessionCoordinator(
+        app.agent, deps, session_id="s", limits=UsageLimits(total_tokens_limit=10_000)
+    )
 
     async with app.run_test(size=(80, 24)) as pilot:
         await pilot.pause()
@@ -649,12 +651,32 @@ async def test_tui_shows_working_status_while_waiting_for_model(tmp_path):
             status = app.query_one("#status", Static)
             try:
                 assert "working" in str(status.content)
-                assert "refreshing context" in str(status.content)
+                assert "waiting for model" in str(status.content)
             finally:
                 release.set()
                 while app._turn_state is not TurnState.IDLE:
                     await pilot.pause()
             assert "working" not in str(status.content)
+
+
+async def test_tui_surfaces_a_failed_derived_refresh(tmp_path, monkeypatch):
+    """A refresh the coordinator could not complete is visible, not silently logged."""
+    deps = make_deps(tmp_path)
+
+    async def fail(*_args, **_kwargs):
+        raise RuntimeError("map unavailable")
+
+    monkeypatch.setattr(deps.context_map, "refresh", fail)
+    agent = build_agent(deps, model=_stream_from(["answered"]))
+    app = DeverinoTUI(agent, deps, label="test")
+
+    async with app.run_test(size=(80, 24)) as pilot:
+        await pilot.pause()
+        await _submit(app, pilot, "go")
+        transcript = _transcript_text(app)
+
+    assert "⚠ context_map refresh failed: RuntimeError" in transcript
+    assert "answered" in transcript
 
 
 async def test_tui_main_handles_keyboard_interrupt(monkeypatch):
@@ -687,25 +709,54 @@ async def test_tui_names_the_conversation_when_a_session_is_given(tmp_path):
 
 async def test_tui_history_preserves_one_marked_context_map_per_turn(tmp_path):
     deps = make_deps(tmp_path)
+    # A prior distilled entry, so the first turn has a map to carry: maintenance now runs
+    # after the run, and a turn never sees the map its own evidence produces.
+    await deps.bus.publish(
+        ContextMapDistilled(
+            session_id="prior",
+            observations=[
+                ContextObservation(
+                    key="seed",
+                    kind="insight",
+                    summary="Replayed from the log.",
+                    source_event_ids=[uuid.uuid4()],
+                )
+            ],
+            processed_through_offset=0,
+        )
+    )
+    replayed_map = deps.context_map.render()
     evidence = await deps.bus.publish(
         StateAppended(session_id="prior", section="notes", text="keep this")
     )
     calls: list[str] = []
 
     def response_content(messages) -> str:
-        is_distiller = any(
-            "Selected evidence:" in str(getattr(part, "content", ""))
+        prompt = "\n".join(
+            str(getattr(part, "content", ""))
             for message in messages
             for part in getattr(message, "parts", [])
         )
-        calls.append("distiller" if is_distiller else "primary")
-        if is_distiller:
+        if "Distiller task:" in prompt:
+            calls.append("distiller")
             return (
-                '{"observations":[{"key":"architecture","kind":"architecture",'
-                '"summary":"The event spine is authoritative.","source_event_ids":["'
+                '{"diagnosis":"Retain the architecture fact.","tags":[],"candidates":['
+                '{"kind":"architecture","summary":"The event spine is authoritative.",'
+                '"source_event_ids":["'
                 f"{evidence.event.event_id}"
                 '"]}]}'
             )
+        if "Cartographer task:" in prompt:
+            calls.append("cartographer")
+            return (
+                '{"operations":[{"type":"ADD","key":"architecture",'
+                '"candidate":{"kind":"architecture",'
+                '"summary":"The event spine is authoritative.",'
+                '"source_event_ids":["'
+                f"{evidence.event.event_id}"
+                '"]}}]}'
+            )
+        calls.append("primary")
         return "ok"
 
     def function(messages, info):
@@ -720,9 +771,9 @@ async def test_tui_history_preserves_one_marked_context_map_per_turn(tmp_path):
         async with app.run_test(size=(80, 24)) as pilot:
             await pilot.pause()
             await _submit(app, pilot, "first")
-            first_history = list(app.history)
+            first_history = app._coordinator.history
             await _submit(app, pilot, "second")
-            second_history = list(app.history)
+            second_history = app._coordinator.history
             await pilot.pause()
 
     def marked_history(history) -> list[TextContent]:
@@ -735,10 +786,12 @@ async def test_tui_history_preserves_one_marked_context_map_per_turn(tmp_path):
             if isinstance(content, TextContent) and content.metadata == "deverino_v2.context_map"
         ]
 
-    assert calls[:2] == ["distiller", "primary"]
+    assert calls[:3] == ["primary", "distiller", "cartographer"]
     events = [envelope.event for envelope in deps.bus.store._events]
     event_types = [type(event).__name__ for event in events]
-    assert event_types.index("ContextMapDistilled") < event_types.index("SessionStarted")
+    # The coordinator holds the turn open until refresh lands, so the derived event is in the
+    # log — after the response it was distilled from — before ``_submit`` returns.
+    assert event_types.index("AssistantResponded") < event_types.index("ContextMapDistilled", 1)
 
     first_marked = marked_history(first_history)
     second_marked = marked_history(second_history)
@@ -747,10 +800,10 @@ async def test_tui_history_preserves_one_marked_context_map_per_turn(tmp_path):
         "deverino_v2.context_map",
         "deverino_v2.context_map",
     ]
-    assert [item.content for item in first_marked + second_marked] == [
-        deps.context_map.render(),
-        deps.context_map.render(),
-    ]
+    # The first turn carries the replayed map; the second carries what it distilled.
+    assert first_marked[0].content == replayed_map
+    assert second_marked[0].content == deps.context_map.render()
+    assert first_marked[0].content != second_marked[0].content
 
 
 async def test_tui_compacts_history_without_starting_a_primary_turn(tmp_path, monkeypatch):
@@ -777,7 +830,7 @@ async def test_tui_compacts_history_without_starting_a_primary_turn(tmp_path, mo
         model=FunctionModel(function=summary_fn, stream_function=stream_fn),
     )
     app = DeverinoTUI(agent, deps, label="test")
-    app.history = [
+    app._coordinator._history = [
         ModelRequest(
             parts=[
                 UserPromptPart(
@@ -805,10 +858,10 @@ async def test_tui_compacts_history_without_starting_a_primary_turn(tmp_path, mo
     assert len(summary_prompts) == 1
     assert "Give particular weight to: preserve decisions" in summary_prompts[0]
     assert "Summary of previous conversation:\n\nsummary of earlier work" in message_text(
-        app.history
+        app._coordinator.history
     )
-    assert "transient workspace map" not in message_text(app.history)
-    assert "[history compacted: 4 →" in transcript
+    assert "transient workspace map" not in message_text(app._coordinator.history)
+    assert "· history compacted: 4 →" in transcript
     assert "primary turn should not run" not in transcript
 
 
@@ -817,12 +870,12 @@ async def test_tui_compaction_failure_preserves_history(tmp_path, monkeypatch):
     agent = build_agent(deps, model=_stream_from(["ordinary turn"]))
     app = DeverinoTUI(agent, deps, label="test")
     history = [ModelRequest(parts=[UserPromptPart(content="keep this")])]
-    app.history = history
+    app._coordinator._history = list(history)
 
     async def fail_compaction(*args, **kwargs):
         raise RuntimeError("summary unavailable")
 
-    monkeypatch.setattr(tui, "compact_history", fail_compaction, raising=False)
+    monkeypatch.setattr(session, "compact_history", fail_compaction, raising=False)
 
     async with app.run_test(size=(80, 24)) as pilot:
         await pilot.pause()
@@ -830,8 +883,8 @@ async def test_tui_compaction_failure_preserves_history(tmp_path, monkeypatch):
         await pilot.pause()
         transcript = _transcript_text(app)
 
-    assert app.history == history
-    assert "[history compaction failed: summary unavailable]" in transcript
+    assert app._coordinator.history == history
+    assert "⚠ history compaction failed: summary unavailable" in transcript
 
 
 async def test_tui_renders_tool_call_and_result(tmp_path):
@@ -864,6 +917,135 @@ async def test_tui_renders_tool_call_and_result(tmp_path):
     assert "ping" in text  # tool-call line
     assert "pong" in text  # tool-result line
     assert "got pong" in text  # final output
+
+
+# --- presentation: tool-call state, the elapsed clock, the identity badge ------
+
+
+async def _tool_call_state(tmp_path, tool_name: str, body) -> tuple[set[str], dict]:
+    """Drive one turn calling ``tool_name``, and report how its call entry ended up.
+
+    Returns the classes on the transcript's tool-call entry and whatever is left in the
+    open-call map. Both are read inside ``run_test``, because the DOM is gone once the
+    pilot's context exits.
+    """
+    deps = make_deps(tmp_path)
+    agent = build_agent(deps, model="test")
+    agent.tool_plain(body)
+    call = {"made": False}
+
+    async def stream_fn(messages, info) -> AsyncIterator[StreamItem]:
+        if not call["made"]:
+            call["made"] = True
+            yield {0: DeltaToolCall(name=tool_name, json_args="{}", tool_call_id="c-1")}
+        else:
+            yield "done"
+
+    app = DeverinoTUI(agent, deps, label="test")
+    with agent.override(model=FunctionModel(stream_function=stream_fn)):
+        async with app.run_test(size=(100, 30)) as pilot:
+            await pilot.pause()
+            await _submit(app, pilot, f"run {tool_name}")
+            await pilot.pause()
+            column = app.query_one("#transcript", VerticalScroll)
+            line = column.query(".tool").only_one(Static)
+            return set(line.classes), dict(app._tool_widgets)
+
+
+async def test_tui_marks_a_succeeded_tool_call(tmp_path):
+    """The call entry is recoloured in place, so an outcome reads without its output."""
+
+    def ping() -> str:
+        """Return pong."""
+        return "pong"
+
+    classes, open_calls = await _tool_call_state(tmp_path, "ping", ping)
+    assert "ok" in classes
+    assert "fail" not in classes
+    # Drained by the result, so a long session does not accumulate call widgets.
+    assert open_calls == {}
+
+
+async def test_tui_marks_a_failed_tool_call(tmp_path):
+    """A tool that raises leaves its call entry marked failed, not merely uncoloured."""
+
+    def explode() -> str:
+        """Always fail."""
+        raise ModelRetry("nope")
+
+    classes, _ = await _tool_call_state(tmp_path, "explode", explode)
+    assert "fail" in classes
+    assert "ok" not in classes
+
+
+async def test_tui_status_clock_freezes_after_the_turn(tmp_path):
+    """A live turn shows ``⏱``; a finished one shows ``⏲``, so a frozen clock is legible."""
+    deps = make_deps(tmp_path)
+    app = DeverinoTUI(build_agent(deps, model="test"), deps, label="test")
+
+    async with app.run_test(size=(80, 24)) as pilot:
+        await pilot.pause()
+        assert app._elapsed_text() == ""  # nothing has run yet
+
+        app._turn_started = time.monotonic() - 4.2
+        assert app._elapsed_text().startswith("⏱ 4.2")
+        assert "⏱ 4.2" in app._status_text()
+
+        app._turn_duration, app._turn_started = 4.2, None
+        assert app._elapsed_text() == "⏲ 4.2s"
+
+
+async def test_tui_shows_model_and_session_in_the_status_badge(tmp_path):
+    """Model and session live in the header subtitle and the right-hand badge."""
+    deps = make_deps(tmp_path)
+    app = DeverinoTUI(build_agent(deps, model="test"), deps, label="test", session="conv-a")
+
+    async with app.run_test(size=(80, 24)) as pilot:
+        await pilot.pause()
+        assert app.sub_title == "test · conv-a"
+        assert "test · conv-a" in str(app.query_one("#session", Static).content)
+        # The metrics keep the ``#status`` id and no longer restate the label.
+        assert "test" not in str(app.query_one("#status", Static).content)
+
+
+async def test_deverino_dark_base_colours_can_blend():
+    """Textual derives inline code and every syntax colour by blending the base palette.
+
+    An ANSI colour ignores alpha — ``Color(128, 128, 0, ansi=3).multiply_alpha(0.1)``
+    returns itself — so an ANSI base renders ``$warning 10%`` behind inline code as
+    saturated yellow with olive text on it, and a fence's identifiers as ``#5656AB`` on
+    near-black. Both are unreadable, and neither is visible from the theme definition.
+    """
+    for role in ("primary", "secondary", "warning", "error", "success", "accent"):
+        colour = Color.parse(getattr(DEVERINO_DARK, role))
+        assert colour.ansi is None, f"{role} is an ANSI colour"
+        assert colour.multiply_alpha(0.1).a == pytest.approx(0.1), f"{role} ignores alpha"
+
+
+async def test_tui_stacks_the_page_the_card_and_the_shadow(tmp_path):
+    """Three distinct surface tones, ordered, which an ANSI theme cannot supply.
+
+    ``ansi-dark`` resolves ``$background``, ``$surface`` and ``$panel`` all to
+    ``ansi_default``, so on it the page, the card and the shadow are one colour and every
+    assertion here collapses. The ordering is what makes the prompt read as raised: its
+    shadow is darker than the page it falls on, and its own fill is lighter.
+    """
+    deps = make_deps(tmp_path)
+    app = DeverinoTUI(build_agent(deps, model="test"), deps, label="test")
+
+    async with app.run_test(size=(80, 24)) as pilot:
+        await pilot.pause()
+        app._say(Static("› hi"), classes="user")
+        await pilot.pause()
+
+        page = app.query_one("#transcript", VerticalScroll).background_colors[1]
+        shadow = app.query_one("#composer").styles.background
+        card = app.query_one("#prompt", TextArea).styles.background
+
+        assert shadow.brightness < page.brightness < card.brightness
+        # The user's turn is the same card tone, so the transcript and the prompt read as
+        # one surface treatment rather than two.
+        assert app.query_one("#transcript > .user").styles.background == card
 
 
 async def test_tui_collapses_large_tool_result_with_unicode_byte_size(tmp_path):
@@ -1004,7 +1186,7 @@ async def test_selecting_a_model_routes_the_next_turn_to_it(tmp_path, monkeypatc
 
     assert "from the selection" in text
     assert "from the built-in model" not in text
-    assert "[model: claude-opus-4-5]" in text
+    assert "· model: claude-opus-4-5" in text
     assert app.label == "claude-opus-4-5"
 
 
