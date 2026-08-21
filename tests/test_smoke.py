@@ -33,6 +33,23 @@ def _no_tool_calls_model(messages, info):
     return ModelResponse(parts=[TextPart(content="ok")])
 
 
+def _streaming(function=_no_tool_calls_model) -> FunctionModel:
+    """Serve one request handler over both transports.
+
+    The REPL runs every turn through ``SessionCoordinator``, which drives ``agent.iter()``
+    and therefore needs a ``stream_function``; harness compaction still calls the plain
+    ``function``. Replaying the handler's text parts as stream steps keeps one script
+    answering both.
+    """
+
+    async def stream_fn(messages, info):
+        for part in function(messages, info).parts:
+            if isinstance(part, TextPart):
+                yield part.content
+
+    return FunctionModel(function, stream_function=stream_fn)
+
+
 def _streaming_model(text: str = "ok") -> FunctionModel:
     """A model the coordinator can stream, since it drives every turn through ``iter()``."""
 
@@ -213,33 +230,28 @@ def test_run_with_tool_call_publishes_full_event_sequence(tmp_path):
     assert events[2].tool_name == "list_directory"
 
 
-def test_repl_threads_history_across_turns(tmp_path):
-    """The REPL is conversational: the second turn sees the first's history."""
+def test_repl_uses_one_coordinator_history_across_turns(tmp_path):
+    """The REPL is conversational, and it no longer owns the thread: the coordinator does."""
     deps = make_deps(tmp_path)
     agent = build_agent(deps, model="test")
+    seen_user_counts: list[int] = []
 
-    # Echo how many user messages the model has seen so far — proves history carried over.
     def model(messages, info):
-        user_count = sum(
-            1
-            for m in messages
-            if getattr(m, "parts", None)
-            and any(getattr(p, "part_kind", None) == "user-prompt" for p in m.parts)
+        seen_user_counts.append(
+            sum(
+                1
+                for message in messages
+                if any(getattr(part, "part_kind", None) == "user-prompt" for part in message.parts)
+            )
         )
-        return ModelResponse(parts=[TextPart(content=f"turn sees {user_count} user msg(s)")])
+        return ModelResponse(parts=[TextPart(content="ok")])
 
-    captured = []
-    out = type("_Out", (), {"write": staticmethod(captured.append)})()
-    with agent.override(model=FunctionModel(model)):
-        run_repl(
-            agent,
-            deps,
-            inputs=["hello", "again"],
-            out=out,
-        )
+    out = type("_Out", (), {"write": staticmethod(lambda _line: None)})()
+    with agent.override(model=_streaming(model)):
+        history = run_repl(agent, deps, inputs=["first", "second"], out=out)
 
-    # Second turn's reply must reflect both user messages (history was threaded).
-    assert any("turn sees 2 user msg(s)" in line for line in captured), captured
+    assert seen_user_counts == [1, 2]
+    assert history
 
 
 def test_repl_compacts_history_without_sending_the_command(tmp_path, monkeypatch):
@@ -261,7 +273,7 @@ def test_repl_compacts_history_without_sending_the_command(tmp_path, monkeypatch
         return ModelResponse(parts=[TextPart(content="primary response")])
 
     deps = make_deps(tmp_path)
-    agent = build_agent(deps, model=FunctionModel(model))
+    agent = build_agent(deps, model=_streaming(model))
     captured = []
     out = type("_Out", (), {"write": staticmethod(captured.append)})()
 
@@ -287,7 +299,7 @@ def test_repl_compacts_history_without_sending_the_command(tmp_path, monkeypatch
 def _run_one_turn(deps, session: str | None):
     agent = build_agent(deps, model="test")
     out = type("_Out", (), {"write": staticmethod(lambda _line: None)})()
-    with agent.override(model=FunctionModel(_no_tool_calls_model)):
+    with agent.override(model=_streaming()):
         run_repl(agent, deps, inputs=["hi"], session=session, out=out)
 
 

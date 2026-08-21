@@ -1,8 +1,9 @@
 """deverino-v2: a pydantic-ai-harness-native, event-sourced agent harness.
 
-Entry point for the ``deverino-v2`` console script. Wires the event spine
-(``make_deps``), builds the agent, subscribes a ``SessionState`` projection, and runs an
-interactive REPL that carries conversation history across turns.
+Entry point for the ``deverino-v2`` console script. Wires the event spine (``make_deps``),
+builds the agent, and runs an interactive REPL over a :class:`SessionCoordinator`, which
+owns conversation history, turn sequencing, and post-run derived work. This module only
+renders the coordinator's event stream.
 
 Requires a provider API key in the environment (e.g. ``ANTHROPIC_API_KEY``) for the
 default model.
@@ -12,27 +13,62 @@ from __future__ import annotations
 
 import asyncio
 import sys
-import uuid
-from collections.abc import Iterable
+from collections.abc import AsyncIterator, Iterable
 from pathlib import Path
 from typing import Any
 
 from pydantic_ai import Agent
-from pydantic_ai.exceptions import UsageLimitExceeded
 from pydantic_ai.models import Model
-from pydantic_ai.usage import RunUsage
 
 from .agent import (
     DEFAULT_MODEL,
     build_agent,
     compact_focus,
-    compact_history,
     is_compact_command,
 )
 from .config import usage_limits
-from .control import RunPaused
+from .control import PauseReason
 from .deps import Deps, make_deps
-from .events import SessionState
+from .session import (
+    ProseStarted,
+    SessionCoordinator,
+    SessionEvent,
+    TurnCompleted,
+    TurnExhausted,
+    TurnModelFailed,
+    TurnPaused,
+)
+
+
+def _render(event: SessionEvent, out) -> None:
+    """Print one coordinator event. Silent for anything the REPL does not surface."""
+    if isinstance(event, TurnCompleted):
+        print(event.output, file=out)
+    elif isinstance(event, TurnPaused):
+        # The control plane decided the run should stop. Surface the verbatim content for a
+        # human-in-loop pause, or the reason for a circuit trip.
+        pause = event.pause
+        if pause.reason is PauseReason.human_action_required and pause.content is not None:
+            print(pause.content, file=out)
+        else:
+            print(
+                f"[run paused: {pause.reason.value}"
+                + (f" (threshold {pause.threshold})" if pause.threshold else "")
+                + "]",
+                file=out,
+            )
+    elif isinstance(event, TurnExhausted):
+        print(f"[budget exhausted: {event.error}]", file=out)
+    elif isinstance(event, TurnModelFailed):
+        print(f"[model error: {event.message}]", file=out)
+
+
+async def _consume(stream: AsyncIterator[SessionEvent], out) -> None:
+    async for event in stream:
+        # Prose is streamed to the TUI a delta at a time; the REPL prints the completed
+        # output once, so only the terminal events matter here.
+        if not isinstance(event, ProseStarted):
+            _render(event, out)
 
 
 def run_repl(
@@ -43,90 +79,57 @@ def run_repl(
     session: str | None = None,
     out=sys.stdout,
 ) -> list[Any]:
-    """Drive the agent turn-by-turn over ``inputs``, threading history across turns.
+    """Drive the agent turn-by-turn over ``inputs`` through one :class:`SessionCoordinator`.
 
-    Returns the final message history. This is the conversational core, separated from
-    stdin/stdout so it's testable; :func:`chat` wraps it with the real input loop.
+    Returns the coordinator's final message history. This is the conversational core,
+    separated from stdin/stdout so it's testable; :func:`chat` wraps it with the real input
+    loop.
 
-    ``session`` names the conversation. Omitted, a fresh id is minted and the conversation
-    ends with the process — a ``scope="session"`` memory written under it is unreadable
-    afterwards. Pass a name (``--session``) to resume one
+    ``session`` names the conversation. Omitted, the coordinator mints a fresh id and the
+    conversation ends with the process — a ``scope="session"`` memory written under it is
+    unreadable afterwards. Pass a name (``--session``) to resume one
     (``docs/20260815-memory-scope-and-provenance.md`` §1).
 
-    A run may be aborted by the control plane (:class:`RunPaused` — a human-in-loop stop-signal
-    or a consecutive-failure circuit trip) or by the framework (:class:`UsageLimitExceeded` —
-    a request/token/tool-call budget). Both are caught here: the turn ends, the reason (or the
-    verbatim human-in-loop content) is surfaced, and history is preserved for the next turn.
+    A run may be aborted by the control plane (a human-in-loop stop-signal or a
+    consecutive-failure circuit trip) or by the framework (a request/token/tool-call
+    budget). The coordinator maps both to terminal events: the turn ends, the reason is
+    surfaced, and the committed history is preserved for the next turn.
     """
-    session_state = SessionState()
-    deps.bus.subscribe(session_state.apply)
-    # Feature 2: give the blackboard a stable conversation id (not the per-run
-    # ``ctx.run_id``, which changes each turn) so durable memory/state persist
-    # across the conversation. A named session makes it survive the process too.
-    deps.blackboard.set_session(session or str(uuid.uuid4()))
-    history: list[Any] = []
-    limits = usage_limits()
+    coordinator = SessionCoordinator(
+        agent,
+        deps,
+        session_id=session,
+        # Built here, not inside the coordinator, so the module-level ``usage_limits`` stays
+        # the one seam a caller can substitute.
+        limits=usage_limits(),
+    )
+    state = deps.state
 
     for prompt in inputs:
         if not prompt.strip() or prompt.strip().lower() in {"exit", "quit"}:
             break
         if is_compact_command(prompt):
-            model = agent.model
-            if model is None:
-                print("[history compaction failed: no active model]", file=out)
+            before = len(coordinator.history)
+            try:
+                result = asyncio.run(coordinator.compact(compact_focus(prompt)))
+            except Exception as exc:  # noqa: BLE001 — retain history after provider failures
+                print(f"[history compaction failed: {exc}]", file=out)
             else:
-                usage = RunUsage()
-                before = len(history)
-                try:
-                    compacted = asyncio.run(
-                        compact_history(
-                            history,
-                            model=model,
-                            focus=compact_focus(prompt),
-                            usage=usage,
-                        )
+                if result.changed:
+                    print(
+                        f"[history compacted: {before} → {len(result.history)} messages]",
+                        file=out,
                     )
-                except Exception as exc:  # noqa: BLE001 — retain history after provider failures
-                    print(f"[history compaction failed: {exc}]", file=out)
                 else:
-                    history = compacted
-                    if usage.requests:
-                        print(
-                            f"[history compacted: {before} → {len(history)} messages]",
-                            file=out,
-                        )
-                    else:
-                        print(f"[history unchanged: {before} messages]", file=out)
-            print(
-                f"[{session_state.tool_calls} tool call(s) · offset {session_state.last_offset}]",
-                file=out,
-            )
-            continue
-        try:
-            result = agent.run_sync(prompt, deps=deps, message_history=history, usage_limits=limits)
-            history = result.all_messages()
-            print(result.output, file=out)
-        except RunPaused as pause:
-            # The control plane decided the run should stop. Surface the verbatim content for
-            # a human-in-loop pause, or the reason for a circuit trip. History is preserved up
-            # to the abort for the next turn.
-            if pause.reason.value == "human_action_required" and pause.content is not None:
-                print(pause.content, file=out)
-            else:
-                print(
-                    f"[run paused: {pause.reason.value}"
-                    + (f" (threshold {pause.threshold})" if pause.threshold else "")
-                    + "]",
-                    file=out,
-                )
-        except UsageLimitExceeded as exhausted:
-            print(f"[budget exhausted: {exhausted}]", file=out)
+                    print(f"[history unchanged: {before} messages]", file=out)
+        else:
+            asyncio.run(_consume(coordinator.run_turn(prompt), out))
         print(
-            f"[{session_state.tool_calls} tool call(s) · offset {session_state.last_offset}]",
+            f"[{state.tool_calls} tool call(s) · offset {state.last_offset}]",
             file=out,
         )
 
-    return history
+    return coordinator.history
 
 
 def chat(model: str | Model | None = None, session: str | None = None) -> None:

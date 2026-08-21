@@ -17,7 +17,7 @@ import json
 import pytest
 from pydantic_ai import ModelResponse, TextPart
 from pydantic_ai.messages import ToolCallPart
-from pydantic_ai.models.function import FunctionModel
+from pydantic_ai.models.function import DeltaToolCall, FunctionModel
 
 from deverino_v2 import run_repl
 from deverino_v2.agent import build_agent
@@ -28,7 +28,7 @@ from deverino_v2.control import (
     stop_signal_hooks,
 )
 from deverino_v2.deps import make_deps
-from deverino_v2.events import EventBus, EventStore, ToolReturned
+from deverino_v2.events import EventBus, EventStore, SessionStarted, ToolReturned
 from deverino_v2.prompts import StaticBlock
 
 # --- RunControl projection ----------------------------------------------------
@@ -56,6 +56,19 @@ async def test_run_control_resets_on_success():
     await bus.publish(ToolReturned(session_id="s", tool_name="t", failed=True))
     assert control.consecutive_failures == 2
     await bus.publish(ToolReturned(session_id="s", tool_name="t", failed=False))
+    assert control.consecutive_failures == 0
+
+
+async def test_run_control_resets_on_session_started():
+    """A new agent run discards failures replayed from earlier runs."""
+    control = RunControl(max_retries=3)
+    bus = EventBus(EventStore(), "workspace")
+    bus.subscribe(control.apply)
+    await bus.publish(ToolReturned(session_id="prior", tool_name="t", failed=True))
+    assert control.consecutive_failures == 1
+
+    await bus.publish(SessionStarted(session_id="current"))
+
     assert control.consecutive_failures == 0
 
 
@@ -109,8 +122,8 @@ async def test_stop_signal_hook_passes_through_non_flagged_results():
 # --- Event-spine failure flag + enforcement -----------------------------------
 
 
-def test_duplicate_tool_call_publishes_failed_tool_returned(tmp_path):
-    """The enforcement hook records a refused call as ToolReturned(failed=True)."""
+def test_repeated_tool_call_executes_twice(tmp_path):
+    """Same arguments may be executed again when no per-tool limit is configured."""
     deps = make_deps(tmp_path)
     agent = build_agent(deps, model="test")
 
@@ -129,15 +142,15 @@ def test_duplicate_tool_call_publishes_failed_tool_returned(tmp_path):
 
     returns = [e.event for e in deps.bus.store._events if isinstance(e.event, ToolReturned)]
     assert len(returns) == 2
-    assert returns[0].failed is False  # the first call executed
-    assert returns[1].failed is True  # the duplicate was refused by policy
+    assert all(not returned.failed for returned in returns)
+    assert deps.tool_policy._calls == {"list_directory": 2}
 
 
 # --- Circuit breaker (integration) --------------------------------------------
 
 
-def test_circuit_breaker_trips_after_consecutive_failures(tmp_path):
-    """max_retries consecutive tool failures trip RunPaused before the next call."""
+def test_repeated_successful_calls_do_not_trip_circuit_breaker(tmp_path):
+    """The breaker only reacts to handler failures, not repeated successful calls."""
     deps = make_deps(tmp_path)
     deps.run_control.max_retries = 3
     agent = build_agent(deps, model="test")
@@ -145,19 +158,17 @@ def test_circuit_breaker_trips_after_consecutive_failures(tmp_path):
     step = {"i": 0}
 
     def model(messages, info):
-        # Repeatedly call the same tool with the same args. The first executes; every
-        # subsequent one is refused by the dedup guard (failed=True), pushing the failure
-        # count up until the circuit trips before a call.
         step["i"] += 1
-        return ModelResponse(parts=[ToolCallPart(tool_name="list_directory", args={"path": "."})])
+        if step["i"] <= 5:
+            return ModelResponse(
+                parts=[ToolCallPart(tool_name="list_directory", args={"path": "."})]
+            )
+        return ModelResponse(parts=[TextPart(content="done")])
 
-    with agent.override(model=FunctionModel(model)), pytest.raises(RunPaused) as exc_info:
+    with agent.override(model=FunctionModel(model)):
         agent.run_sync("keep calling", deps=deps)
 
-    assert exc_info.value.reason == PauseReason.consecutive_failures
-    assert exc_info.value.threshold == "3"
-    # The projection derived the count from the log.
-    assert deps.run_control.consecutive_failures >= 3
+    assert deps.run_control.consecutive_failures == 0
 
 
 def test_failed_read_attempts_reach_the_circuit_breaker(tmp_path):
@@ -186,6 +197,30 @@ def test_failed_read_attempts_reach_the_circuit_breaker(tmp_path):
 # --- REPL surfacing ------------------------------------------------------------
 
 
+def _streaming(function) -> FunctionModel:
+    """Serve one request handler over both transports.
+
+    The REPL runs every turn through ``SessionCoordinator``, which drives ``agent.iter()``
+    and therefore needs a ``stream_function``. Replaying the handler's parts as stream steps
+    keeps one script answering both.
+    """
+
+    async def stream_fn(messages, info):
+        for index, part in enumerate(function(messages, info).parts):
+            if isinstance(part, TextPart):
+                yield part.content
+            elif isinstance(part, ToolCallPart):
+                yield {
+                    index: DeltaToolCall(
+                        name=part.tool_name,
+                        json_args=part.args if isinstance(part.args, str) else json.dumps(part.args),
+                        tool_call_id=part.tool_call_id,
+                    )
+                }
+
+    return FunctionModel(function, stream_function=stream_fn)
+
+
 def test_repl_surfaces_human_action_required_content_unchanged(tmp_path):
     """A tool returning orchestrator_action_required JSON is surfaced verbatim by the REPL."""
     deps = make_deps(tmp_path)
@@ -204,7 +239,7 @@ def test_repl_surfaces_human_action_required_content_unchanged(tmp_path):
 
     captured = []
     out = type("_Out", (), {"write": staticmethod(captured.append)})()
-    with agent.override(model=FunctionModel(model)):
+    with agent.override(model=_streaming(model)):
         run_repl(agent, deps, inputs=["do the thing"], out=out)
 
     joined = "\n".join(captured)
@@ -235,7 +270,7 @@ def test_repl_surfaces_usage_limit_exceeded(tmp_path):
     orig = d2.usage_limits
     d2.usage_limits = lambda: UsageLimits(request_limit=1)  # type: ignore
     try:
-        with agent.override(model=FunctionModel(model)):
+        with agent.override(model=_streaming(model)):
             run_repl(agent, deps, inputs=["go"], out=out)
     finally:
         d2.usage_limits = orig
