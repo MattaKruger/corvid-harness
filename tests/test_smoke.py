@@ -25,11 +25,26 @@ from deverino_v2.blackboard import Blackboard
 from deverino_v2.config import settings
 from deverino_v2.deps import make_deps
 from deverino_v2.events import EventStore, SessionStarted, ToolCalled, ToolReturned
+from deverino_v2.session import SessionCoordinator
 from deverino_v2.storage import SqlEventStore
 
 
 def _no_tool_calls_model(messages, info):
     return ModelResponse(parts=[TextPart(content="ok")])
+
+
+def _streaming_model(text: str = "ok") -> FunctionModel:
+    """A model the coordinator can stream, since it drives every turn through ``iter()``."""
+
+    async def stream_fn(messages, info):
+        yield text
+
+    return FunctionModel(_no_tool_calls_model, stream_function=stream_fn)
+
+
+async def _drain(stream) -> None:
+    async for _event in stream:
+        pass
 
 
 def test_make_deps_uses_one_in_memory_store_when_explicit(tmp_path, monkeypatch):
@@ -107,7 +122,31 @@ def test_agent_run_loop_returns_deps_aware_output(tmp_path):
     assert result.output == "ok"
 
 
-def test_agent_replays_before_publishing_current_run(tmp_path):
+def test_coordinator_replays_before_publishing_current_run(tmp_path):
+    """Replay is a session concern: the coordinator owns it, ``build_agent`` no longer does."""
+    deps = make_deps(tmp_path)
+    asyncio.run(
+        deps.bus.store.append(
+            SessionStarted(
+                session_id="prior",
+                prompt="remember me",
+                workspace_key=str(tmp_path.resolve()),
+            )
+        )
+    )
+    seen = []
+    deps.bus.subscribe(lambda envelope: seen.append(envelope.event.session_id))
+    agent = build_agent(deps, model="test")
+    coordinator = SessionCoordinator(agent, deps, session_id="s")
+
+    with agent.override(model=_streaming_model()):
+        asyncio.run(_drain(coordinator.run_turn("ping")))
+
+    assert seen[0] == "prior"
+
+
+def test_primary_agent_alone_does_not_replay_the_log(tmp_path):
+    """A bare ``agent.run_sync()`` sees only what it publishes; nothing rebuilds projections."""
     deps = make_deps(tmp_path)
     asyncio.run(
         deps.bus.store.append(
@@ -125,7 +164,7 @@ def test_agent_replays_before_publishing_current_run(tmp_path):
     with agent.override(model=FunctionModel(_no_tool_calls_model)):
         agent.run_sync("ping", deps=deps)
 
-    assert seen[0] == "prior"
+    assert "prior" not in seen
 
 
 def test_run_publishes_session_and_response_events(tmp_path):

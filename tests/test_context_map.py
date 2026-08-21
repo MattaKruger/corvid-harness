@@ -9,11 +9,12 @@ import uuid
 import pytest
 from pydantic import ValidationError
 from pydantic_ai import ModelResponse, TextContent, TextPart
-from pydantic_ai.exceptions import UsageLimitExceeded
+from pydantic_ai.exceptions import UnexpectedModelBehavior
 from pydantic_ai.messages import ModelRequest, SystemPromptPart, ToolCallPart, UserPromptPart
 from pydantic_ai.models.function import FunctionModel
 from pydantic_ai.usage import UsageLimits
 
+from deverino_v2 import context_map as context_map_module
 from deverino_v2.agent import build_agent
 from deverino_v2.context_map import ContextMap
 from deverino_v2.deps import make_deps
@@ -30,6 +31,11 @@ from deverino_v2.events import (
     ToolCalled,
     ToolReturned,
 )
+from deverino_v2.session import DerivedRefreshFailed, SessionCoordinator, TurnCompleted
+
+
+async def _collect(stream) -> list[object]:
+    return [event async for event in stream]
 
 
 def _observation(
@@ -56,6 +62,444 @@ def _batch(*observations: ContextObservation, offset: int = 0) -> EventEnvelope:
     )
 
 
+def test_intermediate_contracts_bound_candidates_tags_and_delete_provenance():
+    source_id = uuid.uuid4()
+    candidate = context_map_module.CacheCandidate(
+        kind="architecture",
+        summary="The event spine is authoritative.",
+        source_event_ids=[source_id],
+    )
+
+    assert candidate.source_event_ids == (source_id,)
+    with pytest.raises(ValidationError):
+        context_map_module.CacheCandidate(
+            kind="obsolete",
+            summary="Retired.",
+            source_event_ids=[source_id],
+        )
+    with pytest.raises(ValidationError):
+        context_map_module.DeleteOperation(type="DELETE", key="retired")
+    with pytest.raises(ValidationError, match="destructive tags require source event IDs"):
+        context_map_module.ItemTag(key="architecture", status="stale")
+    stale_tag = context_map_module.ItemTag(key="architecture", status="stale", source_event_ids=[source_id])
+    assert stale_tag.source_event_ids == (source_id,)
+    assert context_map_module.ItemTag(key="architecture", status="helpful").source_event_ids == ()
+    with pytest.raises(ValidationError, match="duplicate tag keys"):
+        context_map_module.DistillerResult(
+            diagnosis="No change.",
+            tags=[
+                {"key": "architecture", "status": "helpful"},
+                {
+                    "key": "architecture",
+                    "status": "stale",
+                    "source_event_ids": [str(source_id)],
+                },
+            ],
+            candidates=[],
+        )
+    with pytest.raises(ValidationError):
+        context_map_module.CartographerResult(
+            operations=[
+                {
+                    "type": "DELETE",
+                    "key": f"retired-{index}",
+                    "source_event_ids": [source_id],
+                }
+                for index in range(33)
+            ]
+        )
+
+
+def test_context_map_agent_output_fields_have_schema_descriptions():
+    output_models = (
+        context_map_module.ItemTag,
+        context_map_module.CacheCandidate,
+        context_map_module.DistillerResult,
+        context_map_module.AddOperation,
+        context_map_module.ReplaceOperation,
+        context_map_module.DeleteOperation,
+        context_map_module.CartographerResult,
+    )
+
+    for model in output_models:
+        properties = model.model_json_schema()["properties"]
+        assert all(property_schema.get("description") for property_schema in properties.values())
+
+    item_tag_schema = context_map_module.ItemTag.model_json_schema()["properties"]
+    assert "selected evidence" in item_tag_schema["source_event_ids"]["description"].lower()
+    delete_schema = context_map_module.DeleteOperation.model_json_schema()["properties"]
+    assert "stale or harmful tag" in delete_schema["source_event_ids"]["description"].lower()
+
+
+def test_operation_translation_validates_identity_and_provenance():
+    selected_source_id = uuid.uuid4()
+    existing = {
+        "replace-me": _observation("replace-me"),
+        "delete-me": _observation("delete-me"),
+    }
+    replacement = context_map_module.CacheCandidate(
+        kind="architecture",
+        summary="The replacement remains authoritative.",
+        source_event_ids=[selected_source_id],
+    )
+    operations = [
+        context_map_module.AddOperation(
+            type="ADD",
+            key="new-fact",
+            candidate=replacement,
+        ),
+        context_map_module.ReplaceOperation(
+            type="REPLACE",
+            key="replace-me",
+            candidate=replacement,
+        ),
+        context_map_module.DeleteOperation(
+            type="DELETE",
+            key="delete-me",
+            source_event_ids=[selected_source_id],
+        ),
+    ]
+
+    validated = context_map_module.validate_operations(existing, operations, frozenset({selected_source_id}))
+    translated = context_map_module.translate_operations(validated)
+
+    assert [observation.key for observation in translated] == [
+        "new-fact",
+        "replace-me",
+        "delete-me",
+    ]
+    assert translated[1].key == "replace-me"
+    assert translated[2].kind == "obsolete"
+    assert translated[2].source_event_ids == (selected_source_id,)
+
+    with pytest.raises(ValueError, match="outside the selected evidence"):
+        context_map_module.validate_operations(
+            existing,
+            [
+                context_map_module.ReplaceOperation(
+                    type="REPLACE",
+                    key="replace-me",
+                    candidate=context_map_module.CacheCandidate(
+                        kind="architecture",
+                        summary="Untrusted provenance.",
+                        source_event_ids=[uuid.uuid4()],
+                    ),
+                )
+            ],
+            frozenset({selected_source_id}),
+        )
+    with pytest.raises(ValueError, match="duplicate operation key"):
+        context_map_module.validate_operations(
+            existing,
+            [
+                context_map_module.DeleteOperation(
+                    type="DELETE",
+                    key="delete-me",
+                    source_event_ids=[selected_source_id],
+                ),
+                context_map_module.ReplaceOperation(
+                    type="REPLACE",
+                    key="delete-me",
+                    candidate=replacement,
+                ),
+            ],
+            frozenset({selected_source_id}),
+        )
+
+
+async def test_refresh_passes_distiller_result_and_ordered_map_to_cartographer():
+    bus = EventBus(EventStore(), "workspace")
+    context_map = ContextMap(bus, token_budget=100)
+    bus.subscribe(context_map.apply)
+    await bus.publish(
+        ContextMapDistilled(
+            session_id="s",
+            observations=[_observation("prior-fact")],
+            processed_through_offset=0,
+        )
+    )
+    evidence = await bus.publish(StateAppended(session_id="s", section="notes", text="keep"))
+    stages: list[str] = []
+
+    def model(messages, _info):
+        prompt = _prompt_text(messages)
+        if "Distiller task:" in prompt:
+            stages.append("distiller")
+            assert '"key":"prior-fact"' in prompt
+            return ModelResponse(
+                parts=[
+                    TextPart(
+                        content=(
+                            '{"diagnosis":"A durable architecture fact.",'
+                            '"tags":[{"key":"prior-fact","status":"helpful"}],'
+                            '"candidates":[{"kind":"architecture",'
+                            '"summary":"The event spine is authoritative.",'
+                            '"source_event_ids":["'
+                            f"{evidence.event.event_id}"
+                            '"]}]}'
+                        )
+                    )
+                ]
+            )
+        assert "Cartographer task:" in prompt
+        stages.append("cartographer")
+        assert "A durable architecture fact." in prompt
+        assert "Current token budget: 100" in prompt
+        return ModelResponse(
+            parts=[
+                TextPart(
+                    content=(
+                        '{"operations":[{"type":"ADD","key":"event-spine",'
+                        '"candidate":{"kind":"architecture",'
+                        '"summary":"The event spine is authoritative.",'
+                        '"source_event_ids":["'
+                        f"{evidence.event.event_id}"
+                        '"]}}]}'
+                    )
+                )
+            ]
+        )
+
+    await context_map.refresh(FunctionModel(model), "s")
+
+    assert stages == ["distiller", "cartographer"]
+    assert [observation.key for observation in context_map.observations] == [
+        "event-spine",
+        "prior-fact",
+    ]
+    published = (await bus.store.read())[-1].event
+    assert isinstance(published, ContextMapDistilled)
+    assert published.processed_through_offset == evidence.offset
+
+
+async def test_refresh_preserves_existing_key_for_semantic_duplicate_candidate():
+    """A Cartographer-recognized duplicate replaces rather than adds a second key."""
+    bus = EventBus(EventStore(), "workspace")
+    context_map = ContextMap(bus, token_budget=100)
+    bus.subscribe(context_map.apply)
+    await bus.publish(
+        ContextMapDistilled(
+            session_id="s",
+            observations=[
+                _observation(
+                    "base-event-model",
+                    summary="BaseEvent is the common event model.",
+                )
+            ],
+            processed_through_offset=0,
+        )
+    )
+    evidence = await bus.publish(
+        StateAppended(
+            session_id="s",
+            section="notes",
+            text="BaseEvent is the abstract base class for every event.",
+        )
+    )
+
+    def model(messages, _info):
+        prompt = _prompt_text(messages)
+        if "Distiller task:" in prompt:
+            return ModelResponse(
+                parts=[
+                    TextPart(
+                        content=(
+                            '{"diagnosis":"BaseEvent detail corrected.",'
+                            '"tags":[{"key":"base-event-model","status":"helpful"}],'
+                            '"candidates":[{"kind":"architecture",'
+                            '"summary":"BaseEvent is the abstract base class for every event.",'
+                            '"source_event_ids":["'
+                            f"{evidence.event.event_id}"
+                            '"]}]}'
+                        )
+                    )
+                ]
+            )
+        assert "Cartographer task:" in prompt
+        assert '"key":"base-event-model"' in prompt
+        return ModelResponse(
+            parts=[
+                TextPart(
+                    content=(
+                        '{"operations":[{"type":"REPLACE",'
+                        '"key":"base-event-model",'
+                        '"candidate":{"kind":"architecture",'
+                        '"summary":"BaseEvent is the abstract base class for every event.",'
+                        '"source_event_ids":["'
+                        f"{evidence.event.event_id}"
+                        '"]}}]}'
+                    )
+                )
+            ]
+        )
+
+    await context_map.refresh(FunctionModel(model), "s")
+
+    assert [(observation.key, observation.summary) for observation in context_map.observations] == [
+        ("base-event-model", "BaseEvent is the abstract base class for every event.")
+    ]
+
+
+async def test_refresh_limits_successful_batches_to_four_then_resumes_fifo():
+    context_map, bus = _refreshable_map()
+    evidence = [
+        await bus.publish(StateAppended(session_id="s", section="notes", text=str(index))) for index in range(201)
+    ]
+    stages: list[str] = []
+
+    def model(messages, _info):
+        prompt = _prompt_text(messages)
+        if "Distiller task:" in prompt:
+            stages.append("distiller")
+            return ModelResponse(parts=[TextPart(content='{"diagnosis":"No change.","tags":[],"candidates":[]}')])
+        assert "Cartographer task:" in prompt
+        stages.append("cartographer")
+        return ModelResponse(parts=[TextPart(content='{"operations":[]}')])
+
+    await context_map.refresh(FunctionModel(model), "s")
+
+    assert stages == ["distiller", "cartographer"] * 4
+    assert context_map.processed_through_offset == evidence[199].offset
+
+    await context_map.refresh(FunctionModel(model), "s")
+
+    assert stages == ["distiller", "cartographer"] * 5
+    assert context_map.processed_through_offset == evidence[200].offset
+
+
+async def test_refresh_recovers_a_durable_event_after_later_subscriber_failure():
+    context_map, bus = _refreshable_map()
+    evidence = await bus.publish(StateAppended(session_id="s", section="notes", text="keep"))
+
+    async def later_subscriber(envelope: EventEnvelope) -> None:
+        if isinstance(envelope.event, ContextMapDistilled):
+            raise RuntimeError("later subscriber failed")
+
+    bus.subscribe(later_subscriber)
+
+    def model(messages, _info):
+        prompt = _prompt_text(messages)
+        if "Distiller task:" in prompt:
+            return ModelResponse(parts=[TextPart(content='{"diagnosis":"No change.","tags":[],"candidates":[]}')])
+        return ModelResponse(parts=[TextPart(content='{"operations":[]}')])
+
+    await context_map.refresh(FunctionModel(model), "s")
+
+    assert context_map.processed_through_offset == evidence.offset
+    distilled_events = [
+        envelope.event for envelope in await bus.store.read() if isinstance(envelope.event, ContextMapDistilled)
+    ]
+    assert len(distilled_events) == 1
+    assert distilled_events[0].processed_through_offset == evidence.offset
+
+
+async def test_refresh_cartographer_failure_leaves_selected_evidence_pending():
+    context_map, bus = _refreshable_map()
+    await bus.publish(StateAppended(session_id="s", section="notes", text="retry me"))
+
+    def model(messages, _info):
+        if "Distiller task:" in _prompt_text(messages):
+            return _empty_stage_response(messages)
+        raise RuntimeError("cartographer unavailable")
+
+    with pytest.raises(RuntimeError, match="cartographer unavailable"):
+        await context_map.refresh(FunctionModel(model), "s")
+
+    assert context_map.processed_through_offset == -1
+    assert not any(isinstance(envelope.event, ContextMapDistilled) for envelope in await bus.store.read())
+
+
+async def test_refresh_validation_failure_leaves_selected_evidence_pending():
+    context_map, bus = _refreshable_map()
+    await bus.publish(StateAppended(session_id="s", section="notes", text="retry me"))
+    source_id = uuid.uuid4()
+
+    def model(messages, _info):
+        if "Distiller task:" in _prompt_text(messages):
+            return _empty_stage_response(messages)
+        return ModelResponse(
+            parts=[
+                TextPart(
+                    content=(
+                        '{"operations":[{"type":"REPLACE","key":"missing-key",'
+                        '"candidate":{"kind":"architecture","summary":"Invalid.",'
+                        '"source_event_ids":["'
+                        f"{source_id}"
+                        '"]}}]}'
+                    )
+                )
+            ]
+        )
+
+    with pytest.raises(
+        UnexpectedModelBehavior,
+        match="Cartographer output failed: REPLACE targets absent key: missing-key",
+    ):
+        await context_map.refresh(FunctionModel(model), "s")
+
+    assert context_map.processed_through_offset == -1
+
+
+async def test_refresh_rejects_stale_tag_with_unselected_provenance():
+    context_map, bus = _refreshable_map()
+    await bus.publish(
+        ContextMapDistilled(
+            session_id="s",
+            observations=[_observation("architecture")],
+            processed_through_offset=0,
+        )
+    )
+    await bus.publish(StateAppended(session_id="s", section="notes", text="retry me"))
+    unselected_source_id = uuid.uuid4()
+
+    def model(messages, _info):
+        if "Distiller task:" in _prompt_text(messages):
+            return ModelResponse(
+                parts=[
+                    TextPart(
+                        content=(
+                            '{"diagnosis":"Retire the stale fact.",'
+                            '"tags":[{"key":"architecture","status":"stale",'
+                            '"source_event_ids":["'
+                            f"{unselected_source_id}"
+                            '"]}],"candidates":[]}'
+                        )
+                    )
+                ]
+            )
+        return _empty_stage_response(messages)
+
+    with pytest.raises(
+        UnexpectedModelBehavior,
+        match="Distiller output failed: item tag cites evidence outside the selected batch",
+    ):
+        await context_map.refresh(FunctionModel(model), "s")
+    assert context_map.processed_through_offset == 0
+    assert sum(isinstance(envelope.event, ContextMapDistilled) for envelope in await bus.store.read()) == 1
+
+
+async def test_refresh_store_append_failure_leaves_selected_evidence_pending():
+    class FailingDistilledStore(EventStore):
+        async def append(self, event):
+            if isinstance(event, ContextMapDistilled):
+                raise RuntimeError("storage unavailable")
+            return await super().append(event)
+
+    bus = EventBus(FailingDistilledStore(), "workspace")
+    context_map = ContextMap(bus)
+    bus.subscribe(context_map.apply)
+    await bus.publish(StateAppended(session_id="s", section="notes", text="retry me"))
+
+    def model(messages, _info):
+        return _empty_stage_response(messages)
+
+    with pytest.raises(RuntimeError, match="storage unavailable"):
+        await context_map.refresh(FunctionModel(model), "s")
+
+    assert context_map.processed_through_offset == -1
+    assert not any(isinstance(envelope.event, ContextMapDistilled) for envelope in await bus.store.read())
+
+
 async def test_projection_escapes_untrusted_summary_tags_inside_one_context_map():
     """Raw model text must not be able to close or reopen the data wrapper."""
     projection = ContextMap()
@@ -79,32 +523,84 @@ def _refreshable_map() -> tuple[ContextMap, EventBus]:
 
 def _prompt_text(messages) -> str:
     return "\n".join(
-        str(part.content)
-        for message in messages
-        for part in getattr(message, "parts", [])
-        if hasattr(part, "content")
+        str(part.content) for message in messages for part in getattr(message, "parts", []) if hasattr(part, "content")
     )
 
 
-def test_runtime_refreshes_before_session_started_with_the_overridden_model(tmp_path):
-    """The nested distiller must use the primary run model before live events begin."""
+def _streaming(function) -> FunctionModel:
+    """Wrap a request handler so it serves both the streamed turn and the refresh stages.
+
+    ``SessionCoordinator`` drives the primary turn through ``agent.iter()``, which needs a
+    ``stream_function``; ``ContextMap.refresh()`` calls ``Agent.run()``, which needs the
+    plain ``function``. One handler answers both.
+    """
+
+    async def stream_fn(messages, info):
+        response = function(messages, info)
+        yield "".join(part.content for part in response.parts if isinstance(part, TextPart))
+
+    return FunctionModel(function, stream_function=stream_fn)
+
+
+async def _one_turn(agent, deps, prompt: str, *, limits=None) -> None:
+    """Drive one coordinator turn to completion, discarding the rendered stream."""
+    coordinator = SessionCoordinator(agent, deps, session_id="s", limits=limits)
+    async for _event in coordinator.run_turn(prompt):
+        pass
+
+
+def _empty_stage_response(messages) -> ModelResponse:
+    prompt = _prompt_text(messages)
+    if "Distiller task:" in prompt:
+        return ModelResponse(parts=[TextPart(content='{"diagnosis":"No change.","tags":[],"candidates":[]}')])
+    assert "Cartographer task:" in prompt
+    return ModelResponse(parts=[TextPart(content='{"operations":[]}')])
+
+
+def test_runtime_refreshes_after_the_primary_run_with_the_overridden_model(tmp_path):
+    """Map maintenance must use the primary run model and never precede the primary request.
+
+    Running the two nested stages before the first request made a resumed session pay for
+    the previous session's pending evidence before its first token. The refresh now runs
+    from :class:`SessionCoordinator` after the primary run has published its response
+    (``docs/20260821-session-coordinator-design.md``), so the overridden model reaching both
+    stages is the assertion that the coordinator reads the run's effective model rather than
+    the agent's construction-time one.
+    """
     deps = make_deps(tmp_path)
-    evidence = asyncio.run(
-        deps.bus.publish(StateAppended(session_id="prior", section="notes", text="keep this"))
-    )
+    evidence = asyncio.run(deps.bus.publish(StateAppended(session_id="prior", section="notes", text="keep this")))
     calls: list[str] = []
 
     def model(messages, _info):
-        if "Selected evidence:" in _prompt_text(messages):
+        prompt = _prompt_text(messages)
+        if "Distiller task:" in prompt:
             calls.append("distiller")
             return ModelResponse(
                 parts=[
                     TextPart(
                         content=(
-                            '{"observations":[{"key":"architecture","kind":"architecture",'
-                            '"summary":"The event spine is authoritative.","source_event_ids":["'
+                            '{"diagnosis":"A durable architecture fact.","tags":[],'
+                            '"candidates":[{"kind":"architecture",'
+                            '"summary":"The event spine is authoritative.",'
+                            '"source_event_ids":["'
                             f"{evidence.event.event_id}"
                             '"]}]}'
+                        )
+                    )
+                ]
+            )
+        if "Cartographer task:" in prompt:
+            calls.append("cartographer")
+            return ModelResponse(
+                parts=[
+                    TextPart(
+                        content=(
+                            '{"operations":[{"type":"ADD","key":"architecture",'
+                            '"candidate":{"kind":"architecture",'
+                            '"summary":"The event spine is authoritative.",'
+                            '"source_event_ids":["'
+                            f"{evidence.event.event_id}"
+                            '"]}}]}'
                         )
                     )
                 ]
@@ -113,12 +609,12 @@ def test_runtime_refreshes_before_session_started_with_the_overridden_model(tmp_
         return ModelResponse(parts=[TextPart(content="ok")])
 
     agent = build_agent(deps, model="test")
-    with agent.override(model=FunctionModel(model)):
-        agent.run_sync("ping", deps=deps)
+    with agent.override(model=_streaming(model)):
+        asyncio.run(_one_turn(agent, deps, "ping"))
 
     event_types = [type(envelope.event).__name__ for envelope in deps.bus.store._events]
-    assert calls == ["distiller", "primary"]
-    assert event_types.index("ContextMapDistilled") < event_types.index("SessionStarted")
+    assert calls == ["primary", "distiller", "cartographer"]
+    assert event_types.index("AssistantResponded") < event_types.index("ContextMapDistilled")
 
 
 def test_runtime_injects_one_delimited_user_context_map_without_source_ids(tmp_path):
@@ -195,8 +691,7 @@ def test_runtime_replaces_context_map_across_turns(tmp_path):
                 for part in getattr(message, "parts", [])
                 if isinstance(part, UserPromptPart)
                 for content in ([part.content] if isinstance(part.content, str) else part.content)
-                if isinstance(content, TextContent)
-                and content.metadata == "deverino_v2.context_map"
+                if isinstance(content, TextContent) and content.metadata == "deverino_v2.context_map"
             )
         )
         return ModelResponse(parts=[TextPart(content="ok")])
@@ -239,8 +734,7 @@ def test_runtime_strips_marked_sequence_content_without_touching_other_content(t
     assert retained in user_content
     assert "earlier user text" in user_content
     assert not any(
-        isinstance(content, TextContent) and content.metadata == "deverino_v2.context_map"
-        for content in user_content
+        isinstance(content, TextContent) and content.metadata == "deverino_v2.context_map" for content in user_content
     )
 
 
@@ -259,6 +753,10 @@ def test_runtime_replaces_context_map_between_model_requests(tmp_path):
     marker_counts: list[int] = []
 
     def model(messages, _info):
+        # The tool round-trip publishes a ToolReturned, which the post-run refresh then
+        # distils through this same model; only the primary requests are counted.
+        if "task:\n" in _prompt_text(messages):
+            return _empty_stage_response(messages)
         marker_counts.append(
             sum(
                 1
@@ -266,14 +764,11 @@ def test_runtime_replaces_context_map_between_model_requests(tmp_path):
                 for part in getattr(message, "parts", [])
                 if isinstance(part, UserPromptPart)
                 for content in ([part.content] if isinstance(part.content, str) else part.content)
-                if isinstance(content, TextContent)
-                and content.metadata == "deverino_v2.context_map"
+                if isinstance(content, TextContent) and content.metadata == "deverino_v2.context_map"
             )
         )
         if len(marker_counts) == 1:
-            return ModelResponse(
-                parts=[ToolCallPart(tool_name="list_directory", args={"path": "."})]
-            )
+            return ModelResponse(parts=[ToolCallPart(tool_name="list_directory", args={"path": "."})])
         return ModelResponse(parts=[TextPart(content="ok")])
 
     agent = build_agent(deps, model="test")
@@ -320,9 +815,7 @@ def test_runtime_anchors_the_context_map_to_the_user_turn(tmp_path):
     def model(messages, _info):
         seen.append([message for message in messages if isinstance(message, ModelRequest)])
         if len(seen) == 1:
-            return ModelResponse(
-                parts=[ToolCallPart(tool_name="list_directory", args={"path": "."})]
-            )
+            return ModelResponse(parts=[ToolCallPart(tool_name="list_directory", args={"path": "."})])
         return ModelResponse(parts=[TextPart(content="ok")])
 
     agent = build_agent(deps, model="test")
@@ -365,43 +858,47 @@ def test_runtime_refresh_failure_uses_the_last_good_map(tmp_path):
         return ModelResponse(parts=[TextPart(content="ok")])
 
     agent = build_agent(deps, model="test")
-    with agent.override(model=FunctionModel(model)):
-        result = agent.run_sync("ping", deps=deps)
+    coordinator = SessionCoordinator(agent, deps, session_id="s")
+    with agent.override(model=_streaming(model)):
+        events = asyncio.run(_collect(coordinator.run_turn("ping")))
 
-    assert result.output == "ok"
+    completed = events[-1]
+    assert isinstance(completed, TurnCompleted)
+    assert completed.output == "ok"
+    assert isinstance(events[-2], DerivedRefreshFailed)
     assert primary_maps == [deps.context_map.render()]
     assert deps.context_map.processed_through_offset == 0
 
 
 def test_runtime_distillation_does_not_consume_the_primary_request_limit(tmp_path):
-    """The primary run gets its own request limit after the one nested refresh request."""
+    """The nested refresh stages must not spend the primary run's request budget."""
     deps = make_deps(tmp_path)
-    asyncio.run(
-        deps.bus.publish(StateAppended(session_id="prior", section="notes", text="keep this"))
-    )
+    asyncio.run(deps.bus.publish(StateAppended(session_id="prior", section="notes", text="keep this")))
     calls: list[str] = []
 
     def model(messages, _info):
-        if "Selected evidence:" in _prompt_text(messages):
+        prompt = _prompt_text(messages)
+        if "Distiller task:" in prompt:
             calls.append("distiller")
-            return ModelResponse(parts=[TextPart(content='{"observations": []}')])
+            return _empty_stage_response(messages)
+        if "Cartographer task:" in prompt:
+            calls.append("cartographer")
+            return _empty_stage_response(messages)
         calls.append("primary")
-        return ModelResponse(parts=[ToolCallPart(tool_name="list_directory", args={})])
+        return ModelResponse(parts=[TextPart(content="ok")])
 
     agent = build_agent(deps, model="test")
-    with agent.override(model=FunctionModel(model)), pytest.raises(UsageLimitExceeded):
-        agent.run_sync("list", deps=deps, usage_limits=UsageLimits(request_limit=1))
+    with agent.override(model=_streaming(model)):
+        asyncio.run(_one_turn(agent, deps, "ping", limits=UsageLimits(request_limit=1)))
 
-    assert calls == ["distiller", "primary"]
+    assert calls == ["primary", "distiller", "cartographer"]
 
 
 async def test_refresh_distills_only_eligible_evidence():
     """Changing the allowlist must not leak excluded log entries to the model."""
     context_map, bus = _refreshable_map()
     excluded = await bus.publish(ToolCalled(session_id="s", tool_name="secret", args="ignore"))
-    failed = await bus.publish(
-        ToolReturned(session_id="s", tool_name="bad", result="ignore", failed=True)
-    )
+    failed = await bus.publish(ToolReturned(session_id="s", tool_name="bad", result="ignore", failed=True))
     empty = await bus.publish(ToolReturned(session_id="s", tool_name="empty", result=""))
     tool = await bus.publish(ToolReturned(session_id="s", tool_name="good", result="keep"))
     state = await bus.publish(StateAppended(session_id="s", section="notes", text="keep"))
@@ -412,17 +909,55 @@ async def test_refresh_distills_only_eligible_evidence():
 
     def model(messages, _info):
         prompts.append(_prompt_text(messages))
-        return ModelResponse(parts=[TextPart(content='{"observations": []}')])
+        return _empty_stage_response(messages)
 
     await context_map.refresh(FunctionModel(model), "s")
 
-    assert all(
-        str(envelope.event.event_id) in prompts[0] for envelope in (tool, state, fact, summary)
-    )
-    assert all(
-        str(envelope.event.event_id) not in prompts[0]
-        for envelope in (excluded, failed, empty, response)
-    )
+    assert all(str(envelope.event.event_id) in prompts[0] for envelope in (tool, state, fact, summary))
+    assert all(str(envelope.event.event_id) not in prompts[0] for envelope in (excluded, failed, empty, response))
+
+
+async def test_refresh_prompt_instructs_reusing_the_key_to_retire_a_fact():
+    """Left implicit, the model inconsistently retires stale facts (measured 2/5 runs);
+    the retirement mechanism (same key, kind="obsolete") must be spelled out explicitly.
+    """
+    context_map, bus = _refreshable_map()
+    await bus.publish(StateAppended(session_id="s", section="notes", text="keep"))
+    prompts: list[str] = []
+
+    def model(messages, _info):
+        prompts.append(_prompt_text(messages))
+        return _empty_stage_response(messages)
+
+    await context_map.refresh(FunctionModel(model), "s")
+
+    assert "Cartographer task:" in prompts[1]
+    assert "REPLACE over DELETE" in prompts[1]
+    operations_schema = context_map_module.CartographerResult.model_json_schema()["properties"]["operations"]
+    assert "JSON array" in operations_schema["description"]
+    assert "Return []" in prompts[1]
+    assert "corrected successor" in prompts[1]
+    assert "without a successor" in prompts[1]
+
+
+async def test_refresh_prompt_defines_each_kind_to_disambiguate_classification():
+    """Left undefined, the model picked the wrong kind for ambiguous evidence (measured
+    5/5 runs); spelling out each kind's distinguishing criterion fixed it (also 5/5).
+    """
+    context_map, bus = _refreshable_map()
+    await bus.publish(StateAppended(session_id="s", section="notes", text="keep"))
+    prompts: list[str] = []
+
+    def model(messages, _info):
+        prompts.append(_prompt_text(messages))
+        return _empty_stage_response(messages)
+
+    await context_map.refresh(FunctionModel(model), "s")
+
+    assert "Kind definitions" in prompts[0]
+    assert "insight: a working understanding" in prompts[0]
+    assert "migrations, indexes, columns, and constraints are always schema" in prompts[0]
+    assert "corrected successor candidate" in prompts[0]
 
 
 async def test_refresh_excludes_evidence_from_another_workspace_on_a_shared_store():
@@ -432,17 +967,13 @@ async def test_refresh_excludes_evidence_from_another_workspace_on_a_shared_stor
     foreign_bus = EventBus(store, "foreign")
     context_map = ContextMap(local_bus)
     local_bus.subscribe(context_map.apply)
-    foreign = await foreign_bus.publish(
-        StateAppended(session_id="foreign", section="notes", text="foreign evidence")
-    )
-    local = await local_bus.publish(
-        StateAppended(session_id="local", section="notes", text="local evidence")
-    )
+    foreign = await foreign_bus.publish(StateAppended(session_id="foreign", section="notes", text="foreign evidence"))
+    local = await local_bus.publish(StateAppended(session_id="local", section="notes", text="local evidence"))
     prompts: list[str] = []
 
     def model(messages, _info):
         prompts.append(_prompt_text(messages))
-        return ModelResponse(parts=[TextPart(content='{"observations": []}')])
+        return _empty_stage_response(messages)
 
     await context_map.refresh(FunctionModel(model), "local")
 
@@ -451,28 +982,86 @@ async def test_refresh_excludes_evidence_from_another_workspace_on_a_shared_stor
     assert context_map.processed_through_offset == local.offset
 
 
-async def test_refresh_limits_each_batch_to_fifty_evidence_events():
-    """Removing the event cap would send a growing backlog in one model request."""
+async def test_refresh_caps_each_internal_batch_at_fifty_evidence_events():
+    """Removing the per-batch cap would send a growing backlog in one model request."""
     context_map, bus = _refreshable_map()
     evidence = [
-        await bus.publish(StateAppended(session_id="s", section="notes", text=str(index)))
-        for index in range(51)
+        await bus.publish(StateAppended(session_id="s", section="notes", text=str(index))) for index in range(51)
     ]
     prompts: list[str] = []
 
     def model(messages, _info):
         prompts.append(_prompt_text(messages))
-        return ModelResponse(parts=[TextPart(content='{"observations": []}')])
+        return _empty_stage_response(messages)
 
     await context_map.refresh(FunctionModel(model), "s")
 
     assert all(str(envelope.event.event_id) in prompts[0] for envelope in evidence[:50])
     assert str(evidence[50].event.event_id) not in prompts[0]
-    assert context_map.processed_through_offset == evidence[49].offset
+    assert len(prompts) == 4
+    assert str(evidence[50].event.event_id) in prompts[2]
+    assert context_map.processed_through_offset == evidence[50].offset
 
 
-async def test_refresh_truncates_oversized_evidence_and_advances_it():
-    """An event larger than the character limit must not block all later refreshes."""
+async def test_refresh_resolves_a_correction_recorded_past_the_batch_cap_within_one_call():
+    """The original bug: a correction past the cap must not wait indefinitely for a later refresh."""
+    context_map, bus = _refreshable_map()
+    await bus.publish(
+        ContextMapDistilled(
+            session_id="s",
+            observations=[_observation("db-dispute", kind="dispute")],
+            processed_through_offset=0,
+        )
+    )
+    for index in range(50):
+        await bus.publish(StateAppended(session_id="s", section="notes", text=f"filler {index}"))
+    resolution = await bus.publish(
+        StateAppended(session_id="s", section="decisions", text="Resolved: settle the dispute.")
+    )
+
+    def model(messages, _info):
+        prompt = _prompt_text(messages)
+        if "Distiller task:" in prompt:
+            if str(resolution.event.event_id) not in prompt:
+                return _empty_stage_response(messages)
+            return ModelResponse(
+                parts=[
+                    TextPart(
+                        content=(
+                            '{"diagnosis":"Retire db-dispute using source '
+                            f"{resolution.event.event_id}"
+                            '","tags":[{"key":"db-dispute","status":"stale",'
+                            '"source_event_ids":["'
+                            f"{resolution.event.event_id}"
+                            '"]}],"candidates":[]}'
+                        )
+                    )
+                ]
+            )
+        if str(resolution.event.event_id) not in prompt:
+            return _empty_stage_response(messages)
+        assert '"source_event_ids":["' + str(resolution.event.event_id) in prompt
+        return ModelResponse(
+            parts=[
+                TextPart(
+                    content=(
+                        '{"operations":[{"type":"DELETE","key":"db-dispute",'
+                        '"source_event_ids":["'
+                        f"{resolution.event.event_id}"
+                        '"]}]}'
+                    )
+                )
+            ]
+        )
+
+    await context_map.refresh(FunctionModel(model), "s")
+
+    assert not any(o.key == "db-dispute" for o in context_map.observations)
+    assert context_map.processed_through_offset == resolution.offset
+
+
+async def test_refresh_truncates_oversized_evidence_but_still_drains_the_next_event():
+    """An event larger than the character limit must not block later evidence in this call."""
     context_map, bus = _refreshable_map()
     oversized = await bus.publish(StateAppended(session_id="s", section="notes", text="x" * 25_000))
     later = await bus.publish(StateAppended(session_id="s", section="notes", text="later"))
@@ -480,14 +1069,16 @@ async def test_refresh_truncates_oversized_evidence_and_advances_it():
 
     def model(messages, _info):
         prompts.append(_prompt_text(messages))
-        return ModelResponse(parts=[TextPart(content='{"observations": []}')])
+        return _empty_stage_response(messages)
 
     await context_map.refresh(FunctionModel(model), "s")
 
     assert str(oversized.event.event_id) in prompts[0]
     assert prompts[0].count("x") < 20_000
     assert str(later.event.event_id) not in prompts[0]
-    assert context_map.processed_through_offset == oversized.offset
+    assert len(prompts) == 4
+    assert str(later.event.event_id) in prompts[2]
+    assert context_map.processed_through_offset == later.offset
 
 
 async def test_refresh_bounds_oversized_evidence_metadata_before_selecting_it():
@@ -498,7 +1089,7 @@ async def test_refresh_bounds_oversized_evidence_metadata_before_selecting_it():
 
     def model(messages, _info):
         prompts.append(_prompt_text(messages))
-        return ModelResponse(parts=[TextPart(content='{"observations": []}')])
+        return _empty_stage_response(messages)
 
     await context_map.refresh(FunctionModel(model), "s")
 
@@ -516,7 +1107,7 @@ async def test_refresh_counts_evidence_line_separators_in_the_character_cap():
 
     def model(messages, _info):
         prompts.append(_prompt_text(messages))
-        return ModelResponse(parts=[TextPart(content='{"observations": []}')])
+        return _empty_stage_response(messages)
 
     await context_map.refresh(FunctionModel(model), "s")
 
@@ -524,29 +1115,29 @@ async def test_refresh_counts_evidence_line_separators_in_the_character_cap():
     assert len(evidence) <= 20_000
 
 
-async def test_refresh_defers_an_event_when_only_its_header_fits():
-    """Acknowledging a header without value evidence would silently lose context."""
+async def test_refresh_gives_an_event_its_own_batch_when_only_its_header_fits():
+    """A header-only fit must get its own batch in this call, not wait on a future refresh."""
     context_map, bus = _refreshable_map()
     first = StateAppended(session_id="s", section="notes", text="")
     second = FactSet(session_id="s", key="fact", value="value")
     first_prefix = f"offset=0 event_id={first.event_id} state_appended section=notes: "
     second_prefix = f"offset=1 event_id={second.event_id} fact_set key=fact: "
-    first = first.model_copy(
-        update={"text": "x" * (20_000 - len(first_prefix) - len(second_prefix) - 1)}
-    )
+    first = first.model_copy(update={"text": "x" * (20_000 - len(first_prefix) - len(second_prefix) - 1)})
     first_envelope = await bus.publish(first)
     second_envelope = await bus.publish(second)
     prompts: list[str] = []
 
     def model(messages, _info):
         prompts.append(_prompt_text(messages))
-        return ModelResponse(parts=[TextPart(content='{"observations": []}')])
+        return _empty_stage_response(messages)
 
     await context_map.refresh(FunctionModel(model), "s")
 
     assert str(first_envelope.event.event_id) in prompts[0]
     assert str(second_envelope.event.event_id) not in prompts[0]
-    assert context_map.processed_through_offset == first_envelope.offset
+    assert len(prompts) == 4
+    assert str(second_envelope.event.event_id) in prompts[2]
+    assert context_map.processed_through_offset == second_envelope.offset
 
 
 async def test_refresh_retries_a_batch_with_an_unknown_source_citation():
@@ -555,18 +1146,33 @@ async def test_refresh_retries_a_batch_with_an_unknown_source_citation():
     evidence = await bus.publish(StateAppended(session_id="s", section="notes", text="keep"))
     calls = 0
 
-    def model(_messages, _info):
+    def model(messages, _info):
         nonlocal calls
-        calls += 1
-        source_id = uuid.uuid4() if calls == 1 else evidence.event.event_id
+        if "Distiller task:" in _prompt_text(messages):
+            calls += 1
+            source_id = uuid.uuid4() if calls == 1 else evidence.event.event_id
+            return ModelResponse(
+                parts=[
+                    TextPart(
+                        content=(
+                            '{"diagnosis":"Keep the note.","tags":[],"candidates":['
+                            '{"kind":"insight","summary":"Kept.",'
+                            '"source_event_ids":["'
+                            f"{source_id}"
+                            '"]}]}'
+                        )
+                    )
+                ]
+            )
         return ModelResponse(
             parts=[
                 TextPart(
                     content=(
-                        '{"observations":[{"key":"note","kind":"insight",'
-                        '"summary":"Kept.","source_event_ids":["'
-                        f"{source_id}"
-                        '"]}]}'
+                        '{"operations":[{"type":"ADD","key":"note",'
+                        '"candidate":{"kind":"insight","summary":"Kept.",'
+                        '"source_event_ids":["'
+                        f"{evidence.event.event_id}"
+                        '"]}}]}'
                     )
                 )
             ]
@@ -584,7 +1190,7 @@ async def test_refresh_publishes_a_valid_empty_batch():
     evidence = await bus.publish(StateAppended(session_id="s", section="notes", text="nothing new"))
 
     def model(_messages, _info):
-        return ModelResponse(parts=[TextPart(content='{"observations": []}')])
+        return _empty_stage_response(_messages)
 
     await context_map.refresh(FunctionModel(model), "s")
 
@@ -601,15 +1207,32 @@ async def test_refresh_logs_the_published_context_map_summary(caplog):
     context_map, bus = _refreshable_map()
     evidence = await bus.publish(StateAppended(session_id="s", section="notes", text="keep"))
 
-    def model(_messages, _info):
+    def model(messages, _info):
+        if "Distiller task:" in _prompt_text(messages):
+            return ModelResponse(
+                parts=[
+                    TextPart(
+                        content=(
+                            '{"diagnosis":"Retain the architecture fact.","tags":[],'
+                            '"candidates":[{"kind":"architecture",'
+                            '"summary":"The event spine is authoritative.",'
+                            '"source_event_ids":["'
+                            f"{evidence.event.event_id}"
+                            '"]}]}'
+                        )
+                    )
+                ]
+            )
         return ModelResponse(
             parts=[
                 TextPart(
                     content=(
-                        '{"observations":[{"key":"architecture","kind":"architecture",'
-                        '"summary":"The event spine is authoritative.","source_event_ids":["'
+                        '{"operations":[{"type":"ADD","key":"architecture",'
+                        '"candidate":{"kind":"architecture",'
+                        '"summary":"The event spine is authoritative.",'
+                        '"source_event_ids":["'
                         f"{evidence.event.event_id}"
-                        '"]}]}'
+                        '"]}}]}'
                     )
                 )
             ]
@@ -621,8 +1244,7 @@ async def test_refresh_logs_the_published_context_map_summary(caplog):
     messages = [
         record.getMessage()
         for record in caplog.records
-        if record.name == "deverino_v2.context_map"
-        and record.getMessage().startswith("context map refresh succeeded")
+        if record.name == "deverino_v2.context_map" and record.getMessage().startswith("context map refresh succeeded")
     ]
     assert len(messages) == 1
     assert "offsets=0-0" in messages[0]
@@ -644,9 +1266,7 @@ async def test_refresh_failure_leaves_selected_evidence_pending():
         await context_map.refresh(FunctionModel(model), "s")
 
     assert context_map.processed_through_offset == -1
-    assert not any(
-        isinstance(envelope.event, ContextMapDistilled) for envelope in await bus.store.read()
-    )
+    assert not any(isinstance(envelope.event, ContextMapDistilled) for envelope in await bus.store.read())
 
 
 async def test_projection_inserts_replaces_and_removes_stable_keys():
@@ -714,9 +1334,7 @@ async def test_budget_omitted_entries_do_not_reappear_after_retained_entry_is_re
     assert "high" in projection.render()
     assert "low" not in projection.render()
 
-    await projection.apply(
-        _batch(_observation("high", kind="obsolete", summary="No longer current."), offset=2)
-    )
+    await projection.apply(_batch(_observation("high", kind="obsolete", summary="No longer current."), offset=2))
 
     assert projection.render() == ""
 
@@ -786,6 +1404,4 @@ def test_context_map_token_budget_is_positive_and_defaults_to_1024(monkeypatch):
     assert Settings(_env_file=None).context_map_token_budget == 2048
 
     with pytest.raises(ValidationError):
-        Settings(
-            _env_file=None, context_map_token_budget=0
-        )  # invalid on purpose: asserts the gt=0 constraint fires
+        Settings(_env_file=None, context_map_token_budget=0)  # invalid on purpose: asserts the gt=0 constraint fires

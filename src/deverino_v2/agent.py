@@ -13,7 +13,7 @@ mutated as a side effect.
 
 from __future__ import annotations
 
-import logging
+import json
 from collections.abc import Sequence
 from dataclasses import replace
 from typing import TYPE_CHECKING
@@ -41,7 +41,6 @@ from .prompts.blocks import PromptBlock
 if TYPE_CHECKING:
     from pydantic_ai.models.instrumented import InstrumentationSettings
 
-_log = logging.getLogger(__name__)
 _CONTEXT_MAP_METADATA = "deverino_v2.context_map"
 
 
@@ -110,7 +109,7 @@ def _event_hooks() -> Hooks:
             ToolCalled(
                 session_id=_session_id(ctx),
                 tool_name=call.tool_name,
-                args=_truncate(str(args)),
+                args=json.dumps(args, default=str, sort_keys=True),
             )
         )
         return args
@@ -223,17 +222,6 @@ def default_model() -> Model:
     return build_model(settings.provider)
 
 
-def _event_replay_hooks() -> Hooks:
-    """Rebuild every projection from the event log before publishing live events."""
-    hooks = Hooks()
-
-    @hooks.on.before_run
-    async def startup(ctx: RunContext[Deps]) -> None:
-        await ctx.deps.bus.replay()
-
-    return hooks
-
-
 def _user_turn_index(messages: list[ModelMessage]) -> int:
     """Index of the last request carrying a user prompt, else the last message.
 
@@ -319,16 +307,21 @@ async def compact_history(
     )
 
 
-def _context_map_hooks() -> Hooks:
-    """Refresh the workspace map before live events, without blocking a primary run."""
-    hooks = Hooks()
+def _context_map_injection_hooks() -> Hooks:
+    """Inject the current workspace map into each model request, and nothing else.
 
-    @hooks.on.before_run
-    async def refresh(ctx: RunContext[Deps]) -> None:
-        try:
-            await ctx.deps.context_map.refresh(ctx.model, _session_id(ctx))
-        except Exception:  # noqa: BLE001 — a bad map must never abort the primary run
-            _log.exception("context map refresh failed; using the last good map")
+    Refresh used to live here as an ``after_run`` handler. It is a session concern, not a
+    model-loop concern — it must run once per *turn*, after every ``after_run`` hook has
+    published, and the turn must not be reported complete until it finishes. None of that
+    is expressible from inside the run it would extend, so
+    :class:`deverino_v2.session.SessionCoordinator` owns it now
+    (``docs/20260821-session-coordinator-design.md``). Replay moved there for the same
+    reason: it is a once-per-process concern that a per-run hook could only re-check.
+
+    Injection stays here because it is exactly a model-loop concern: it rewrites the
+    request the primary agent is about to send.
+    """
+    hooks = Hooks()
 
     @hooks.on.before_model_request
     async def inject(
@@ -410,8 +403,7 @@ def build_agent(
         capabilities.append(Shell(cwd=deps.workspace))
     capabilities.extend(
         [
-            _event_replay_hooks(),
-            _context_map_hooks(),
+            _context_map_injection_hooks(),
             history_compaction,
             _event_hooks(),
             enforcement_hooks(deps.tool_policy),
