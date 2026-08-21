@@ -254,6 +254,24 @@ def test_repl_uses_one_coordinator_history_across_turns(tmp_path):
     assert history
 
 
+def test_repl_runs_every_turn_on_one_event_loop(tmp_path):
+    """A SqlEventStore's pool is bound to the loop that opened it, so the loop must persist."""
+    deps = make_deps(tmp_path)
+    agent = build_agent(deps, model="test")
+    loops: list[object] = []
+
+    def model(messages, info):
+        loops.append(asyncio.get_running_loop())
+        return ModelResponse(parts=[TextPart(content="ok")])
+
+    out = type("_Out", (), {"write": staticmethod(lambda _line: None)})()
+    with agent.override(model=_streaming(model)):
+        run_repl(agent, deps, inputs=["first", "/compact", "second"], out=out)
+
+    assert len(loops) == 2
+    assert loops[0] is loops[1]
+
+
 def test_repl_compacts_history_without_sending_the_command(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "history_compaction_keep_messages", 2)
     summary_prompts: list[str] = []

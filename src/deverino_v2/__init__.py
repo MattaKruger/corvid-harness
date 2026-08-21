@@ -63,6 +63,24 @@ def _render(event: SessionEvent, out) -> None:
         print(f"[model error: {event.message}]", file=out)
 
 
+def _event_loop() -> asyncio.AbstractEventLoop:
+    """One event loop for the whole REPL session.
+
+    ``asyncio.run`` per turn closes its loop on the way out, and a ``SqlEventStore``'s
+    connection pool is bound to the loop that opened it — the second turn would fail with
+    "attached to a different loop". ``Agent.run_sync``, which this replaced, reused a single
+    loop for the same reason; the loop is left open for the life of the process.
+    """
+    try:
+        loop = asyncio.get_event_loop()
+    except RuntimeError:
+        loop = None
+    if loop is None or loop.is_closed():
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+    return loop
+
+
 async def _consume(stream: AsyncIterator[SessionEvent], out) -> None:
     async for event in stream:
         # Prose is streamed to the TUI a delta at a time; the REPL prints the completed
@@ -104,6 +122,7 @@ def run_repl(
         limits=usage_limits(),
     )
     state = deps.state
+    loop = _event_loop()
 
     for prompt in inputs:
         if not prompt.strip() or prompt.strip().lower() in {"exit", "quit"}:
@@ -111,7 +130,7 @@ def run_repl(
         if is_compact_command(prompt):
             before = len(coordinator.history)
             try:
-                result = asyncio.run(coordinator.compact(compact_focus(prompt)))
+                result = loop.run_until_complete(coordinator.compact(compact_focus(prompt)))
             except Exception as exc:  # noqa: BLE001 — retain history after provider failures
                 print(f"[history compaction failed: {exc}]", file=out)
             else:
@@ -123,7 +142,7 @@ def run_repl(
                 else:
                     print(f"[history unchanged: {before} messages]", file=out)
         else:
-            asyncio.run(_consume(coordinator.run_turn(prompt), out))
+            loop.run_until_complete(_consume(coordinator.run_turn(prompt), out))
         print(
             f"[{state.tool_calls} tool call(s) · offset {state.last_offset}]",
             file=out,

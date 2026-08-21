@@ -617,6 +617,85 @@ def test_runtime_refreshes_after_the_primary_run_with_the_overridden_model(tmp_p
     assert event_types.index("AssistantResponded") < event_types.index("ContextMapDistilled")
 
 
+def _captured_maps(messages) -> list[str]:
+    return [
+        content.content
+        for message in messages
+        for part in getattr(message, "parts", [])
+        if isinstance(part, UserPromptPart)
+        for content in ([part.content] if isinstance(part.content, str) else part.content)
+        if isinstance(content, TextContent) and content.metadata == "deverino_v2.context_map"
+    ]
+
+
+def test_only_the_coordinator_rebuilds_the_map_from_an_unreplayed_log(tmp_path):
+    """Replay left ``build_agent()`` with the coordinator, so a bare run sees an empty map."""
+    store = EventStore()
+    distilled = ContextMapDistilled(
+        session_id="prior",
+        observations=[_observation("architecture")],
+        processed_through_offset=0,
+        workspace_key=str(tmp_path.resolve()),
+    )
+    asyncio.run(store.append(distilled))
+    captured: list[list[str]] = []
+
+    def model(messages, _info):
+        captured.append(_captured_maps(messages))
+        return ModelResponse(parts=[TextPart(content="ok")])
+
+    bare = make_deps(tmp_path, event_store=store)
+    bare_agent = build_agent(bare, model="test")
+    with bare_agent.override(model=FunctionModel(model)):
+        bare_agent.run_sync("ping", deps=bare)
+
+    coordinated = make_deps(tmp_path, event_store=store)
+    coordinated_agent = build_agent(coordinated, model="test")
+    with coordinated_agent.override(model=_streaming(model)):
+        asyncio.run(_one_turn(coordinated_agent, coordinated, "ping"))
+
+    assert captured[0] == []
+    assert captured[1] == [coordinated.context_map.render()]
+    assert captured[1][0] != ""
+
+
+def test_refresh_runs_outside_event_dispatch(tmp_path):
+    """Refresh publishes, and the bus lock is not reentrant: inside dispatch it would deadlock."""
+    deps = make_deps(tmp_path)
+    asyncio.run(deps.bus.publish(StateAppended(session_id="prior", section="notes", text="keep")))
+    dispatching = False
+    observed: list[bool] = []
+
+    async def sentinel(_envelope: EventEnvelope) -> None:
+        nonlocal dispatching
+        dispatching = True
+        try:
+            await asyncio.sleep(0)
+        finally:
+            dispatching = False
+
+    deps.bus.subscribe(sentinel)
+    real_refresh = deps.context_map.refresh
+
+    async def recording_refresh(model, session_id):
+        observed.append(dispatching)
+        await real_refresh(model, session_id)
+
+    deps.context_map.refresh = recording_refresh
+    def model(messages, _info):
+        if "task:\n" in _prompt_text(messages):
+            return _empty_stage_response(messages)
+        return ModelResponse(parts=[TextPart(content="ok")])
+
+    agent = build_agent(deps, model="test")
+    with agent.override(model=_streaming(model)):
+        asyncio.run(_one_turn(agent, deps, "ping"))
+
+    assert observed == [False]
+    logged = [type(envelope.event).__name__ for envelope in deps.bus.store._events]
+    assert logged.index("AssistantResponded") < logged.index("ContextMapDistilled")
+
+
 def test_runtime_injects_one_delimited_user_context_map_without_source_ids(tmp_path):
     """A map is transient user data, never a system instruction or audit payload."""
     deps = make_deps(tmp_path)
