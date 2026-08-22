@@ -2,10 +2,16 @@
 
 from __future__ import annotations
 
+import json
+
 import httpx
 import pytest
 
 from deverino_v2.embeddings import Embedder, FakeEmbedder, VllmEmbedder
+from deverino_v2.embeddings.vllm import (
+    DESIGN_DOC_QUERY_INSTRUCTION,
+    PAPER_QUERY_INSTRUCTION,
+)
 
 
 def _server(dimension: int = 4, capture: list | None = None) -> httpx.MockTransport:
@@ -88,3 +94,59 @@ async def test_fake_embedder_is_deterministic_and_normalized():
 def test_both_implementations_satisfy_the_protocol():
     assert isinstance(FakeEmbedder(), Embedder)
     assert isinstance(VllmEmbedder(base_url="http://x", model="m", dimension=1), Embedder)
+
+
+# --- Per-corpus query instruction -------------------------------------------
+
+
+def _echo_handler(sent: list[list[str]]):
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent.append(json.loads(request.content)["input"])
+        return httpx.Response(200, json={"data": [{"embedding": [0.0, 1.0]}]})
+
+    return handler
+
+
+async def test_the_default_query_instruction_is_the_paper_one():
+    sent: list[list[str]] = []
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(_echo_handler(sent))) as client:
+        embedder = VllmEmbedder(base_url="http://x", model="m", dimension=2, client=client)
+        await embedder.embed_query("hybrid retrieval")
+
+    assert sent[0][0] == f"{PAPER_QUERY_INSTRUCTION}hybrid retrieval"
+
+
+async def test_a_supplied_instruction_replaces_the_paper_prefix():
+    sent: list[list[str]] = []
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(_echo_handler(sent))) as client:
+        embedder = VllmEmbedder(
+            base_url="http://x",
+            model="m",
+            dimension=2,
+            client=client,
+            query_instruction=DESIGN_DOC_QUERY_INSTRUCTION,
+        )
+        await embedder.embed_query("how is the context map bounded")
+
+    assert sent[0][0].startswith("Instruct: Given a question about")
+    assert "scientific papers" not in sent[0][0]
+    assert sent[0][0].endswith("how is the context map bounded")
+
+
+async def test_documents_are_still_embedded_without_any_instruction():
+    """Only the query side is prefixed, so no stored vector is affected by the choice."""
+    sent: list[list[str]] = []
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(_echo_handler(sent))) as client:
+        embedder = VllmEmbedder(
+            base_url="http://x",
+            model="m",
+            dimension=2,
+            client=client,
+            query_instruction=DESIGN_DOC_QUERY_INSTRUCTION,
+        )
+        await embedder.embed_documents(["raw passage"])
+
+    assert sent[0] == ["raw passage"]
