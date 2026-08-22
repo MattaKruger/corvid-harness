@@ -18,6 +18,8 @@ What it carries today (what exists in ``Deps``):
   unblocks the deferred ``delegate_task`` memory write.
 - ``retrieval`` — the arXiv corpus :class:`RetrievalService`, so ``search_papers`` stays a
   formatting adapter over a service that runs equally well with no agent present.
+- ``doc_retrieval`` — the design-doc :class:`RetrievalService`, which makes ``search_docs``
+  a formatting adapter the same way, over the same service class and a different corpus.
 - ``run_id``, ``skill_name``, ``arguments`` — per-call identity + the validated kwargs.
 
 What it does NOT carry (unbuilt — returns with Feature 2 blackboard / Phase 2 caps):
@@ -63,6 +65,7 @@ class SkillContext:
     arguments: Mapping[str, Any]
     blackboard: SkillBlackboard
     retrieval: RetrievalService
+    doc_retrieval: RetrievalService
 
     @classmethod
     def from_run(
@@ -94,6 +97,7 @@ class SkillContext:
             arguments=arguments,
             blackboard=SkillBlackboard(deps.blackboard, perms),
             retrieval=deps.retrieval,
+            doc_retrieval=deps.doc_retrieval,
         )
 
 

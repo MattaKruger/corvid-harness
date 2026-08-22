@@ -549,6 +549,7 @@ def skill_ctx(tmp_path: Path):
         arguments={},
         blackboard=blackboard,
         retrieval=retrieval,
+        doc_retrieval=retrieval,
     )
 
     import asyncio

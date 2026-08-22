@@ -925,6 +925,7 @@ def _search_ctx(deps: Deps, retrieval, **arguments):
         arguments=arguments,
         blackboard=SkillBlackboard(deps.blackboard, perms),
         retrieval=retrieval,
+        doc_retrieval=retrieval,
     )
 
 
@@ -1167,6 +1168,7 @@ def _read_paper_ctx(deps: Deps, **arguments):
         arguments=arguments,
         blackboard=SkillBlackboard(deps.blackboard, SkillPermissions.from_mapping(None)),
         retrieval=deps.retrieval,
+        doc_retrieval=deps.doc_retrieval,
     )
 
 
@@ -1430,6 +1432,7 @@ def _paper_memory_ctx(deps, **arguments):
             deps.blackboard, SkillPermissions.from_mapping({"agent_memory": "read_write"})
         ),
         retrieval=deps.retrieval,
+        doc_retrieval=deps.doc_retrieval,
     )
 
 
@@ -1604,6 +1607,7 @@ def _remember_ctx(deps, **arguments):
             deps.blackboard, SkillPermissions.from_mapping({"agent_memory": "read_write"})
         ),
         retrieval=deps.retrieval,
+        doc_retrieval=deps.doc_retrieval,
     )
 
 
@@ -1650,3 +1654,39 @@ async def test_remember_query_reaches_the_ranking(tmp_path: Path):
     # And with no query the constraint leads, so the ordering above is the query's doing.
     listed = await execute(_remember_ctx(deps), {})
     assert listed.startswith("Currently held:\n- [constraint] never commit to main")
+
+
+# --- The design-doc retrieval seam ------------------------------------------
+
+
+def test_deps_carries_a_separate_design_doc_retrieval_service(tmp_path: Path):
+    deps = make_deps(tmp_path)
+
+    assert deps.doc_retrieval is not deps.retrieval
+    # Same model and width; the corpora differ, not the embedding contract.
+    assert deps.doc_retrieval.model_name == deps.retrieval.model_name
+
+
+def test_the_two_services_address_different_vespa_document_types(tmp_path: Path):
+    deps = make_deps(tmp_path)
+
+    paper_url = deps.retrieval.index._document_url("x")  # noqa: SLF001
+    doc_url = deps.doc_retrieval.index._document_url("x")  # noqa: SLF001
+
+    assert "/paper_chunk/" in paper_url
+    assert "/design_doc/" in doc_url
+
+
+def test_the_design_doc_embedder_uses_its_own_query_instruction(tmp_path: Path):
+    from deverino_v2.embeddings.vllm import (
+        DESIGN_DOC_QUERY_INSTRUCTION,
+        PAPER_QUERY_INSTRUCTION,
+    )
+
+    deps = make_deps(tmp_path)
+
+    assert deps.retrieval.embedder._query_instruction == PAPER_QUERY_INSTRUCTION  # noqa: SLF001
+    assert (
+        deps.doc_retrieval.embedder._query_instruction  # noqa: SLF001
+        == DESIGN_DOC_QUERY_INSTRUCTION
+    )

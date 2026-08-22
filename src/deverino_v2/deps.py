@@ -23,6 +23,7 @@ if TYPE_CHECKING:
     from .prompts import ToolPolicy
     from .retrieval import RetrievalService
     from .skills import SkillRegistry
+    from .vespa.models import DocResult, PaperResult
 
 
 @dataclass(frozen=True, slots=True)
@@ -46,7 +47,8 @@ class Deps:
     skills: SkillRegistry
     blackboard: Blackboard
     context_map: ContextMap
-    retrieval: RetrievalService
+    retrieval: RetrievalService[PaperResult]
+    doc_retrieval: RetrievalService[DocResult]
 
 
 def make_deps(workspace: Path, *, event_store: EventStore | None = None) -> Deps:
@@ -66,10 +68,11 @@ def make_deps(workspace: Path, *, event_store: EventStore | None = None) -> Deps
     from .context_map import ContextMap  # noqa: PLC0415
     from .control import RunControl  # noqa: PLC0415
     from .embeddings import VllmEmbedder  # noqa: PLC0415
+    from .embeddings.vllm import DESIGN_DOC_QUERY_INSTRUCTION  # noqa: PLC0415
     from .prompts import ToolPolicy  # noqa: PLC0415
     from .retrieval import RetrievalService  # noqa: PLC0415
     from .skills import SkillRegistry  # noqa: PLC0415
-    from .vespa import HttpVespaIndex  # noqa: PLC0415
+    from .vespa import DESIGN_DOCS, HttpVespaIndex  # noqa: PLC0415
 
     if event_store is not None:
         store = event_store
@@ -107,6 +110,18 @@ def make_deps(workspace: Path, *, event_store: EventStore | None = None) -> Deps
         ),
         HttpVespaIndex(settings.vespa_url),
     )
+    # A second service over the same server and the same model. Two instances rather than one
+    # because Qwen3-Embedding is instruction-aware and the query task differs by corpus; the
+    # document side is raw text either way, so no stored vector is affected.
+    doc_retrieval = RetrievalService(
+        VllmEmbedder(
+            base_url=settings.vllm_base_url,
+            model=settings.embedding_model,
+            dimension=settings.embedding_dimension,
+            query_instruction=DESIGN_DOC_QUERY_INSTRUCTION,
+        ),
+        HttpVespaIndex(settings.vespa_url, corpus=DESIGN_DOCS),
+    )
     bus.subscribe(state.apply)
     bus.subscribe(run_control.apply)
     bus.subscribe(context_map.apply)
@@ -120,6 +135,7 @@ def make_deps(workspace: Path, *, event_store: EventStore | None = None) -> Deps
         blackboard=blackboard,
         context_map=context_map,
         retrieval=retrieval,
+        doc_retrieval=doc_retrieval,
     )
 
 
