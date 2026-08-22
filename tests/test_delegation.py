@@ -10,14 +10,18 @@ from pydantic_ai import (
     Agent,
     CancellationToken,
     ModelResponse,
+    RunContext,
     TextPart,
     Tool,
     ToolCallPart,
 )
+from pydantic_ai.exceptions import ModelRetry
 from pydantic_ai.messages import ToolReturnPart
 from pydantic_ai.models.function import FunctionModel
-from pydantic_ai.usage import RequestUsage
+from pydantic_ai.usage import RequestUsage, RunUsage
+from pydantic_ai_harness.filesystem import FileSystem
 
+from deverino_v2.delegation import read_only_repo
 from deverino_v2.skills import delegation
 from deverino_v2.skills.delegated_repo import build_repo_read_tools
 from deverino_v2.skills.delegation import (
@@ -254,7 +258,7 @@ def test_repo_tool_inventory_is_exact_and_timed_out():
 
 async def test_repo_tool_schemas_expose_the_documented_read_contracts(tmp_path: Path):
     """Changing tool argument names or defaults would break delegated tool calls."""
-    from typing import cast, Any
+    from typing import Any
 
     schemas: dict[str, Any] = {}
 
@@ -807,3 +811,38 @@ async def test_failure_logging_uses_only_safe_metadata(
     assert record.parent_run_id == "parent-1"  # type: ignore
     assert record.child_run_id != record.parent_run_id  # type: ignore
     assert {"objective", "context"}.isdisjoint(record.__dict__)
+
+
+# ---------------------------------------------------------------------------
+# The read-only repository profile (docs/20260822-delegation-on-harness-subagents.md)
+# ---------------------------------------------------------------------------
+
+
+def _run_context() -> RunContext[object]:
+    """A minimal context; `FilteredToolset` only needs one to resolve tool definitions."""
+    return RunContext(deps=object(), model=FunctionModel(lambda _m, _i: ModelResponse(parts=[])), usage=RunUsage())
+
+
+async def test_a_delegate_holds_only_the_read_half_of_the_filesystem():
+    tools = await read_only_repo(Path.cwd()).get_tools(_run_context())
+
+    assert set(tools) == {"read_file", "list_directory", "search_files", "find_files", "file_info"}
+
+
+async def test_no_delegate_tool_can_reach_the_parent_deps():
+    """`SubAgents` forwards `Deps`; a tool that cannot take a `RunContext` cannot read it."""
+    toolset = FileSystem(root_dir=Path.cwd()).get_toolset()
+
+    assert all(not tool.takes_ctx for tool in toolset.tools.values())
+
+
+async def test_a_denied_secret_is_unreadable_but_a_merely_protected_one_is_not(tmp_path: Path):
+    """`protected_patterns` gates writes only, so the deny list is what hides a secret."""
+    (tmp_path / ".env").write_text("AZURE_OPENAI_API_KEY=live\n", encoding="utf-8")
+
+    denied = FileSystem(root_dir=tmp_path, denied_patterns=[".env"]).get_toolset()
+    with pytest.raises(ModelRetry, match="denied by pattern"):
+        await denied.read_file(".env")
+
+    protected_only = FileSystem(root_dir=tmp_path).get_toolset()
+    assert "AZURE_OPENAI_API_KEY" in await protected_only.read_file(".env")
