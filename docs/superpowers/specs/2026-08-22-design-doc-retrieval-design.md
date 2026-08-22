@@ -1,7 +1,7 @@
 # Design-Doc Retrieval: the `docs/` corpus through the arXiv pipeline
 
 **Date:** 2026-08-22
-**Status:** Design approved, not implemented
+**Status:** Phase 1 landed 2026-08-22 (branch `design-doc-retrieval`). Phase 2 not started.
 **Scope:** Phase 1 (working retrieval) and Phase 2 (evaluation), specified separately
 **Supersedes:** nothing
 
@@ -357,3 +357,48 @@ turn where the agent answers a design question by calling `search_docs`.
 **Phase 2 — measurement.** `CorpusSpec` through `retrieval_evaluation`, the
 `RankedPaper`/`paper_count` rename, 20 labelled document queries, and the first real
 BM25-versus-dense-versus-hybrid number this harness has produced.
+
+
+## Phase 1 as landed
+
+Implemented on branch `design-doc-retrieval` against the plan in
+`docs/superpowers/plans/2026-08-22-design-doc-retrieval.md`. Verified against live Vespa
+(1089 paper chunks untouched, 1220 design-doc chunks fed) and a live vLLM serving
+`mlx-community/Qwen3-Embedding-0.6B-8bit` at 1024 dimensions.
+
+Four things this document got wrong, corrected in the implementation:
+
+1. **`split_sections` was already the markdown parser.** `parsing.py:52` splits markdown into
+   nested heading paths, because `pymupdf4llm` emits markdown. It gained `min_chars` and
+   `exclude` parameters instead of a second parser existing. `documents/markdown.py` was never
+   written.
+2. **The embedder cannot be shared.** `VllmEmbedder`'s query instruction names the retrieval
+   task and Qwen3-Embedding is instruction-aware, so the two corpora need two instances.
+3. **Supersession from cluster position was wrong** and is now read from a document's own
+   header declaration, with fenced code blocks stripped first. This document quotes the
+   convention as an example, and without the strip it flagged itself as superseded.
+4. **`doc_id` cannot be the filename stem.** `superpowers/plans/` and `superpowers/specs/`
+   each hold `2026-08-20-context-map-eval-dataset.md`; keyed on the stem they shared one Vespa
+   document id and one silently overwrote the other. `doc_id` is now the path under the docs
+   root with `/` replaced by `--`.
+
+Two defects surfaced only by feeding the real corpus:
+
+* One chunk carried an ANSI escape (`0x1B`) from a document that pasted terminal output.
+  Vespa rejects it as "Could not parse field 'chunk_text' of type string", naming neither the
+  document nor the character. `documents/chunking.py` still has the narrower
+  `U+FFFE`/`U+FFFF`-only guard on the paper path, which is a latent instance of the same bug.
+* `rel_path` was absolute, writing the ingesting machine's home directory into the index. The
+  existing test passed only because it used a relative root.
+
+Corrected expectation: **1220 chunks from 69 documents**, not the 350-450 estimated. `min_chars=1`
+keeps every heading-delimited section, and these documents are heavily sectioned. The index is
+still trivial at that size.
+
+Measured behaviour, no qrels yet, so this is inspection rather than evaluation. On
+"why is there only one agent-construction path" hybrid returns `docs/20260809-control-plane.md`
+carrying the sentence "One agent-construction path, one control flow". On `EventBus.publish`
+bm25 returns `docs/diagrams.md` §"Event-Sourced Spine — the single write path". Lineage:
+`topic_slug="context-map"` clusters eight documents and `include_superseded=False` drops exactly
+`20260820-context-map-fifo-evidence-cap-followup`. The 0.4/0.6 hybrid weights remain unmeasured
+guesses inherited from `paper_chunk.sd`.
