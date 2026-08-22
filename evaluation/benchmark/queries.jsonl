@@ -1,0 +1,20 @@
+{"query_id":"rank-profile-comparison","text":"methods for comparing lexical, dense, and hybrid retrieval when queries paraphrase the target concept"}
+{"query_id":"query-embedding-adaptation","text":"how can query embedding adaptation use ranking rewards without updating the document index"}
+{"query_id":"rag-stopping","text":"how should a RAG system decide when enough evidence has been retrieved"}
+{"query_id":"multihop-evidence","text":"approaches for multi-hop evidence retrieval when the missing relation becomes apparent after initial retrieval"}
+{"query_id":"rag-poison-detection","text":"methods for detecting poisoned documents in a RAG corpus without trusted references"}
+{"query_id":"vector-database-evaluation","text":"benchmarks that measure quality, latency, throughput, and resource cost of vector database systems"}
+{"query_id":"literature-discovery","text":"human-in-the-loop systems for scientific literature discovery and paper summarization"}
+{"query_id":"scientific-reliability","text":"frameworks for evaluating reliability of LLM scientific reasoning against retracted or pseudoscientific papers"}
+{"query_id":"entropy-answer-selection","text":"how can RAG systems select answers using uncertainty or entropy without gold answers"}
+{"query_id":"multimodal-hard-negatives","text":"methods for testing whether frontier LLM embeddings handle hard-negative multimodal retrieval"}
+{"query_id":"clinical-rag","text":"retrieval systems for answering health queries in local clinical contexts"}
+{"query_id":"structured-document-querying","text":"methods to improve structured query accuracy over unstructured documents"}
+{"query_id":"agent-memory-cost","text":"memory system benchmarks that balance long conversation answer quality and serving cost"}
+{"query_id":"evidence-synthesis","text":"task-level frameworks for LLM evidence synthesis across heterogeneous sources"}
+{"query_id":"conversational-seeking","text":"how personality influences conversational information seeking behavior"}
+{"query_id":"generative-embedding-retrieval","text":"dense retrieval methods that bridge natural language reasoning and relevance criteria"}
+{"query_id":"crosslingual-government-retrieval","text":"embedding methods for multilingual government information retrieval in Sinhala and Tamil"}
+{"query_id":"rare-disorder-retrieval","text":"retrieval methods for rare genetic disorder prioritization from facial phenotypes"}
+{"query_id":"patent-matching","text":"approaches to patent matching with self-knowledge retrieval"}
+{"query_id":"text-to-sql-schema-evidence","text":"how can LLMs retrieve text-to-SQL schema evidence and correct structured generation errors"}

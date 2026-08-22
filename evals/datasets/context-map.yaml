@@ -16,19 +16,16 @@ cases:
     evaluators:
       - NoObservationWithKey:
           key: db-dispute-transaction-id
+          kind: dispute
       - HasObservation:
           kind: schema
 
-  # Expected to currently FAIL: the resolving evidence below is evidence item 60 of 60,
-  # past the _MAX_EVIDENCE_EVENTS=50 cap in ContextMap._select_evidence (context_map.py:183).
-  # It is not selected by this call, so the stale dispute below is still present after this
-  # one refresh() (this eval case drives exactly one refresh() call, via
-  # make_context_map_eval_task). That demonstrates one-refresh-cycle deferral, not permanent
-  # unreachability: the seeded stale dispute isn't gone forever, it just isn't reached inside
-  # this single call's evidence window. See
-  # docs/20260820-context-map-fifo-evidence-cap-followup.md for the fuller analysis. Do not
-  # "fix" this case by shrinking the evidence list — the point is to keep the regression
-  # visible.
+
+  # The resolving evidence below is evidence item 60 of 60, past the _MAX_EVIDENCE_EVENTS=50
+  # cap in ContextMap._select_evidence. It is processed by the second of refresh()'s maximum
+  # four successful FIFO batches. Do not shrink this list: it exercises capped-batch resumption
+  # without relying on model-written summaries to trigger a rendering budget outcome.
+
   - name: backlog-exceeds-selection-cap
     inputs:
       prior_observations:
@@ -222,6 +219,10 @@ cases:
     evaluators:
       - NoObservationWithKey:
           key: db-dispute-transaction-id
+          kind: dispute
+      - HasObservation:
+          kind: schema
+
 
   - name: kind-classification-is-legible
     inputs:
@@ -242,36 +243,3 @@ cases:
       - HasObservation:
           kind: insight
 
-  - name: budget-pressure-keeps-high-priority
-    inputs:
-      # 30 keeps the dispute observation alone (cost 22) but excludes the pair (22+20=42),
-      # verified in Task 6's deterministic contract test against a scripted Distiller response's
-      # exact rendered strings. That rendered cost depends on the observation's key and summary
-      # text as the MODEL chooses to write them, not on the evidence text below (the evidence is
-      # only the Distiller's input); if the scripted response in the contract test changes,
-      # recompute via _render_observation before changing this budget.
-      #
-      # Known limitation for live-provider runs: this case's reliability depends on the model
-      # producing a reasonably concise summary for the dispute observation (well under ~76 usable
-      # characters at this budget — ContextObservation.summary allows up to 800 chars). If a live
-      # run of this case fails, check whether the dispute observation was dropped entirely (budget
-      # starvation, not a priority-ordering bug) before treating it as a regression. No fixed
-      # budget can guarantee this against unbounded real-model verbosity — this is an accepted
-      # limitation, not something to "fix" with a different magic number. The deterministic
-      # contract test in tests/test_evals.py pins the exact costs and isn't affected by this.
-      token_budget: 30
-      evidence:
-        - type: state_appended
-          section: decisions
-          text: >
-            Disputed: whether the retry backoff should be exponential or fixed-interval —
-            docs/retry-policy.md says exponential, the current code in retry.py uses a
-            fixed 5 second interval, and nobody has reconciled the two.
-        - type: fact_set
-          key: default-timeout-seconds
-          value: "The default request timeout constant is 30 seconds, set in config.py."
-    evaluators:
-      - HasObservation:
-          kind: dispute
-      - NoObservationWithKey:
-          kind: constant

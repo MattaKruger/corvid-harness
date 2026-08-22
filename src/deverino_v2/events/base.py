@@ -97,10 +97,17 @@ class ToolReturned(BaseEvent):
     type: Literal["tool_returned"] = "tool_returned"
     tool_name: str
     result: str = ""
-    # ``True`` when the call was refused by policy (dedup/budget ``ToolFailed``) or otherwise
-    # did not execute the tool handler. The control-plane circuit breaker derives its
-    # consecutive-failure count from this flag (the log is the source of truth).
+    # ``True`` only when the tool handler failed or requested a model-visible retry.
     failed: bool = False
+
+
+@register_event
+class ToolRefused(BaseEvent):
+    """A policy decision made before the tool handler starts."""
+
+    type: Literal["tool_refused"] = "tool_refused"
+    tool_name: str
+    reason: str
 
 
 @register_event
@@ -325,6 +332,7 @@ __all__ = [
     "StateSection",
     "SummarySet",
     "ToolCalled",
+    "ToolRefused",
     "ToolReturned",
     "VespaFeedCompleted",
     "VespaFeedFailed",

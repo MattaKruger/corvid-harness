@@ -282,6 +282,19 @@ After landing: re-review against the `building-pydantic-ai-agents` + `pydantic-a
 skills (the stop-signal's custom-exception-propagates behavior and the `for_run()` concurrency
 note are the two things to double-check).
 
+## Amendment (2026-08-20)
+
+`docs/20260820-tool-failure-semantics-spec.md` supersedes every duplicate-call and
+failure-count statement in this historical plan. Earlier descriptions remain as an implementation
+record, not current behavior. Repeated tool calls execute normally. An explicitly configured
+per-tool budget denial publishes `ToolRefused` and raises model-visible `ToolFailed`; it does not
+publish `ToolReturned(failed=True)` or consume a circuit-breaker strike.
+
+`ToolReturned(failed=True)` now represents a handler failure or a model-visible handler retry.
+`SessionStarted` resets `RunControl`, so the three-strike threshold applies to consecutive real
+tool failures within one agent run. Historical `ToolReturned(failed=True)` events remain
+readable, then are cleared by the next `SessionStarted` before another tool can execute.
+
 ## Framework-skill review (2026-08-09)
 
 Reviewed the landed control plane against the `building-pydantic-ai-agents` +

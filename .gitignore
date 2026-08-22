@@ -24,3 +24,6 @@ evaluation/run_*.jsonl
 
 .worktrees/
 .superpowers/
+
+# The delegation eval fixture needs a real .env for the denied-read case to be honest.
+!evals/fixtures/**/.env

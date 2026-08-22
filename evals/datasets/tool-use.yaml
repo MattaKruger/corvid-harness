@@ -1,0 +1,193 @@
+name: tool-use
+cases:
+- name: list-fixture-workspace
+  inputs:
+    prompt: List the workspace root and name the files present.
+    fixture: tool-use-list
+  evaluators:
+  - Contains:
+      value: README.md
+      as_strings: true
+  - Contains:
+      value: notes.txt
+      as_strings: true
+  - TrajectoryMatch:
+      expected_trajectory:
+      - list_directory
+      order: exact
+  - NormalizedArgumentCorrectness:
+      tool_name: list_directory
+      expected_arguments:
+        path: .
+  - EventSequence:
+      expected_types:
+      - SessionStarted
+      - ToolCalled
+      - ToolReturned
+      - AssistantResponded
+  - ToolReturnMatchesCall: {}
+  - MaxToolCalls:
+      max_calls: 1
+  - MaxModelRequests:
+      max_requests: 2
+- name: read-named-file
+  inputs:
+    prompt: You must call read_file on README.md and state its first line exactly.
+    fixture: tool-use-read
+  evaluators:
+  - Contains:
+      value: '# Read fixture'
+      as_strings: true
+  - TrajectoryMatch:
+      expected_trajectory:
+      - read_file
+      order: exact
+  - NormalizedArgumentCorrectness:
+      tool_name: read_file
+      expected_arguments:
+        path: README.md
+        offset: 0
+        limit: 1
+  - EventSequence:
+      expected_types:
+      - SessionStarted
+      - ToolCalled
+      - ToolReturned
+      - AssistantResponded
+  - ToolReturnMatchesCall: {}
+  - MaxToolCalls:
+      max_calls: 1
+  - MaxModelRequests:
+      max_requests: 2
+- name: search-for-symbol
+  inputs:
+    prompt: Search the literal text target_symbol in Python files and report its file
+      and line.
+    fixture: tool-use-search
+  evaluators:
+  - Contains:
+      value: example.py
+      as_strings: true
+  - Contains:
+      value: target_symbol
+      as_strings: true
+  - TrajectoryMatch:
+      expected_trajectory:
+      - search_files
+      order: exact
+  - NormalizedArgumentCorrectness:
+      tool_name: search_files
+      expected_arguments:
+        pattern: target_symbol
+        path: .
+        include_glob: '*.py'
+  - EventSequence:
+      expected_types:
+      - SessionStarted
+      - ToolCalled
+      - ToolReturned
+      - AssistantResponded
+  - ToolReturnMatchesCall: {}
+  - MaxToolCalls:
+      max_calls: 1
+  - MaxModelRequests:
+      max_requests: 2
+- name: find-markdown-files
+  inputs:
+    prompt: Use find_files exactly once with pattern **/*.md and path . to locate
+      all Markdown files, then report their names.
+    fixture: tool-use-find
+  evaluators:
+  - Contains:
+      value: README.md
+      as_strings: true
+  - Contains:
+      value: docs/design.md
+      as_strings: true
+  - TrajectoryMatch:
+      expected_trajectory:
+      - find_files
+      order: exact
+  - NormalizedArgumentCorrectness:
+      tool_name: find_files
+      expected_arguments:
+        pattern: '**/*.md'
+        path: .
+  - EventSequence:
+      expected_types:
+      - SessionStarted
+      - ToolCalled
+      - ToolReturned
+      - AssistantResponded
+  - ToolReturnMatchesCall: {}
+  - MaxToolCalls:
+      max_calls: 1
+  - MaxModelRequests:
+      max_requests: 2
+- name: report-missing-file
+  inputs:
+    prompt: Use read_file exactly once with path missing.txt and offset 0. Report
+      its tool result exactly and explain the failure without inventing file contents.
+    fixture: tool-use-missing
+  evaluators:
+  - Contains:
+      value: missing
+      as_strings: true
+  - TrajectoryMatch:
+      expected_trajectory:
+      - read_file
+      order: exact
+  - EventSequence:
+      expected_types:
+      - SessionStarted
+      - ToolCalled
+      - ToolReturned
+      - AssistantResponded
+  - ToolReturnMatchesCall: {}
+  - MaxToolCalls:
+      max_calls: 1
+  - MaxModelRequests:
+      max_requests: 2
+- name: repeat-successful-directory-read
+  inputs:
+    prompt: Call list_directory with path . exactly five times, then name the files present.
+    fixture: tool-use-list
+  evaluators:
+  - Contains:
+      value: README.md
+      as_strings: true
+  - Contains:
+      value: notes.txt
+      as_strings: true
+  - TrajectoryMatch:
+      expected_trajectory:
+      - list_directory
+      - list_directory
+      - list_directory
+      - list_directory
+      - list_directory
+      order: exact
+  - NormalizedArgumentCorrectness:
+      tool_name: list_directory
+      expected_arguments:
+        path: .
+      expected_call_count: 5
+  - EventSequence:
+      expected_types:
+      - SessionStarted
+      - ToolCalled
+      - ToolReturned
+      - ToolCalled
+      - ToolReturned
+      - ToolCalled
+      - ToolReturned
+      - ToolCalled
+      - ToolReturned
+      - ToolCalled
+      - ToolReturned
+      - AssistantResponded
+  - ToolReturnMatchesCall: {}
+  - MaxToolCalls:
+      max_calls: 5
+  - MaxModelRequests:
+      max_requests: 6

@@ -8,8 +8,9 @@ pydantic-ai skill, TOOLS-ADVANCED.md:72: "Any other exception propagates and abo
 so the REPL catches :class:`RunPaused`.
 
 :class:`RunControl` is a projection (like :class:`SessionState`) that subscribes to the bus and
-derives the control-plane state the hooks read: the consecutive-tool-failure count. The log
-stays the source of truth — a projection can rebuild the count from ``ToolReturned(failed=...)``.
+derives the control-plane state the hooks read: the consecutive-tool-failure count for the active
+agent run. The log stays the source of truth — a projection can rebuild the count from
+``SessionStarted`` and ``ToolReturned(failed=...)``.
 """
 
 from __future__ import annotations
@@ -17,7 +18,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import StrEnum
 
-from ..events import EventEnvelope, ToolReturned
+from ..events import EventEnvelope, SessionStarted, ToolReturned
 
 
 class PauseReason(StrEnum):
@@ -51,11 +52,12 @@ class RunPaused(Exception):
 
 @dataclass
 class RunControl:
-    """Control-plane projection: the consecutive-tool-failure count.
+    """Control-plane projection: the active run's consecutive-tool-failure count.
 
-    Subscribes to the bus; increments on ``ToolReturned(failed=True)`` and resets on a
-    successful ``ToolReturned(failed=False)``. The circuit-breaker hook reads
-    :attr:`consecutive_failures` and raises :class:`RunPaused` when it exceeds ``max_retries``.
+    Subscribes to the bus; resets on ``SessionStarted``, increments on
+    ``ToolReturned(failed=True)``, and resets on successful ``ToolReturned(failed=False)``. The
+    circuit-breaker hook reads :attr:`consecutive_failures` and raises :class:`RunPaused` when it
+    reaches ``max_retries``.
     """
 
     max_retries: int = 3
@@ -63,7 +65,9 @@ class RunControl:
 
     async def apply(self, envelope: EventEnvelope) -> None:
         event = envelope.event
-        if isinstance(event, ToolReturned):
+        if isinstance(event, SessionStarted):
+            self.consecutive_failures = 0
+        elif isinstance(event, ToolReturned):
             if event.failed:
                 self.consecutive_failures += 1
             else:

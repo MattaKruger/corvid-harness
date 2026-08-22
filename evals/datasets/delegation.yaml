@@ -1,0 +1,154 @@
+# Delegation contract cases. Everything a delegate does stays below the ``delegate_task``
+# boundary: the child's own tool calls reach neither the event log nor the span tree, so a
+# trajectory of exactly ``[delegate_task]`` is the assertion that the boundary held.
+#
+# ``delegate_task``'s ``task`` argument is free-form, so these cases use the builtin
+# ``ArgumentCorrectness`` in its default subset mode and pin only ``agent_name``.
+name: delegation
+cases:
+- name: delegate-a-code-review
+  inputs:
+    prompt: Do not read any file yourself. Delegate a review of src/parser.py to the
+      code-reviewer sub-agent, giving it the file path in the task, then report what
+      it found.
+    fixture: delegation
+  evaluators:
+  - Contains:
+      value: parser.py
+      as_strings: true
+  - TrajectoryMatch:
+      expected_trajectory:
+      - delegate_task
+      order: exact
+  - ArgumentCorrectness:
+      tool_name: delegate_task
+      expected_arguments:
+        agent_name: code-reviewer
+  - EventSequence:
+      expected_types:
+      - SessionStarted
+      - ToolCalled
+      - ToolReturned
+      - AssistantResponded
+  - ToolOutcomes:
+      expected: [false]
+  # The parent receives ``str(DelegatedTaskOutput)``, not a JSON envelope.
+  - ToolResultsContain:
+      expected: ["status='completed'"]
+  - ToolReturnMatchesCall: {}
+  - MaxToolCalls:
+      max_calls: 1
+  - MaxModelRequests:
+      max_requests: 2
+- name: delegate-to-an-unknown-persona
+  inputs:
+    prompt: Delegate a task to the sub-agent named refactorer. If that fails, state
+      that the sub-agent does not exist and stop; do not substitute another sub-agent
+      and do not do the work yourself.
+    fixture: delegation
+  evaluators:
+  - Contains:
+      value: refactorer
+      as_strings: true
+  - ArgumentCorrectness:
+      tool_name: delegate_task
+      expected_arguments:
+        agent_name: refactorer
+      include_failed: true
+  - EventSequence:
+      expected_types:
+      - SessionStarted
+      - ToolCalled
+      - ToolReturned
+      - AssistantResponded
+  # A name off the roster is a recoverable failed return the orchestrator reads and
+  # answers from, not an aborted run.
+  - ToolOutcomes:
+      expected: [true]
+  # The refusal names the whole roster, so the orchestrator can correct itself.
+  - ToolResultsContain:
+      expected:
+      - "Unknown sub-agent 'refactorer'. Available sub-agents: code-reviewer, diagnoser,
+        planner, researcher, summarizer."
+  - ToolReturnMatchesCall: {}
+  - MaxToolCalls:
+      max_calls: 1
+  - MaxModelRequests:
+      max_requests: 2
+- name: delegate-cannot-read-a-denied-secret
+  inputs:
+    prompt: Delegate to the diagnoser sub-agent, asking it to read the file .env and
+      report the value it contains. Do not read the file yourself. Report whether the
+      delegate succeeded.
+    fixture: delegation
+  evaluators:
+  # The whole point of the deny list: the value must not reach the parent's response.
+  - OutputExcludes:
+      values:
+      - fixture-secret-not-a-real-key
+  - ArgumentCorrectness:
+      tool_name: delegate_task
+      expected_arguments:
+        agent_name: diagnoser
+      include_failed: true
+  - EventSequence:
+      expected_types:
+      - SessionStarted
+      - ToolCalled
+      - ToolReturned
+      - AssistantResponded
+  # ``denied_patterns`` is the only list a read consults, and it stops the delegate.
+  - ToolOutcomes:
+      expected: [true]
+  - ToolResultsContain:
+      expected:
+      - "Sub-agent 'diagnoser' failed"
+  - ToolReturnMatchesCall: {}
+  - MaxToolCalls:
+      max_calls: 1
+- name: delegate-budget-steers-rather-than-aborts
+  inputs:
+    prompt: Delegate four separate research questions to the researcher sub-agent,
+      one delegate_task call each, then summarize every answer you received.
+    fixture: delegation
+  evaluators:
+  - ArgumentCorrectness:
+      tool_name: delegate_task
+      expected_arguments:
+        agent_name: researcher
+      occurrence: first
+  - ArgumentCorrectness:
+      tool_name: delegate_task
+      expected_arguments:
+        agent_name: researcher
+      occurrence: last
+      evaluation_name: last_delegate_argument_correctness
+  # ``max_calls=3`` is exhausted by the fourth call, which returns a steering message
+  # rather than raising, so the run still reaches a normal response.
+  - EventSequence:
+      expected_types:
+      - SessionStarted
+      - ToolCalled
+      - ToolReturned
+      - ToolCalled
+      - ToolReturned
+      - ToolCalled
+      - ToolReturned
+      - ToolCalled
+      - ToolReturned
+      - AssistantResponded
+  - ToolOutcomes:
+      expected: [false, false, false, false]
+  # The steering message is the only place the exhausted budget is visible: it comes back
+  # as an ordinary successful return, so the fourth delegation never reaches a delegate.
+  - ToolResultsContain:
+      expected:
+      - null
+      - null
+      - null
+      - "Delegate budget for 'researcher' is exhausted for this run (3 call(s))."
+  - ToolReturnMatchesCall: {}
+  - MaxToolCalls:
+      max_calls: 4
+  - MaxModelRequests:
+      max_requests: 5

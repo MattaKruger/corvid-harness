@@ -26,6 +26,7 @@ from __future__ import annotations
 import asyncio
 import importlib.util
 import logging
+import sys
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
@@ -40,22 +41,28 @@ _log = logging.getLogger(__name__)
 
 
 def _import_skill_module(module_name: str, skill_dir: Path):
-    """Dynamically import a skill's ``skill.py`` from its directory.
+    """Dynamically import a skill entrypoint with its directory as a package.
 
-    Each skill lives in its own dir (``<name>/SKILL.md`` + ``<name>/skill.py``); we import
-    by file path so the skill need not be on ``sys.path``. The module is registered under a
-    unique dotted name so two skills with the same ``skill.py`` filename don't collide.
+    Skills live in their own directories and may import sibling helper modules. The
+    synthetic package name keeps equal entrypoint filenames from colliding without
+    requiring the skill directory on ``sys.path``.
     """
     path = skill_dir / f"{module_name}.py"
     if not path.is_file():
         raise FileNotFoundError(f"skill entrypoint module {module_name!r} not found at {path}")
+    package_name = f"deverino_skill_{skill_dir.name}_{module_name}"
     spec = importlib.util.spec_from_file_location(
-        f"deverino_skill_{skill_dir.name}_{module_name}", path
+        package_name, path, submodule_search_locations=[str(skill_dir)]
     )
     if spec is None or spec.loader is None:
         raise ImportError(f"could not build a module spec for {path}")
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    sys.modules[package_name] = module
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
+        del sys.modules[package_name]
+        raise
     return module
 
 

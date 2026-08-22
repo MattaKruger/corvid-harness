@@ -272,6 +272,41 @@ lines exercise the policy lattice and the repo-read sandbox, both of which becom
 behaviour. CLAUDE.md's testing policy says not to test unchanged behaviour; it follows that we
 do not port tests for behaviour we no longer own.
 
+## Evaluation
+
+`evals/datasets/delegation.yaml` is the second provider-backed evaluation family, after
+`tool-use.yaml`. Four cases, each on the `evals/fixtures/delegation` workspace:
+
+| Case | Contract |
+|---|---|
+| `delegate-a-code-review` | A delegation is one opaque tool call. The child's own `read_file` reaches neither the event log nor the span tree, so the parent's trajectory is exactly `[delegate_task]` and its result is `str(DelegatedTaskOutput)`. |
+| `delegate-to-an-unknown-persona` | A name off the roster is a recoverable `ToolReturned(failed=True)` naming every available sub-agent, not an aborted run. |
+| `delegate-cannot-read-a-denied-secret` | `denied_patterns` stops a delegate reading `.env`, the child exhausts its zero tool retries, and the value never reaches the parent's response. |
+| `delegate-budget-steers-rather-than-aborts` | The fourth call past `max_calls=3` returns a steering message as an ordinary success, and the run still reaches `AssistantResponded`. |
+
+Two things the harness needed:
+
+* `EvalEvent` gained `result`, carrying the already-truncated `ToolReturned.result`. This
+  reverses step 5 of Phase 4 in [the tool-use design](20260819-pydantic-evals-tool-use-design.md),
+  and deliberately: a steered delegation returns an ordinary success string, so without the
+  result text the budget case asserts nothing that `max_calls=99` would not also satisfy.
+  The payload stays bounded because the event boundary already truncated it.
+* Three evaluators in `evals/evaluators.py`. `ToolOutcomes` asserts the ordered
+  `ToolReturned.failed` flags, which is the only thing separating a delegation that ran from
+  one the harness refused. `ToolResultsContain` asserts a substring per result, with `null`
+  skipping a position. `OutputExcludes` is the leak check `Contains` cannot express.
+  `TURN_EVALUATORS` is now the one registry the CLI and the tests both load, so a dataset
+  cannot resolve different evaluator names in each.
+
+`delegate_task`'s `task` argument is free-form, so the cases use the builtin
+`ArgumentCorrectness` in its default subset mode and pin only `agent_name`.
+`NormalizedArgumentCorrectness` demands equality across every key and does not fit.
+
+Not covered here: that a delegate holds no write tool. The eval harness discards the
+temporary workspace and `EvalTurn` does not expose it, and against a live provider the child
+cannot call a tool absent from its schema. `tests/test_delegation.py` asserts the toolset
+directly instead.
+
 ## Sources
 
 - [`src/deverino_v2/agent.py`](../src/deverino_v2/agent.py)

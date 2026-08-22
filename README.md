@@ -155,12 +155,21 @@ Use `--repeat N` for repeated provider-backed runs when checking trajectory vari
 uv run deverino-eval evals/datasets/tool-use.yaml --provider azure --repeat 3
 ```
 
+The delegation dataset covers the second family, sub-agent behaviour: that a delegation is
+one opaque `delegate_task` call, that an unknown persona and a denied read come back as
+recoverable failed returns, and that an exhausted per-delegate budget steers the orchestrator
+instead of aborting the run:
+
+```bash
+uv run deverino-eval evals/datasets/delegation.yaml --provider azure
+```
+
 These commands require credentials for the selected provider. Provider unavailability is an
-environment failure, not a passing evaluation. The dataset's trajectory, argument, event,
+environment failure, not a passing evaluation. The datasets' trajectory, argument, event,
 and budget assertions are hard contracts; response `Contains` assertions require evidence
 without requiring an exact response wording. The existing `evals/datasets/agent-turns.yaml`
-remains a small compatibility smoke dataset, while `tool-use.yaml` is the multi-case contract
-suite.
+remains a small compatibility smoke dataset, while `tool-use.yaml` and `delegation.yaml` are
+the multi-case contract suites.
 
 `PROVIDER` selects the model backend, and the active provider's model is built in
 `agent.py` (`azure_model()` / `anthropic_model()` / `default_model()`):

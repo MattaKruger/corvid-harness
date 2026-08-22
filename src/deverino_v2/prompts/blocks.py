@@ -7,7 +7,7 @@ ordered, conditional composition of a system prompt. The ceremony cut: the DSL.
 Two shapes map directly onto pydantic-ai's own static/dynamic split:
 
 - :class:`StaticBlock`  — text known at agent-build time. Registered as a non-dynamic
-  ``@system_prompt`` function (evaluated once, not re-evaluated each turn).
+ ``@system_prompt`` function (evaluated once, not re-evaluated each turn).
 - :class:`DynamicBlock` — ``render(ctx) -> str`` evaluated per run with ``RunContext[Deps]``,
   registered with ``dynamic=True``. Returning ``""`` would still emit an empty part, so
   a conditional block is simply *not registered* until its data source exists (see the
@@ -39,19 +39,18 @@ def soul_text() -> str:
 
 TOOL_POLICY = """## Tool Result Policy
 - Successful tool calls return result content directly as plain text.
-- Failed tool calls are surfaced to you as failed-tool results; do not retry the same call \
-with the same arguments. Adapt your approach instead.
-- If a tool returns JSON with `orchestrator_action_required: true`, stop and surface the \
-content to the user unchanged.
-- Do not make the same tool call with the same arguments more than once.
+- Re-run a tool when state may have changed or prior output is insufficient. After a tool error,
+  change arguments or choose another tool unless the error indicates a transient condition.
+- If a tool returns JSON with `orchestrator_action_required: true`, stop and surface the content
+  to the user unchanged.
 """
 
 TOOL_BUDGET = """## Tool Budget
-- Duplicate tool calls (same tool + same arguments) within a run are refused by the harness.
 - Per-tool per-run call limits are enforced by the harness when configured.
 - Overall run limits — max model-request rounds, max tool calls, max total tokens — are
   enforced by the harness. When a limit is hit the run stops; do not assume more rounds.
-- When a call is refused you see a failed-tool result; adapt your approach instead of repeating.
+- When a per-tool call limit refuses a call you see a failed-tool result; follow the refusal
+  reason before attempting another call.
 """
 
 TRUNCATION_POLICY = """## History Policy

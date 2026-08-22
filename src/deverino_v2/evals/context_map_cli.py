@@ -25,6 +25,12 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("dataset", type=Path)
     parser.add_argument("--provider", default=settings.provider)
     parser.add_argument("--repeat", type=int, default=1)
+    parser.add_argument("--pipeline", choices=["monolithic", "cartographer"])
+    parser.add_argument(
+        "--show-error-stacktrace",
+        action="store_true",
+        help="Print chained stacktraces for failed evaluation cases.",
+    )
     return parser
 
 
@@ -45,15 +51,26 @@ def run(argv: Sequence[str] | None = None) -> int:
     dataset = Dataset[ContextMapEvalInput, ContextMapEvalTurn, None].from_file(
         args.dataset, custom_evaluator_types=[HasObservation, NoObservationWithKey]
     )
+    task = make_context_map_eval_task(args.provider)
+
+    async def evaluate_case(inputs: ContextMapEvalInput) -> ContextMapEvalTurn:
+        if args.pipeline is not None:
+            inputs = inputs.model_copy(update={"pipeline": args.pipeline})
+        return await task(inputs)
+
     report = asyncio.run(
         dataset.evaluate(
-            make_context_map_eval_task(args.provider),
+            evaluate_case,
             max_concurrency=1,
             repeat=args.repeat,
             progress=True,
         )
     )
-    report.print(include_reasons=True, include_output=True)
+    report.print(
+        include_reasons=True,
+        include_output=True,
+        include_error_stacktrace=args.show_error_stacktrace,
+    )
     return 0 if _report_passed(report) else 1
 
 

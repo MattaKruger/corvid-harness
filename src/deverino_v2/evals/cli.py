@@ -11,7 +11,7 @@ from pydantic_evals import Dataset
 
 from ..agent import configured_providers
 from ..config import settings
-from .evaluators import EventSequence, NormalizedArgumentCorrectness, ToolReturnMatchesCall
+from .evaluators import TURN_EVALUATORS
 from .models import EvalInput, EvalTurn
 from .runner import configure_tracing, make_eval_task
 
@@ -47,11 +47,7 @@ def run(argv: Sequence[str] | None = None) -> int:
 
     configure_tracing()
     dataset = Dataset[EvalInput, EvalTurn, None].from_file(
-        args.dataset, custom_evaluator_types=[
-            EventSequence,
-            NormalizedArgumentCorrectness,
-            ToolReturnMatchesCall,
-        ]
+        args.dataset, custom_evaluator_types=TURN_EVALUATORS
     )
     report = asyncio.run(
         dataset.evaluate(

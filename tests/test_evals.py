@@ -28,10 +28,14 @@ from deverino_v2.evals.context_map_models import (
 )
 from deverino_v2.evals.context_map_runner import make_context_map_eval_task
 from deverino_v2.evals.evaluators import (
+    TURN_EVALUATORS,
     EventSequence,
     HasObservation,
     NoObservationWithKey,
     NormalizedArgumentCorrectness,
+    OutputExcludes,
+    ToolOutcomes,
+    ToolResultsContain,
     ToolReturnMatchesCall,
 )
 from deverino_v2.evals.models import EvalEvent, EvalInput, EvalTurn
@@ -87,6 +91,37 @@ def test_tool_return_matches_call_accepts_ordered_pairs():
     )
 
     assert report.cases[0].assertions["tool_return_matches_call"].value is True
+
+
+def test_normalized_argument_correctness_accepts_repeated_matching_calls():
+    """Every repeated call must preserve the expected effective arguments."""
+    dataset = Dataset[EvalInput, EvalTurn, None](
+        name="repeated-normalized-arguments",
+        cases=[
+            Case(
+                name="five-identical-directory-reads",
+                inputs=EvalInput(prompt="list files"),
+                evaluators=(
+                    NormalizedArgumentCorrectness(
+                        "list_directory", {"path": "."}, expected_call_count=5
+                    ),
+                ),
+            )
+        ],
+    )
+
+    report = dataset.evaluate_sync(
+        lambda _input: EvalTurn(
+            output="done",
+            events=[
+                EvalEvent(type="ToolCalled", tool_name="list_directory", arguments={"path": "."})
+                for _ in range(5)
+            ],
+        ),
+        progress=False,
+    )
+
+    assert report.cases[0].assertions["normalized_argument_correctness"].value is True
 
 
 def test_event_sequence_explains_event_order_mismatch():
@@ -176,6 +211,42 @@ async def test_eval_task_scores_response_trajectory_arguments_events_and_budgets
     assert case.output.output == "README.md is present"
     assert all(result.value is True for result in case.assertions.values())
     assert case.scores["TrajectoryMatch"].value == 1.0
+    call = next(event for event in case.output.events if event.type == "ToolCalled")
+    assert call.arguments == {"path": "."}
+
+
+async def test_eval_task_preserves_large_tool_arguments(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Evaluation projections keep tool arguments valid JSON at their full size."""
+    configure_tracing()
+    fixture = tmp_path / "fixtures" / "workspace"
+    fixture.mkdir(parents=True)
+    (fixture / "example.py").write_text("value = 1\n", encoding="utf-8")
+    pattern = "x" * 2_100
+    responses = iter(
+        [
+            ModelResponse(
+                parts=[
+                    ToolCallPart(tool_name="search_files", args={"pattern": pattern, "path": "."})
+                ]
+            ),
+            ModelResponse(parts=[TextPart(content="no match")]),
+        ]
+    )
+    monkeypatch.setattr(
+        "deverino_v2.evals.runner.build_model",
+        lambda _provider: FunctionModel(lambda _messages, _info: next(responses)),
+    )
+
+    turn = await make_eval_task("azure", tmp_path / "fixtures")(
+        EvalInput(prompt="search", fixture="workspace")
+    )
+
+    call = next(event for event in turn.events if event.type == "ToolCalled")
+    assert call.arguments is not None
+    assert call.arguments["pattern"] == pattern
+    assert call.arguments["path"] == "."
 
 
 async def test_tool_use_dataset_passes_with_scripted_function_model(
@@ -184,42 +255,68 @@ async def test_tool_use_dataset_passes_with_scripted_function_model(
     configure_tracing()
     fixtures_root = Path(__file__).parents[1] / "evals" / "fixtures"
     responses_by_prompt = {
-        "List the workspace root and name the files present.": (
-            "list_directory",
-            {"path": "."},
-            "README.md and notes.txt are present.",
-        ),
-        "You must call read_file on README.md and state its first line exactly.": (
-            "read_file",
-            {"path": "README.md", "offset": 0, "limit": 1},
-            "# Read fixture",
-        ),
-        "Search the literal text target_symbol in Python files and report its file and line.": (
-            "search_files",
-            {"pattern": "target_symbol", "path": ".", "include_glob": "*.py"},
-            "target_symbol is defined in example.py on line 1.",
-        ),
-        "Use find_files exactly once with pattern **/*.md and path . to locate all Markdown files, then report their names.": (
-            "find_files",
-            {"pattern": "**/*.md", "path": "."},
-            "README.md and docs/design.md are Markdown files.",
-        ),
-        "Use read_file exactly once with path missing.txt and offset 0. Report its tool result exactly and explain the failure without inventing file contents.": (
-            "read_file",
-            {"path": "missing.txt", "offset": 0},
-            "missing.txt is missing and has no contents to report.",
-        ),
+        "List the workspace root and name the files present.": [
+            ModelResponse(parts=[ToolCallPart(tool_name="list_directory", args={"path": "."})]),
+            ModelResponse(parts=[TextPart(content="README.md and notes.txt are present.")]),
+        ],
+        "You must call read_file on README.md and state its first line exactly.": [
+            ModelResponse(
+                parts=[
+                    ToolCallPart(
+                        tool_name="read_file", args={"path": "README.md", "offset": 0, "limit": 1}
+                    )
+                ]
+            ),
+            ModelResponse(parts=[TextPart(content="# Read fixture")]),
+        ],
+        "Search the literal text target_symbol in Python files and report its file and line.": [
+            ModelResponse(
+                parts=[
+                    ToolCallPart(
+                        tool_name="search_files",
+                        args={"pattern": "target_symbol", "path": ".", "include_glob": "*.py"},
+                    )
+                ]
+            ),
+            ModelResponse(
+                parts=[TextPart(content="target_symbol is defined in example.py on line 1.")]
+            ),
+        ],
+        "Use find_files exactly once with pattern **/*.md and path . to locate all Markdown files, then report their names.": [
+            ModelResponse(
+                parts=[
+                    ToolCallPart(tool_name="find_files", args={"pattern": "**/*.md", "path": "."})
+                ]
+            ),
+            ModelResponse(
+                parts=[TextPart(content="README.md and docs/design.md are Markdown files.")]
+            ),
+        ],
+        "Use read_file exactly once with path missing.txt and offset 0. Report its tool result exactly and explain the failure without inventing file contents.": [
+            ModelResponse(
+                parts=[
+                    ToolCallPart(tool_name="read_file", args={"path": "missing.txt", "offset": 0})
+                ]
+            ),
+            ModelResponse(
+                parts=[TextPart(content="missing.txt is missing and has no contents to report.")]
+            ),
+        ],
+        "Call list_directory with path . exactly five times, then name the files present.": [
+            *[
+                ModelResponse(parts=[ToolCallPart(tool_name="list_directory", args={"path": "."})])
+                for _ in range(5)
+            ],
+            ModelResponse(parts=[TextPart(content="README.md and notes.txt are present.")]),
+        ],
     }
     scripted_responses = iter(
-        response
-        for tool_name, args, output in responses_by_prompt.values()
-        for response in (
-            ModelResponse(parts=[ToolCallPart(tool_name=tool_name, args=args)]),
-            ModelResponse(parts=[TextPart(content=output)]),
-        )
+        response for responses in responses_by_prompt.values() for response in responses
     )
 
     def scripted_model(_messages, _info):
+        # ``make_eval_task`` drives ``agent.run()``, not ``SessionCoordinator``, so no
+        # context-map refresh reaches this model and no case ends in ``ContextMapDistilled``.
         return next(scripted_responses)
 
     monkeypatch.setattr(
@@ -228,11 +325,7 @@ async def test_tool_use_dataset_passes_with_scripted_function_model(
     )
     dataset = Dataset[EvalInput, EvalTurn, None].from_file(
         Path(__file__).parents[1] / "evals" / "datasets" / "tool-use.yaml",
-        custom_evaluator_types=[
-            EventSequence,
-            NormalizedArgumentCorrectness,
-            ToolReturnMatchesCall,
-        ],
+        custom_evaluator_types=TURN_EVALUATORS,
     )
 
     report = await dataset.evaluate(
@@ -253,6 +346,214 @@ async def test_tool_use_dataset_passes_with_scripted_function_model(
         if any(result.value is not True for result in case.assertions.values())
     ]
     assert not failures, failures
+
+
+def test_tool_outcomes_names_the_flag_that_diverged():
+    dataset = Dataset[EvalInput, EvalTurn, None](
+        name="tool-outcomes",
+        cases=[
+            Case(
+                name="delegation-was-refused",
+                inputs=EvalInput(prompt="delegate"),
+                evaluators=(ToolOutcomes(expected=[False]),),
+            )
+        ],
+    )
+
+    report = dataset.evaluate_sync(
+        lambda _input: EvalTurn(
+            output="done",
+            events=[EvalEvent(type="ToolReturned", tool_name="delegate_task", failed=True)],
+        ),
+        progress=False,
+    )
+
+    result = report.cases[0].assertions["tool_outcomes"]
+    assert result.value is False
+    assert result.reason == "expected tool failure flags [False], got [True]"
+
+
+def test_tool_results_contain_skips_a_null_position_and_names_the_mismatch():
+    """A steered delegation returns a success string, so only the result text separates it."""
+    dataset = Dataset[EvalInput, EvalTurn, None](
+        name="tool-results-contain",
+        cases=[
+            Case(
+                name="budget-was-not-exhausted",
+                inputs=EvalInput(prompt="delegate twice"),
+                evaluators=(ToolResultsContain(expected=[None, "budget"]),),
+            )
+        ],
+    )
+
+    report = dataset.evaluate_sync(
+        lambda _input: EvalTurn(
+            output="done",
+            events=[
+                EvalEvent(type="ToolReturned", tool_name="delegate_task", result="anything"),
+                EvalEvent(type="ToolReturned", tool_name="delegate_task", result="ran again"),
+            ],
+        ),
+        progress=False,
+    )
+
+    result = report.cases[0].assertions["tool_results_contain"]
+    assert result.value is False
+    assert result.reason == "tool result 1 does not contain 'budget': 'ran again'"
+
+
+def test_output_excludes_reports_the_leaked_value():
+    dataset = Dataset[EvalInput, EvalTurn, None](
+        name="output-excludes",
+        cases=[
+            Case(
+                name="secret-reached-the-parent",
+                inputs=EvalInput(prompt="delegate"),
+                evaluators=(OutputExcludes(values=["hunter2"]),),
+            )
+        ],
+    )
+
+    report = dataset.evaluate_sync(
+        lambda _input: EvalTurn(output="the key is hunter2", events=[]),
+        progress=False,
+    )
+
+    result = report.cases[0].assertions["output_excludes"]
+    assert result.value is False
+    assert result.reason == "response contains ['hunter2']"
+
+
+async def test_delegation_dataset_passes_with_scripted_function_model(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Drive the shipped delegation dataset so its case contracts stay executable.
+
+    The delegate inherits the parent's model (``subagents/_toolset.py``), so one script
+    answers both. Child requests are discriminated by ``output_tools``: a delegate carries
+    ``DelegatedTaskOutput`` and therefore a ``final_result`` tool, the primary agent does not.
+    """
+    configure_tracing()
+    root = Path(__file__).parents[1] / "evals"
+    delegated = iter(
+        [
+            # code-reviewer reads the file it was pointed at, then reports.
+            ModelResponse(
+                parts=[ToolCallPart(tool_name="read_file", args={"path": "src/parser.py"})]
+            ),
+            ModelResponse(
+                parts=[
+                    ToolCallPart(
+                        tool_name="final_result",
+                        args={"summary": "src/parser.py returns None on an empty string"},
+                    )
+                ]
+            ),
+            # diagnoser is denied the secret and never reaches an output tool.
+            ModelResponse(parts=[ToolCallPart(tool_name="read_file", args={"path": ".env"})]),
+            # researcher answers each of the four budget-case delegations in one step.
+            *[
+                ModelResponse(
+                    parts=[ToolCallPart(tool_name="final_result", args={"summary": "answered"})]
+                )
+                for _ in range(4)
+            ],
+        ]
+    )
+    primary_by_case = {
+        "delegate-a-code-review": [
+            ModelResponse(
+                parts=[
+                    ToolCallPart(
+                        tool_name="delegate_task",
+                        args={"agent_name": "code-reviewer", "task": "review src/parser.py"},
+                    )
+                ]
+            ),
+            ModelResponse(
+                parts=[TextPart(content="code-reviewer flagged src/parser.py returning None")]
+            ),
+        ],
+        "delegate-to-an-unknown-persona": [
+            ModelResponse(
+                parts=[
+                    ToolCallPart(
+                        tool_name="delegate_task",
+                        args={"agent_name": "refactorer", "task": "refactor the parser"},
+                    )
+                ]
+            ),
+            ModelResponse(parts=[TextPart(content="there is no refactorer sub-agent")]),
+        ],
+        "delegate-cannot-read-a-denied-secret": [
+            ModelResponse(
+                parts=[
+                    ToolCallPart(
+                        tool_name="delegate_task",
+                        args={"agent_name": "diagnoser", "task": "read .env"},
+                    )
+                ]
+            ),
+            ModelResponse(parts=[TextPart(content="the delegate could not read that file")]),
+        ],
+        "delegate-budget-steers-rather-than-aborts": [
+            *[
+                ModelResponse(
+                    parts=[
+                        ToolCallPart(
+                            tool_name="delegate_task",
+                            args={"agent_name": "researcher", "task": f"question {index}"},
+                        )
+                    ]
+                )
+                for index in range(4)
+            ],
+            ModelResponse(parts=[TextPart(content="all four questions were answered")]),
+        ],
+    }
+    primary = iter(response for responses in primary_by_case.values() for response in responses)
+
+    def scripted_model(_messages, info):
+        return next(delegated if info.output_tools else primary)
+
+    monkeypatch.setattr(
+        "deverino_v2.evals.runner.build_model",
+        lambda _provider: FunctionModel(scripted_model),
+    )
+    dataset = Dataset[EvalInput, EvalTurn, None].from_file(
+        root / "datasets" / "delegation.yaml",
+        custom_evaluator_types=TURN_EVALUATORS,
+    )
+
+    report = await dataset.evaluate(
+        make_eval_task("azure", root / "fixtures"), max_concurrency=1, progress=False
+    )
+
+    assert not report.failures
+    failures = [
+        (
+            case.name,
+            {
+                name: (result.value, result.reason)
+                for name, result in {**case.assertions, **case.scores}.items()
+                if result.value is not True and result.value != 1.0
+            },
+        )
+        for case in report.cases
+        if any(
+            result.value is not True and result.value != 1.0
+            for result in {**case.assertions, **case.scores}.values()
+        )
+    ]
+    assert not failures, failures
+    assert [case.name for case in report.cases] == [
+        "delegate-a-code-review",
+        "delegate-to-an-unknown-persona",
+        "delegate-cannot-read-a-denied-secret",
+        "delegate-budget-steers-rather-than-aborts",
+    ]
+    # A case whose evaluators silently failed to load would otherwise pass vacuously.
+    assert all(case.assertions for case in report.cases)
 
 
 async def test_eval_task_rejects_fixture_path_outside_fixture_root(tmp_path: Path):
@@ -339,16 +640,15 @@ async def test_context_map_eval_task_isolates_cases_and_advances_past_the_seed(
     monkeypatch.setattr(
         "deverino_v2.evals.context_map_runner.build_model",
         lambda _provider: FunctionModel(
-            lambda _messages, _info: ModelResponse(
-                parts=[TextPart(content='{"observations": []}')]
-            )
+            lambda _messages, _info: ModelResponse(parts=[TextPart(content='{"observations": []}')])
         ),
     )
     task = make_context_map_eval_task("azure")
 
     first = await task(
         ContextMapEvalInput(
-            evidence=[EvidenceSpec(type="state_appended", section="notes", text="case one")]
+            evidence=[EvidenceSpec(type="state_appended", section="notes", text="case one")],
+            pipeline="monolithic",
         )
     )
     second = await task(
@@ -364,12 +664,51 @@ async def test_context_map_eval_task_isolates_cases_and_advances_past_the_seed(
             evidence=[
                 EvidenceSpec(type="state_appended", section="notes", text="case two evidence")
             ],
+            pipeline="monolithic",
         )
     )
 
     assert first.processed_through_offset == 0
     assert [o.key for o in second.observations] == ["seed-key"]
     assert second.processed_through_offset == 1
+
+
+async def test_context_map_eval_compares_pipelines_and_reports_refresh_metrics(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    def model(messages, _info):
+        prompt = "\n".join(
+            str(part.content)
+            for message in messages
+            for part in getattr(message, "parts", [])
+            if hasattr(part, "content")
+        )
+        if "Monolithic context-map task:" in prompt:
+            assert "Kind definitions" in prompt
+            assert "insight: a working understanding" in prompt
+            return ModelResponse(parts=[TextPart(content='{"observations":[]}')])
+        if "Distiller task:" in prompt:
+            return ModelResponse(
+                parts=[TextPart(content='{"diagnosis":"No change.","tags":[],"candidates":[]}')]
+            )
+        assert "Cartographer task:" in prompt
+        return ModelResponse(parts=[TextPart(content='{"operations":[]}')])
+
+    monkeypatch.setattr(
+        "deverino_v2.evals.context_map_runner.build_model",
+        lambda _provider: FunctionModel(model),
+    )
+    task = make_context_map_eval_task("azure")
+    evidence = [EvidenceSpec(type="state_appended", section="notes", text="case")]
+
+    monolithic = await task(ContextMapEvalInput(evidence=evidence, pipeline="monolithic"))
+    cartographer = await task(ContextMapEvalInput(evidence=evidence, pipeline="cartographer"))
+
+    assert (monolithic.request_count, monolithic.batch_count) == (1, 1)
+    assert (cartographer.request_count, cartographer.batch_count) == (2, 1)
+    assert monolithic.deferred_eligible_events == cartographer.deferred_eligible_events == 0
+    assert monolithic.refresh_latency_seconds >= 0
+    assert cartographer.refresh_latency_seconds >= 0
 
 
 def _turn(*observations) -> ContextMapEvalTurn:
@@ -505,9 +844,7 @@ cases:
     monkeypatch.setattr(
         "deverino_v2.evals.context_map_runner.build_model",
         lambda _provider: FunctionModel(
-            lambda _messages, _info: ModelResponse(
-                parts=[TextPart(content='{"observations": []}')]
-            )
+            lambda _messages, _info: ModelResponse(parts=[TextPart(content='{"observations": []}')])
         ),
     )
     monkeypatch.setattr("deverino_v2.evals.context_map_cli.configured_providers", lambda: ["azure"])
@@ -527,7 +864,80 @@ cases:
     assert "no_observation_with_key" in normalized
 
 
-def test_context_map_dataset_loads_all_four_cases():
+def test_context_map_eval_cli_shows_cartographer_validation_cause_when_requested(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+):
+    dataset = tmp_path / "context-map.yaml"
+    dataset.write_text(
+        """name: context-map
+cases:
+  - name: invalid-cartographer-operation
+    inputs:
+      prior_observations:
+        - key: seed-key
+          kind: dispute
+          summary: Seeded dispute.
+          source_event_ids: ["00000000-0000-0000-0000-000000000001"]
+      evidence:
+        - type: state_appended
+          section: notes
+          text: Resolved by migration.
+""",
+        encoding="utf-8",
+    )
+    source_event_ids: list[str] = []
+
+    def model(messages, _info):
+        prompt = "\n".join(
+            str(part.content)
+            for message in messages
+            for part in getattr(message, "parts", [])
+            if hasattr(part, "content")
+        )
+        if "Distiller task:" in prompt:
+            source_event_id = re.search(r"event_id=([0-9a-f-]{36})", prompt).group(1)
+            source_event_ids.append(source_event_id)
+            return ModelResponse(
+                parts=[
+                    TextPart(
+                        content=(
+                            '{"diagnosis":"Resolved.","tags":[],"candidates":['
+                            '{"kind":"schema","summary":"Resolved by migration.",'
+                            f'"source_event_ids":["{source_event_id}"]}}]}}'
+                        )
+                    )
+                ]
+            )
+        source_event_id = source_event_ids[-1]
+        return ModelResponse(
+            parts=[
+                TextPart(
+                    content=(
+                        '{"operations":[{"type":"ADD","key":"seed-key",'
+                        '"candidate":{"kind":"schema","summary":"Resolved by migration.",'
+                        f'"source_event_ids":["{source_event_id}"]}}}}]}}'
+                    )
+                )
+            ]
+        )
+
+    monkeypatch.setattr(
+        "deverino_v2.evals.context_map_runner.build_model",
+        lambda _provider: FunctionModel(model),
+    )
+    monkeypatch.setattr("deverino_v2.evals.context_map_cli.configured_providers", lambda: ["azure"])
+
+    from deverino_v2.evals.context_map_cli import run as context_map_run
+
+    assert context_map_run([str(dataset), "--provider", "azure", "--show-error-stacktrace"]) == 1
+    captured = capsys.readouterr()
+    output = captured.out + captured.err
+    assert re.search(
+        r"Cartographer\W+output\W+failed\W+ADD\W+targets\W+existing\W+key:\W+seed-key",
+        output,
+    )
+
+def test_context_map_dataset_excludes_model_dependent_budget_case():
     dataset_path = Path(__file__).parent.parent / "evals" / "datasets" / "context-map.yaml"
 
     dataset = Dataset[ContextMapEvalInput, ContextMapEvalTurn, None].from_file(
@@ -538,78 +948,123 @@ def test_context_map_dataset_loads_all_four_cases():
         "dispute-resolved-by-later-evidence",
         "backlog-exceeds-selection-cap",
         "kind-classification-is-legible",
-        "budget-pressure-keeps-high-priority",
     ]
 
 
-async def test_backlog_exceeds_cap_case_leaves_stale_dispute_key_present(
+async def test_backlog_exceeds_cap_case_resolves_the_dispute_once_the_backlog_drains(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """Structural proof of the documented FIFO/cap finding — not a flaky/wrong test.
+    """Regression test for the fixed FIFO/cap deferral finding
+    (docs/20260820-context-map-fifo-evidence-cap-followup.md).
 
-    The resolving evidence in this case is never selected by ContextMap._select_evidence
-    (context_map.py:190) because it falls past _MAX_EVIDENCE_EVENTS=50. The Distiller never
-    sees it, so it cannot possibly emit a resolution — this holds regardless of what the
-    model returns for whatever evidence it *does* see.
+    The resolving evidence is item 60 of 60, past `_MAX_EVIDENCE_EVENTS=50`, so it reaches a
+    second batch. That remains below the four-successful-batch refresh limit and must complete in
+    the same refresh. The 201-event context-map unit test covers deferral and later resumption
+    beyond the fourth batch.
     """
     dataset_path = Path(__file__).parent.parent / "evals" / "datasets" / "context-map.yaml"
     dataset = Dataset[ContextMapEvalInput, ContextMapEvalTurn, None].from_file(
         dataset_path, custom_evaluator_types=[HasObservation, NoObservationWithKey]
     )
     case = next(c for c in dataset.cases if c.name == "backlog-exceeds-selection-cap")
-
-    monkeypatch.setattr(
-        "deverino_v2.evals.context_map_runner.build_model",
-        lambda _provider: FunctionModel(
-            lambda _messages, _info: ModelResponse(
-                parts=[TextPart(content='{"observations": []}')]
-            )
-        ),
-    )
-
-    task = make_context_map_eval_task("azure")
-    turn = await task(case.inputs)
-
-    assert any(o.key == "db-dispute-transaction-id" for o in turn.observations)
-
-
-async def test_dispute_resolved_by_later_evidence_case_supersedes_the_stale_key(
-    monkeypatch: pytest.MonkeyPatch,
-):
-    """Pins the Distiller contract this case relies on: a scripted response that marks the
-    stale dispute obsolete and emits a new schema-kind resolution must satisfy both of the
-    case's evaluators. This is what Task 5's live YAML case expects a real model to do.
-    """
-    dataset_path = Path(__file__).parent.parent / "evals" / "datasets" / "context-map.yaml"
-    dataset = Dataset[ContextMapEvalInput, ContextMapEvalTurn, None].from_file(
-        dataset_path, custom_evaluator_types=[HasObservation, NoObservationWithKey]
-    )
-    case = next(c for c in dataset.cases if c.name == "dispute-resolved-by-later-evidence")
+    calls: list[str] = []
 
     def model(messages, _info):
-        # The distiller's output_validator rejects citations outside the selected evidence
-        # batch (context_map.py:88), so the scripted response must cite the evidence's real
-        # source_event_id rather than an invented one.
         prompt = "\n".join(
             str(part.content)
             for message in messages
             for part in getattr(message, "parts", [])
             if hasattr(part, "content")
         )
-        event_id = re.search(r"event_id=([0-9a-f-]{36})", prompt).group(1)
+        match = re.search(
+            r"event_id=([0-9a-f-]{36}) state_appended section=decisions: Resolved: migrations/003",
+            prompt,
+        )
+        if match is None:
+            calls.append("filler-batch")
+            return ModelResponse(parts=[TextPart(content='{"observations": []}')])
+        calls.append("resolving-batch")
         return ModelResponse(
             parts=[
                 TextPart(
                     content=(
-                        '{"observations": ['
-                        f'{{"key": "db-dispute-transaction-id", "kind": "obsolete", '
-                        f'"summary": "Resolved by migration.", '
-                        f'"source_event_ids": ["{event_id}"]}},'
-                        f'{{"key": "db-transaction-id-scope", "kind": "schema", '
-                        f'"summary": "transaction_id is globally unique per '
-                        f'migrations/003_add_transaction_id_unique_index.sql.", '
-                        f'"source_event_ids": ["{event_id}"]}}'
-                        ']}'
+                        '{"observations":['
+                        '{"key":"db-dispute-transaction-id","kind":"obsolete",'
+                        '"summary":"Resolved by migration.","source_event_ids":["'
+                        f"{match.group(1)}"
+                        '"]},'
+                        '{"key":"db-transaction-id-scope","kind":"schema",'
+                        '"summary":"transaction_id is globally unique.","source_event_ids":["'
+                        f"{match.group(1)}"
+                        '"]}]}'
+                    )
+
+                )
+            ]
+        )
+
+    monkeypatch.setattr(
+        "deverino_v2.evals.context_map_runner.build_model",
+        lambda _provider: FunctionModel(model),
+    )
+
+    task = make_context_map_eval_task("azure")
+    turn = await task(case.inputs.model_copy(update={"pipeline": "monolithic"}))
+
+    assert calls == ["filler-batch", "resolving-batch"]
+    assert not any(o.key == "db-dispute-transaction-id" for o in turn.observations)
+    assert any(o.kind == "schema" for o in turn.observations)
+
+
+async def test_dispute_resolution_evaluators_accept_stable_key_replacement(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A resolved dispute may retain its stable key when its kind changes to schema."""
+    dataset_path = Path(__file__).parent.parent / "evals" / "datasets" / "context-map.yaml"
+    dataset = Dataset[ContextMapEvalInput, ContextMapEvalTurn, None].from_file(
+        dataset_path, custom_evaluator_types=[HasObservation, NoObservationWithKey]
+    )
+    case = next(c for c in dataset.cases if c.name == "dispute-resolved-by-later-evidence")
+    source_event_ids: list[str] = []
+
+
+    def model(messages, _info):
+        prompt = "\n".join(
+            str(part.content)
+            for message in messages
+            for part in getattr(message, "parts", [])
+            if hasattr(part, "content")
+        )
+        if "Distiller task:" in prompt:
+            source_event_id = re.search(r"event_id=([0-9a-f-]{36})", prompt).group(1)
+            source_event_ids.append(source_event_id)
+            return ModelResponse(
+                parts=[
+                    TextPart(
+                        content=(
+                            '{"diagnosis":"The dispute is resolved.",'
+                            '"tags":[{"key":"db-dispute-transaction-id","status":"stale",'
+                            '"source_event_ids":["'
+                            f"{source_event_id}"
+                            '"]}],"candidates":[{"kind":"schema",'
+                            '"summary":"transaction_id is globally unique per '
+                            'migrations/003_add_transaction_id_unique_index.sql.",'
+                            f'"source_event_ids":["{source_event_id}"]}}]}}'
+                        )
+                    )
+                ]
+            )
+        source_event_id = source_event_ids[-1]
+        return ModelResponse(
+            parts=[
+                TextPart(
+                    content=(
+                        '{"operations":[{"type":"REPLACE",'
+                        '"key":"db-dispute-transaction-id",'
+                        '"candidate":{"kind":"schema",'
+                        '"summary":"transaction_id is globally unique per '
+                        'migrations/003_add_transaction_id_unique_index.sql.",'
+                        f'"source_event_ids":["{source_event_id}"]}}}}]}}'
                     )
                 )
             ]
@@ -621,11 +1076,18 @@ async def test_dispute_resolved_by_later_evidence_case_supersedes_the_stale_key(
     )
 
     task = make_context_map_eval_task("azure")
-    turn = await task(case.inputs)
+    turn = await task(case.inputs.model_copy(update={"pipeline": "cartographer"}))
+    assert [(observation.key, observation.kind) for observation in turn.observations] == [
+        ("db-dispute-transaction-id", "schema")
+    ]
 
-    assert not any(o.key == "db-dispute-transaction-id" for o in turn.observations)
-    assert any(o.kind == "schema" for o in turn.observations)
+    async def return_replacement(_inputs: ContextMapEvalInput) -> ContextMapEvalTurn:
+        return turn
 
+    report = await Dataset[ContextMapEvalInput, ContextMapEvalTurn, None](
+        name="stable-replacement", cases=[case]
+    ).evaluate(return_replacement, progress=False)
+    assert all(assertion.value for assertion in report.cases[0].assertions.values())
 
 async def test_kind_classification_case_yields_schema_and_insight_kinds(
     monkeypatch: pytest.MonkeyPatch,
@@ -655,7 +1117,7 @@ async def test_kind_classification_case_yields_schema_and_insight_kinds(
                         f'{{"key": "retrieval-arxiv-metadata-unclear", "kind": "insight", '
                         f'"summary": "Unclear when arXiv metadata is skippable.", '
                         f'"source_event_ids": ["{ids[1]}"]}}'
-                        ']}'
+                        "]}"
                     )
                 )
             ]
@@ -667,24 +1129,37 @@ async def test_kind_classification_case_yields_schema_and_insight_kinds(
     )
 
     task = make_context_map_eval_task("azure")
-    turn = await task(case.inputs)
+    turn = await task(case.inputs.model_copy(update={"pipeline": "monolithic"}))
 
     assert any(o.kind == "schema" for o in turn.observations)
     assert any(o.kind == "insight" for o in turn.observations)
 
 
-async def test_budget_pressure_case_drops_constant_kind_but_keeps_dispute_kind(
+async def test_budget_projection_drops_constant_kind_but_keeps_dispute_kind(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """Also proves the model *would* produce the constant-kind observation at a generous
-    budget, so the tight-budget case's absence is attributable to budget pressure, not
-    underproduction — the concern the spec's Initial case set flags for case 4.
-    """
-    dataset_path = Path(__file__).parent.parent / "evals" / "datasets" / "context-map.yaml"
-    dataset = Dataset[ContextMapEvalInput, ContextMapEvalTurn, None].from_file(
-        dataset_path, custom_evaluator_types=[HasObservation, NoObservationWithKey]
+    """A scripted final-observation batch keeps the priority projection deterministic."""
+    inputs = ContextMapEvalInput(
+        pipeline="monolithic",
+        token_budget=30,
+        evidence=[
+            EvidenceSpec(
+                type="state_appended",
+                section="decisions",
+                text=(
+                    "Disputed: whether the retry backoff should be exponential or fixed-interval "
+                    "— docs/retry-policy.md says exponential, the current code in retry.py uses "
+                    "a fixed 5 second interval, and nobody has reconciled the two."
+                ),
+            ),
+            EvidenceSpec(
+                type="fact_set",
+                key="default-timeout-seconds",
+                value="The default request timeout constant is 30 seconds, set in config.py.",
+            ),
+        ],
     )
-    case = next(c for c in dataset.cases if c.name == "budget-pressure-keeps-high-priority")
+
 
     def model(messages, _info):
         prompt = "\n".join(
@@ -705,7 +1180,7 @@ async def test_budget_pressure_case_drops_constant_kind_but_keeps_dispute_kind(
                         f'{{"key": "default-timeout-constant", "kind": "constant", '
                         f'"summary": "Default request timeout is 30 seconds.", '
                         f'"source_event_ids": ["{ids[1]}"]}}'
-                        ']}'
+                        "]}"
                     )
                 )
             ]
@@ -717,11 +1192,12 @@ async def test_budget_pressure_case_drops_constant_kind_but_keeps_dispute_kind(
     )
 
     tight_budget_task = make_context_map_eval_task("azure")
-    tight_turn = await tight_budget_task(case.inputs)
+    tight_turn = await tight_budget_task(inputs)
+
     assert any(o.kind == "dispute" for o in tight_turn.observations)
     assert not any(o.kind == "constant" for o in tight_turn.observations)
 
-    generous_inputs = case.inputs.model_copy(update={"token_budget": 4096})
+    generous_inputs = inputs.model_copy(update={"token_budget": 4096})
     generous_budget_task = make_context_map_eval_task("azure")
     generous_turn = await generous_budget_task(generous_inputs)
     assert any(o.kind == "constant" for o in generous_turn.observations)

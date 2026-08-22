@@ -209,6 +209,21 @@ def test_registry_roundtrip():
     assert restored == original
 
 
+def test_tool_refused_event_roundtrip():
+    restored = deserialize_event(
+        {
+            "type": "tool_refused",
+            "session_id": "s",
+            "tool_name": "list_directory",
+            "reason": "budget exhausted",
+        }
+    )
+
+    assert type(restored).__name__ == "ToolRefused"
+    assert restored.tool_name == "list_directory"
+    assert restored.reason == "budget exhausted"
+
+
 def test_deserialize_unknown_type_raises():
     with pytest.raises(KeyError):
         deserialize_event({"type": "no_such_event", "session_id": "s"})

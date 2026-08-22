@@ -18,6 +18,7 @@ class EvalEvent(BaseModel):
     type: str
     tool_name: str | None = None
     arguments: dict[str, object] | None = None
+    result: str | None = None
     failed: bool | None = None
 
 

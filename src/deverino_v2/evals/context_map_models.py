@@ -46,18 +46,23 @@ class EvidenceSpec(BaseModel):
 
 
 class ContextMapEvalInput(BaseModel):
-    """One Distiller synthesis case: optional prior state plus new evidence."""
+    """One isolated context-map case with a selectable update pipeline."""
 
     prior_observations: list[ContextObservation] = Field(default_factory=list)
     evidence: list[EvidenceSpec]
     token_budget: int = 1024
+    pipeline: Literal["monolithic", "cartographer"] = "cartographer"
 
 
 class ContextMapEvalTurn(BaseModel):
-    """Bounded projection of Distiller output for assertions."""
+    """Bounded projection plus refresh-cost measurements for one evaluation case."""
 
     observations: list[ContextObservation]
     processed_through_offset: int
+    request_count: int = 0
+    batch_count: int = 0
+    refresh_latency_seconds: float = 0.0
+    deferred_eligible_events: int = 0
 
 
 __all__ = ["ContextMapEvalInput", "ContextMapEvalTurn", "EvidenceSpec"]

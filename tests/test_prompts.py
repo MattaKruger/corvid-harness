@@ -3,8 +3,8 @@ enforcement (Seam B).
 
 Composition: the system prompt is assembled from an ordered list of blocks (soul → state →
 policy → budget → truncation), registered onto the agent as pydantic-ai system prompts.
-Enforcement: a per-run duplicate/budget guard refuses repeated tool calls with a ``[failed]``
-result *without* invoking the tool handler.
+Enforcement: explicit per-tool per-run budgets refuse only calls beyond their configured limit
+and leave repeated calls unbounded.
 """
 
 from __future__ import annotations
@@ -85,6 +85,19 @@ def test_register_assembles_blocks_in_order(tmp_path):
     assert full.index("Runtime STATE") < full.index("## Tool Result Policy")
 
 
+def test_default_prompt_allows_repeated_calls(tmp_path):
+    """The model may repeat a call when prior output is insufficient or state changed."""
+    deps = make_deps(tmp_path)
+    agent = build_agent(deps, model="test")
+
+    with agent.override(model=FunctionModel(_no_tool_model)):
+        result = agent.run_sync("ping", deps=deps)
+
+    prompt = _system_prompt_text(result)
+    assert "Re-run a tool when state may have changed" in prompt
+    assert "The harness also refuses duplicate calls" not in prompt
+
+
 def test_state_block_reads_live_projection(tmp_path):
     """The state block is dynamic: it renders the current SessionState projection."""
     deps = make_deps(tmp_path)
@@ -108,8 +121,8 @@ def test_static_block_is_evaluated_once(tmp_path):
     assert "## Tool Result Policy" in _system_prompt_text(second)
 
 
-def test_duplicate_tool_call_is_refused(tmp_path):
-    """A repeated (tool, args) within a run returns [failed] without invoking the handler."""
+def test_repeated_tool_call_executes_twice(tmp_path):
+    """A repeated (tool, args) within a run executes twice without a configured limit."""
     deps = make_deps(tmp_path)
     agent = build_agent(deps, model="test")
 
@@ -126,23 +139,22 @@ def test_duplicate_tool_call_is_refused(tmp_path):
     with agent.override(model=FunctionModel(model)):
         result = agent.run_sync("list twice", deps=deps)
 
-    tool_returns = []
-    for m in result.all_messages():
-        for p in getattr(m, "parts", []):
-            if getattr(p, "part_kind", None) == "tool-return":
-                tool_returns.append(p.content)
+    tool_returns = [
+        p.content
+        for m in result.all_messages()
+        for p in getattr(m, "parts", [])
+        if getattr(p, "part_kind", None) == "tool-return"
+    ]
 
     assert len(tool_returns) == 2, tool_returns
-    assert tool_returns[0] != "duplicate call to"  # first call executed for real
-    assert "duplicate call to 'list_directory' refused" in tool_returns[1]
-    # The handler ran exactly once: the policy recorded only one allowed call.
-    assert deps.tool_policy._calls == {"list_directory": 1}
+    assert not any("refused" in tool_return for tool_return in tool_returns)
+    assert deps.tool_policy._calls == {"list_directory": 2}
 
 
 def test_per_tool_budget_is_enforced(tmp_path):
     """max_calls_per_run caps a tool's calls; the third call is refused."""
-    # Create real dirs so the first two calls succeed (FileSystem raises ModelRetry on
-    # missing paths, which would mask the budget path we are testing).
+    # Create real dirs so the first two calls succeed (FileSystem raises ModelRetry on missing
+    # paths, which would mask the budget path under test).
     for n in (1, 2, 3):
         (tmp_path / f"d{n}").mkdir()
 
@@ -155,7 +167,7 @@ def test_per_tool_budget_is_enforced(tmp_path):
     def model(messages, info):
         step["i"] += 1
         if step["i"] <= 3:
-            # Vary args so the duplicate guard doesn't trip — exercise the budget path only.
+            # Use distinct paths so the two permitted calls exercise the budget limit.
             return ModelResponse(
                 parts=[ToolCallPart(tool_name="list_directory", args={"path": f"d{step['i']}"})]
             )
@@ -164,26 +176,36 @@ def test_per_tool_budget_is_enforced(tmp_path):
     with agent.override(model=FunctionModel(model)):
         result = agent.run_sync("list three times", deps=deps)
 
-    tool_returns = []
-    for m in result.all_messages():
-        for p in getattr(m, "parts", []):
-            if getattr(p, "part_kind", None) == "tool-return":
-                tool_returns.append(p.content)
-
+    tool_returns = [
+        p.content
+        for m in result.all_messages()
+        for p in getattr(m, "parts", [])
+        if getattr(p, "part_kind", None) == "tool-return"
+    ]
     assert len(tool_returns) == 3, tool_returns
     assert "exceeded per-run budget of 2 call(s)" in tool_returns[2]
 
+    events = [envelope.event for envelope in deps.bus.store._events]
+    refusals = [event for event in events if event.type == "tool_refused"]
+    failed_returns = [
+        event
+        for event in events
+        if getattr(event, "type", None) == "tool_returned" and event.failed
+    ]
+    assert len(refusals) == 1
+    assert refusals[0].tool_name == "list_directory"
+    assert not failed_returns
+
 
 def test_policy_resets_between_runs(tmp_path):
-    """Per-run counters reset on each run — a duplicate across runs is allowed."""
+    """Per-run budgets reset before a second agent run."""
     deps = make_deps(tmp_path)
+    deps.tool_policy.max_calls_per_run["list_directory"] = 1
     agent = build_agent(deps, model="test")
 
     def call_once_then_done(messages, info):
         if _is_distiller_request(messages):
             return ModelResponse(parts=[TextPart(content='{"observations": []}')])
-        # Call the tool on the first model request of each run, then answer.
-        # Detect a fresh run by checking whether a tool-return for this run already exists.
         has_return = any(
             getattr(p, "part_kind", None) == "tool-return"
             for m in messages
@@ -199,7 +221,6 @@ def test_policy_resets_between_runs(tmp_path):
         first = agent.run_sync("run 1", deps=deps)
         second = agent.run_sync("run 2", deps=deps)
 
-    # Both runs execute the call (no duplicate refusal across runs).
     first_returns = [
         p.content
         for m in first.all_messages()
@@ -212,8 +233,9 @@ def test_policy_resets_between_runs(tmp_path):
         for p in getattr(m, "parts", [])
         if getattr(p, "part_kind", None) == "tool-return"
     ]
-    assert not any("refused" in r for r in first_returns), first_returns
-    assert not any("refused" in r for r in second_returns), second_returns
+    assert not any("refused" in result for result in first_returns), first_returns
+    assert not any("refused" in result for result in second_returns), second_returns
+    assert deps.tool_policy._calls == {"list_directory": 1}
 
 
 def test_state_block_is_dynamic_across_repl_turns(tmp_path):

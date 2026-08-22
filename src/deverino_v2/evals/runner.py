@@ -83,6 +83,7 @@ def make_eval_task(provider: str, fixtures_root: Path) -> EvalTask:
                         if isinstance(envelope.event, ToolCalled)
                         else None
                     ),
+                    result=getattr(envelope.event, "result", None),
                     failed=getattr(envelope.event, "failed", None),
                 )
                 for envelope in events
