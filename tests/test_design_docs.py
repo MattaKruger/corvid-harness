@@ -103,6 +103,22 @@ def test_read_design_docs_covers_the_repository_corpus():
     # Exactly one document in the corpus declares itself superseded today.
     superseded = sorted(m.doc_id for m in by_id.values() if m.superseded)
     assert superseded == ["20260820-context-map-fifo-evidence-cap-followup"]
+    # Every document is present: a stem-keyed id silently dropped one of the two
+    # 2026-08-20-context-map-eval-dataset documents.
+    assert len(by_id) == len(docs)
+
+
+def test_colliding_stems_get_distinct_ids_so_neither_is_overwritten():
+    """`superpowers/plans/` and `superpowers/specs/` hold a document of the same name, and a
+    stem-keyed id made one silently overwrite the other: 1220 chunks fed, 1207 stored."""
+    docs = read_design_docs(Path("docs"))
+
+    ids = [m.doc_id for m, _ in docs]
+    assert len(ids) == len(set(ids))
+    assert "superpowers--plans--2026-08-20-context-map-eval-dataset" in ids
+    assert "superpowers--specs--2026-08-20-context-map-eval-dataset" in ids
+    # A document directly under the root keeps its bare stem.
+    assert "20260820-context-map-cartographer-design" in ids
 
 
 def test_rel_path_is_relative_whether_the_root_is_absolute_or_not(tmp_path: Path):
@@ -114,6 +130,7 @@ def test_rel_path_is_relative_whether_the_root_is_absolute_or_not(tmp_path: Path
     absolute = read_design_docs((tmp_path / "docs").resolve())
 
     assert [m.rel_path for m, _ in absolute] == ["docs/nested/20260820-a-thing.md"]
+    assert [m.doc_id for m, _ in absolute] == ["nested--20260820-a-thing"]
     assert not any(m.rel_path.startswith("/") for m, _ in absolute)
 
 

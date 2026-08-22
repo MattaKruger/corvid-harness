@@ -145,6 +145,12 @@ def read_design_docs(root: Path) -> list[tuple[DesignDocMetadata, str]]:
     read by a model that then opens the file from the workspace root, and an absolute path
     both breaks that and writes the ingesting machine's home directory into the corpus.
 
+    ``doc_id`` is the path under ``root`` rather than the filename stem, because stems are not
+    unique: ``superpowers/plans/`` and ``superpowers/specs/`` hold a document of the same name,
+    and a stem-keyed id made one silently overwrite the other in the index. A document directly
+    under ``root`` still has its bare stem as its id. ``topic_slug`` and ``doc_date`` continue
+    to read the stem, which is where the convention lives.
+
     ponytail: reads whole files and re-reads on every run. 67 files at a megabyte total; add
     content-hash skipping when the corpus outgrows a few hundred documents.
     """
@@ -154,10 +160,13 @@ def read_design_docs(root: Path) -> list[tuple[DesignDocMetadata, str]]:
         body = path.read_text(encoding="utf-8")
         heading = _H1.search(body)
         stem = path.stem
+        # "--" rather than "/": this becomes a Vespa document id, which sits in a URL path
+        # segment, so a slash would need escaping at every call site that builds one.
+        doc_id = path.relative_to(root).as_posix().removesuffix(".md").replace("/", "--")
         found.append(
             (
                 DesignDocMetadata(
-                    doc_id=stem,
+                    doc_id=doc_id,
                     rel_path=path.relative_to(base).as_posix(),
                     title=heading.group("title").strip() if heading else stem,
                     topic_slug=topic_slug(stem),

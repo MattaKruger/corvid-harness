@@ -60,7 +60,7 @@ async def test_ingest_feeds_every_document_and_reports_the_chunk_count(tmp_path:
 
     assert fed == len(index.fed) > 0
     doc_ids = {document.chunk.doc_id for document in index.fed}
-    assert doc_ids == {"20260820-context-map-design", "20260101-old-thing"}
+    assert doc_ids == {"20260820-context-map-design", "nested--20260101-old-thing"}
 
 
 async def test_a_superseded_declaration_reaches_the_fed_fields(tmp_path: Path):
@@ -70,7 +70,7 @@ async def test_a_superseded_declaration_reaches_the_fed_fields(tmp_path: Path):
     await ingest_docs(deps, docs_root=_corpus(tmp_path))
 
     by_doc = {d.chunk.doc_id: d.to_fields() for d in index.fed}
-    assert by_doc["20260101-old-thing"]["superseded"] is True
+    assert by_doc["nested--20260101-old-thing"]["superseded"] is True
     assert by_doc["20260820-context-map-design"]["superseded"] is False
 
 
