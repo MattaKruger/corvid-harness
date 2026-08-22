@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
 
 from deverino_v2.documents.design_docs import (
     DOC_CHUNKING_VERSION,
@@ -14,6 +17,8 @@ from deverino_v2.documents.design_docs import (
     read_design_docs,
     topic_slug,
 )
+from deverino_v2.skills.system_skills.search_docs.skill import execute
+from deverino_v2.vespa.models import DocHit, DocResult
 
 # --- Identity derived from the filename --------------------------------------
 
@@ -163,3 +168,123 @@ def test_embedding_input_carries_title_and_section():
     assert rendered.startswith("Title: Context-map Cartographer")
     assert "Section: " in rendered
     assert "Content: " in rendered
+
+
+# --- The search_docs skill --------------------------------------------------
+
+
+class _Retrieval:
+    """Stands in for the design-doc RetrievalService; records the call."""
+
+    def __init__(self, results=None, error: Exception | None = None):
+        self.results = list(results or ())
+        self.error = error
+        self.calls: list[dict] = []
+
+    async def search(self, query, *, mode="hybrid", filters=None, top_k=10):
+        self.calls.append({"query": query, "mode": mode, "filters": filters, "top_k": top_k})
+        if self.error is not None:
+            raise self.error
+        return self.results
+
+
+def _ctx(retrieval) -> SimpleNamespace:
+    return SimpleNamespace(doc_retrieval=retrieval)
+
+
+def _result(doc_id: str, *, superseded: bool = False) -> DocResult:
+    return DocResult(
+        doc_id=doc_id,
+        title="Context-map Cartographer",
+        rel_path=f"docs/{doc_id}.md",
+        topic_slug="context-map",
+        doc_date=1787184000,
+        superseded=superseded,
+        relevance=0.71,
+        hits=(
+            DocHit(
+                chunk_id=f"{doc_id}#0",
+                doc_id=doc_id,
+                title="Context-map Cartographer",
+                rel_path=f"docs/{doc_id}.md",
+                section_path="Design > Refresh",
+                text="The distiller runs on a bounded evidence window.",
+                relevance=0.71,
+            ),
+        ),
+    )
+
+
+async def test_search_docs_renders_path_date_and_passages():
+    retrieval = _Retrieval([_result("20260820-context-map-cartographer-design")])
+
+    out = await execute(_ctx(retrieval), {"query": "how is the context map bounded"})
+
+    assert "Context-map Cartographer" in out
+    # The path is the read instruction: there is no read_doc tool.
+    assert "docs/20260820-context-map-cartographer-design.md" in out
+    assert "filesystem tools" in out
+    assert "2026-08-20" in out
+    assert "Design > Refresh" in out
+    assert "bounded evidence window" in out
+
+
+async def test_a_superseded_document_is_marked_in_the_render():
+    retrieval = _Retrieval([_result("20260820-old", superseded=True)])
+
+    out = await execute(_ctx(retrieval), {"query": "x"})
+
+    assert "SUPERSEDED" in out
+
+
+async def test_topic_and_supersession_arguments_become_filters():
+    retrieval = _Retrieval([_result("d")])
+
+    await execute(
+        _ctx(retrieval), {"query": "x", "topic": "context-map", "include_superseded": False}
+    )
+
+    filters = retrieval.calls[0]["filters"]
+    assert filters.topic_slug == "context-map"
+    assert filters.include_superseded is False
+
+
+async def test_an_unrestricted_search_sends_no_filter_object():
+    retrieval = _Retrieval([_result("d")])
+
+    await execute(_ctx(retrieval), {"query": "x"})
+
+    assert retrieval.calls[0]["filters"] is None
+
+
+async def test_top_k_is_capped():
+    retrieval = _Retrieval([_result("d")])
+
+    await execute(_ctx(retrieval), {"query": "x", "top_k": 500})
+
+    assert retrieval.calls[0]["top_k"] == 20
+
+
+async def test_an_unknown_mode_is_rejected():
+    with pytest.raises(ValueError, match="unknown mode"):
+        await execute(_ctx(_Retrieval()), {"query": "x", "mode": "magic"})
+
+
+async def test_a_missing_query_is_rejected():
+    with pytest.raises(ValueError, match="requires query"):
+        await execute(_ctx(_Retrieval()), {})
+
+
+async def test_an_unreachable_index_is_an_answer_not_a_crash():
+    retrieval = _Retrieval(error=RuntimeError("connection refused"))
+
+    out = await execute(_ctx(retrieval), {"query": "x"})
+
+    assert "could not be reached" in out
+    assert "deverino-ingest-docs" in out
+
+
+async def test_an_empty_result_says_the_corpus_lacks_coverage():
+    out = await execute(_ctx(_Retrieval([])), {"query": "quantum tunnelling"})
+
+    assert "No design documents" in out

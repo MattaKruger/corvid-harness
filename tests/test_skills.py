@@ -1690,3 +1690,17 @@ def test_the_design_doc_embedder_uses_its_own_query_instruction(tmp_path: Path):
         deps.doc_retrieval.embedder._query_instruction
         == DESIGN_DOC_QUERY_INSTRUCTION
     )
+
+
+def test_search_docs_ships_as_a_system_skill_tool():
+    """The system-skill root is what `make_deps` registers, so discovery is the contract."""
+    import deverino_v2.skills
+
+    system_root = Path(deverino_v2.skills.__file__).parent / "system_skills"
+    registry = SkillRegistry(roots=[system_root])
+    registry.discover()
+
+    manifest = registry.resolve("search_docs")
+    assert manifest is not None
+    assert manifest.type == "skill"
+    assert "search_docs" in {tool.name for tool in registry.build_tools()}
