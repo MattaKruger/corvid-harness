@@ -237,6 +237,24 @@ Files: `skills/personas.py`, `skills/capability.py`, `skills/catalog.py`, `skill
 `skills/context.py` (docstring), the five persona markdown files.
 Verification: a test asserting the rendered instruction lists every persona once.
 
+## Migration status
+
+Implemented (`src/deverino_v2/delegation.py`, commits on `session-coordinator`):
+
+1. The read-only profile is a `FilteredToolset` over `FileSystemToolset`, with the secret
+   patterns in `denied_patterns` rather than `protected_patterns`.
+2. `delegate_task` is the harness `SubAgents` capability, appended in `build_agent`. The
+   roster renders as a static instruction; delegated spend shares the parent's `usage`.
+3. Personas live in `src/deverino_v2/personas/`, workspace definitions shadowing them.
+4. The skills layer no longer knows about personas: `personas.py`, `list_personas`, and the
+   catalog's persona listing are gone.
+
+Deviations from the plan, all recorded in the completion report: the `access` argument, the
+`delegate_task:<persona>` blackboard write, and `list_personas` are removed rather than ported;
+a delegate's result renders as a Pydantic `str()` rather than indented JSON. Tasks 2 and 3 of
+the implementation plan were merged, because `skills/personas.py` imported `CapabilityProfile`
+from the module task 2 deletes, so no intermediate green tree existed between them.
+
 ## Residue
 
 Three things stay bespoke, and all are small. `DelegatedTaskOutput` is the child's structured

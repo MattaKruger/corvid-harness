@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
 import pytest
@@ -12,7 +11,7 @@ from pydantic_ai.models.function import FunctionModel
 from deverino_v2.agent import build_agent
 from deverino_v2.blackboard import MemoryWriteRequest
 from deverino_v2.deps import Deps, make_deps
-from deverino_v2.events import MemoryRecorded, StateAppended, ToolReturned
+from deverino_v2.events import MemoryRecorded, ToolReturned
 from deverino_v2.skills import SkillRegistry, parse_skill_frontmatter
 
 # --- Frontmatter parsing ------------------------------------------------------
@@ -372,6 +371,29 @@ def _write_full_skill(
     skill_dir.joinpath("skill.py").write_text(skill_py)
     return skill_dir
 
+def test_skill_importer_supports_sibling_relative_imports(tmp_path: Path):
+    """Skill entrypoints may import helper modules beside ``skill.py``."""
+    from deverino_v2.skills.registry import _import_skill_module
+
+    skill_dir = _write_full_skill(
+        tmp_path / "skills",
+        "with_helper",
+        parameters='{"type": "object", "properties": {}}',
+        skill_py="from ._helper import MESSAGE\n",
+    )
+    skill_dir.joinpath("_helper.py").write_text('MESSAGE = "loaded helper"\n')
+
+    module = None
+    import_error = None
+    try:
+        module = _import_skill_module("skill", skill_dir)
+    except ImportError as error:
+        import_error = error
+
+    assert import_error is None
+    assert module is not None
+    assert module.MESSAGE == "loaded helper"
+
 
 _ECHO_SKILL_PY = '''\
 from __future__ import annotations
@@ -598,12 +620,12 @@ def test_skill_agent_memory_read_is_refused_without_a_grant(tmp_path: Path):
 
 # --- Enforcement parity ------------------------------------------------------
 #
-# A skill called twice with identical args is refused by ToolPolicy and a failed
-# ToolReturned is published — the same control flow as builtin tools.
+# Skills and builtin tools share ToolPolicy. Repeated calls execute normally unless a configured
+# per-tool budget refuses them.
 
 
-def test_duplicate_skill_call_is_refused(tmp_path: Path):
-    """Skill calls flow through ToolPolicy: a repeated (skill, args) is refused."""
+def test_repeated_skill_call_executes_twice(tmp_path: Path):
+    """Skill calls with identical arguments execute twice without a configured limit."""
     skills_root = tmp_path / "deverino" / "skills"
     _write_full_skill(
         skills_root,
@@ -623,7 +645,6 @@ def test_duplicate_skill_call_is_refused(tmp_path: Path):
                 parts=[ToolCallPart(tool_name="load_capability", args={"id": "skills"})]
             )
         if step["i"] in (2, 3):
-            # Same skill, same args twice → the second is refused by dedup.
             return ModelResponse(parts=[ToolCallPart(tool_name="echo", args={"message": "dup"})])
         return ModelResponse(parts=[TextPart(content="done")])
 
@@ -636,498 +657,8 @@ def test_duplicate_skill_call_is_refused(tmp_path: Path):
         if isinstance(e.event, ToolReturned) and e.event.tool_name == "echo"
     ]
     assert len(returns) == 2
-    assert returns[0].failed is False  # first call executed
-    assert returns[1].failed is True  # second refused by dedup
-    assert "echo:dup" in returns[0].result
-
-
-# --- Bundled delegation ------------------------------------------------------
-
-
-def test_delegate_task_is_discovered_as_a_system_skill(tmp_path: Path):
-    """delegate_task ships in the package; make_deps discovers it from the system root."""
-    deps = make_deps(tmp_path)  # tmp_path has no project skills; system root is the package.
-    manifest = deps.skills.resolve("delegate_task")
-    assert manifest is not None
-    assert manifest.type == "skill"
-    assert manifest.entrypoint == ("skill", "execute")
-    # It is registered as a tool (auto_invokable defaults to True).
-    tools = deps.skills.build_tools()
-    assert any(t.name == "delegate_task" for t in tools)
-    # The catalog text lists it (the model's steering hint).
-    assert "delegate_task" in deps.skills.catalog_text()
-
-
-def _delegate_ctx(deps, **arguments):
-    """Build a delegate_task SkillContext with the skill's permitted blackboard view."""
-    from deverino_v2.blackboard.permissions import SkillBlackboard, SkillPermissions
-    from deverino_v2.skills import SkillContext
-
-    perms = SkillPermissions.from_mapping({"memory": "read_write", "state": "read"})
-    deps.blackboard.set_session("t")
-    return SkillContext(
-        workspace=deps.workspace,
-        bus=deps.bus,
-        state=deps.state,
-        skills=deps.skills,
-        run_id="t",
-        skill_name="delegate_task",
-        arguments=arguments,
-        blackboard=SkillBlackboard(deps.blackboard, perms),
-        retrieval=deps.retrieval,
-    )
-
-
-async def test_delegate_task_execute_returns_json_in_mock_mode(tmp_path: Path):
-    """execute runs a mock sub-agent and returns its JSON result."""
-    from deverino_v2.skills.system_skills.delegate_task.skill import execute
-
-    deps = make_deps(tmp_path)
-    # Build a SkillContext by hand (the tool closure builds it from RunContext; here we
-    # exercise execute directly with a hand-built context).
-    ctx = _delegate_ctx(deps, persona="web_researcher", objective="summarize X")
-    result = await execute(
-        ctx, {"persona": "web_researcher", "objective": "summarize X", "use_mock": True}
-    )
-    payload = json.loads(result)
-    assert payload["status"] == "completed"
-    assert "Mock synthesis" in payload["summary"]
-    assert payload["artifacts"]["persona"] == "web_researcher"
-
-
-async def test_delegate_task_writes_result_to_blackboard_memory(tmp_path: Path):
-    """Execution persists the delegated result to blackboard memory."""
-    from deverino_v2.skills.system_skills.delegate_task.skill import execute
-
-    deps = make_deps(tmp_path)
-    ctx = _delegate_ctx(deps, persona="web_researcher", objective="summarize X")
-    await execute(ctx, {"persona": "web_researcher", "objective": "summarize X", "use_mock": True})
-    stored = await deps.blackboard.memory.read("delegate_task:web_researcher")
-    assert stored is not None
-    payload = json.loads(stored)
-    assert payload["status"] == "completed"
-    assert payload["artifacts"]["persona"] == "web_researcher"
-
-
-async def test_delegate_task_memory_write_denied_still_returns_result(tmp_path: Path):
-    """A skill without memory write permission returns its result (best-effort)."""
-    from deverino_v2.blackboard.permissions import SkillBlackboard, SkillPermissions
-    from deverino_v2.skills import SkillContext
-    from deverino_v2.skills.system_skills.delegate_task.skill import execute
-
-    deps = make_deps(tmp_path)
-    deps.blackboard.set_session("t")
-    perms = SkillPermissions.from_mapping({"memory": "none"})  # no write, no read
-    ctx = SkillContext(
-        workspace=deps.workspace,
-        bus=deps.bus,
-        state=deps.state,
-        skills=deps.skills,
-        run_id="t",
-        skill_name="delegate_task",
-        arguments={"persona": "web_researcher", "objective": "summarize X"},
-        blackboard=SkillBlackboard(deps.blackboard, perms),
-        retrieval=deps.retrieval,
-    )
-    result = await execute(
-        ctx, {"persona": "web_researcher", "objective": "summarize X", "use_mock": True}
-    )
-    assert json.loads(result)["status"] == "completed"
-    assert await deps.blackboard.memory.read("delegate_task:web_researcher") is None
-
-
-async def test_delegate_task_rejects_escalating_access_without_model_call(
-    tmp_path: Path, monkeypatch
-):
-    """Denied caller access never creates a delegated child."""
-    from deverino_v2.skills.system_skills.delegate_task.skill import execute
-
-    called = False
-
-    async def unexpected_run(**_kwargs):
-        nonlocal called
-        called = True
-        raise AssertionError("a denied delegation must not create a child")
-
-    monkeypatch.setattr(
-        "deverino_v2.skills.system_skills.delegate_task.skill.run_delegated_agent",
-        unexpected_run,
-    )
-    result = await execute(
-        _delegate_ctx(make_deps(tmp_path)),
-        {"persona": "unknown", "objective": "inspect", "access": "repo_read", "use_mock": True},
-    )
-
-    assert json.loads(result)["status"] == "blocked"
-    assert called is False
-
-
-async def test_delegate_task_returns_result_when_memory_record_is_too_large(
-    tmp_path: Path, monkeypatch
-):
-    """Memory persistence failure leaves a completed delegated result intact."""
-    from deverino_v2.blackboard.memory import MemoryRepo
-    from deverino_v2.skills.system_skills.delegate_task.skill import execute
-
-    async def reject_oversized_record(_self, _key: str, _payload: str) -> None:
-        raise ValueError("memory record exceeds its size limit")
-
-    monkeypatch.setattr(MemoryRepo, "write", reject_oversized_record)
-    result = await execute(
-        _delegate_ctx(make_deps(tmp_path)),
-        {"persona": "researcher", "objective": "summarize", "use_mock": True},
-    )
-
-    assert json.loads(result)["status"] == "completed"
-
-
-async def test_delegate_task_execute_requires_persona_and_objective(tmp_path: Path):
-    """execute raises ValueError on a missing required argument (contract pin)."""
-    from deverino_v2.skills.system_skills.delegate_task.skill import execute
-
-    deps = make_deps(tmp_path)
-    ctx = _delegate_ctx(deps)
-    with pytest.raises(ValueError, match="persona"):
-        await execute(ctx, {"objective": "x", "use_mock": True})
-    with pytest.raises(ValueError, match="objective"):
-        await execute(ctx, {"persona": "x", "use_mock": True})
-
-
-async def test_delegate_task_loads_persona_from_workspace(tmp_path: Path):
-    """execute reads a persona template from <workspace>/deverino/personas/<name>.md."""
-    from deverino_v2.skills.system_skills.delegate_task.skill import execute
-
-    personas = tmp_path / "deverino" / "personas"
-    personas.mkdir(parents=True)
-    (personas / "researcher.md").write_text("You are a meticulous research sub-agent.")
-
-    deps = make_deps(tmp_path)
-    ctx = _delegate_ctx(deps, persona="researcher")
-    result = await execute(ctx, {"persona": "researcher", "objective": "find Y", "use_mock": True})
-    assert json.loads(result)["status"] == "completed"
-    # The mock output does not echo the persona text, but execute did load the file
-    # (no FileNotFoundError) — proven by a successful return here.
-
-
-def test_delegate_task_loads_bundled_persona_and_strips_frontmatter(tmp_path: Path):
-    """_load_persona reads a bundled persona, using only the body as the system prompt."""
-    from deverino_v2.skills.system_skills.delegate_task.skill import _load_persona
-
-    # A bare workspace (no personas dir) → bundled `researcher` resolves.
-    deps = make_deps(tmp_path)
-    ctx = _delegate_ctx(deps, persona="researcher")
-    body = _load_persona(ctx, "researcher")
-    # Frontmatter is stripped: the YAML fence and `name:`/`output_artifacts:` fields are gone.
-    assert "---" not in body
-    assert "output_artifacts" not in body
-    # The body (the actual system prompt) is present.
-    assert "research sub-agent" in body
-    assert "Output contract" in body
-
-
-def test_delegate_task_workspace_persona_overrides_bundled(tmp_path: Path):
-    """A workspace persona wins over a bundled persona of the same name."""
-    from deverino_v2.skills.system_skills.delegate_task.skill import _load_persona
-
-    personas = tmp_path / "deverino" / "personas"
-    personas.mkdir(parents=True)
-    (personas / "researcher.md").write_text("You are a meticulous research sub-agent.")
-
-    deps = make_deps(tmp_path)
-    ctx = _delegate_ctx(deps, persona="researcher")
-    body = _load_persona(ctx, "researcher")
-    # The workspace override (plain text, no frontmatter) is used verbatim, not the
-    # bundled researcher body.
-    assert body == "You are a meticulous research sub-agent."
-
-
-def test_delegate_task_unknown_persona_falls_back_to_inline_default(tmp_path: Path):
-    """An unknown persona name falls back to the inline default, not an error."""
-    from deverino_v2.skills.system_skills.delegate_task.skill import (
-        _DEFAULT_PERSONA,
-        _load_persona,
-    )
-
-    deps = make_deps(tmp_path)
-    ctx = _delegate_ctx(deps, persona="does_not_exist")
-    assert _load_persona(ctx, "does_not_exist") == _DEFAULT_PERSONA
-
-
-# --- list_personas (persona discovery) ----------------------------------------
-#
-# The model picks a persona for `delegate_task` by calling `list_personas` (rides the
-# `skills` capability, like `read_skill`). Discovery shares roots + precedence with
-# `delegate_task._load_persona` via `skills.personas`.
-
-
-def test_list_personas_lists_bundled_personas(tmp_path: Path):
-    """persona_catalog_text lists every bundled persona with name + when_to_use."""
-    from deverino_v2.skills import persona_catalog_text
-
-    text = persona_catalog_text(tmp_path)
-    # The five shipped personas are present, each with its `when_to_use` steering hint.
-    for name in ("researcher", "code-reviewer", "diagnoser", "planner", "summarizer"):
-        assert f"- {name}:" in text
-    assert "use when:" in text
-    # Frontmatter-only fields are NOT leaked into the listing.
-    assert "output_artifacts" not in text
-
-
-def test_list_personas_workspace_override_shadows_bundled(tmp_path: Path):
-    """A workspace persona of the same name replaces the bundled one in the listing."""
-    from deverino_v2.skills import persona_catalog_text
-
-    personas = tmp_path / "deverino" / "personas"
-    personas.mkdir(parents=True)
-    (personas / "researcher.md").write_text(
-        "---\nname: researcher\ndescription: workspace-only researcher.\n"
-        "when_to_use: when the workspace override is in effect.\n---\nbody\n"
-    )
-
-    text = persona_catalog_text(tmp_path)
-    # The workspace override appears (not the bundled description); only one entry.
-    assert "workspace-only researcher." in text
-    assert text.count("- researcher:") == 1
-
-
-def test_resolve_persona_exposes_a_context_only_narrowing_request(tmp_path: Path):
-    """A listable persona carries validated narrowing metadata to delegation."""
-    from deverino_v2.skills import resolve_persona
-
-    root = tmp_path / "deverino" / "personas"
-    root.mkdir(parents=True)
-    (root / "planner.md").write_text(
-        "---\nname: planner\ndescription: p\nwhen_to_use: p\n"
-        "capability_profile: context_only\nmax_tool_calls: 3\n---\nbody\n"
-    )
-
-    resolved = resolve_persona(tmp_path, "planner")
-
-    assert resolved is not None
-    assert resolved.body == "body"
-    assert resolved.persona_requested_profile is not None
-    assert resolved.persona_requested_profile.value == "context_only"
-    assert resolved.max_tool_calls == 3
-
-
-def test_resolve_persona_rejects_unknown_capability_profile(tmp_path: Path):
-    """An unknown metadata profile must not widen a delegated persona's authority."""
-    from deverino_v2.skills import resolve_persona
-
-    root = tmp_path / "deverino" / "personas"
-    root.mkdir(parents=True)
-    source = root / "planner.md"
-    source.write_text("---\ncapability_profile: repo_write\n---\nbody\n")
-
-    with pytest.raises(ValueError, match=rf"{source}.*capability_profile"):
-        resolve_persona(tmp_path, "planner")
-
-
-@pytest.mark.parametrize("raw_max_tool_calls", ["true", "0", '"3"'])
-def test_resolve_persona_rejects_malformed_tool_budget(tmp_path: Path, raw_max_tool_calls: str):
-    """Tool budgets must be positive integers rather than YAML-coerced values."""
-    from deverino_v2.skills import resolve_persona
-
-    root = tmp_path / "deverino" / "personas"
-    root.mkdir(parents=True)
-    source = root / "planner.md"
-    source.write_text(f"---\nmax_tool_calls: {raw_max_tool_calls}\n---\nbody\n")
-
-    with pytest.raises(ValueError, match=rf"{source}.*max_tool_calls"):
-        resolve_persona(tmp_path, "planner")
-
-
-def test_resolve_persona_preserves_plain_text_personas(tmp_path: Path):
-    """A legacy frontmatter-less persona remains usable through both surfaces."""
-    from deverino_v2.skills import resolve_persona
-    from deverino_v2.skills.personas import persona_body
-
-    root = tmp_path / "deverino" / "personas"
-    root.mkdir(parents=True)
-    (root / "legacy.md").write_text("  plain persona body\n")
-
-    resolved = resolve_persona(tmp_path, "legacy")
-
-    assert resolved is not None
-    assert resolved.body == "plain persona body"
-    assert resolved.persona_requested_profile is None
-    assert resolved.max_tool_calls is None
-    assert persona_body(tmp_path, "legacy") == "plain persona body"
-
-
-@pytest.mark.parametrize(
-    "text",
-    [
-        "---\nname: planner\n",
-        "--- not-a-fence\nname: planner\n---\nbody\n",
-    ],
-)
-def test_resolve_persona_rejects_unterminated_or_malformed_frontmatter(tmp_path: Path, text: str):
-    """A fence signals frontmatter, so invalid fenced personas cannot become legacy text."""
-    from deverino_v2.skills import resolve_persona
-
-    root = tmp_path / "deverino" / "personas"
-    root.mkdir(parents=True)
-    source = root / "planner.md"
-    source.write_text(text)
-
-    with pytest.raises(ValueError, match=rf"{source}.*frontmatter"):
-        resolve_persona(tmp_path, "planner")
-
-
-def test_list_personas_empty_when_no_personas(tmp_path: Path):
-    """With no bundled + no workspace personas, the listing says so (no error)."""
-    import deverino_v2.skills.personas as personas_mod
-    from deverino_v2.skills.personas import persona_catalog_text
-
-    # Point discovery at an empty bundled dir by monkeypatching the module constant.
-    fake_bundled = tmp_path / "empty_bundled"
-    fake_bundled.mkdir()
-    orig = personas_mod._BUNDLED_DIR
-    personas_mod._BUNDLED_DIR = fake_bundled
-    try:
-        text = persona_catalog_text(tmp_path)  # no workspace personas either
-    finally:
-        personas_mod._BUNDLED_DIR = orig
-    assert "No personas are available" in text
-
-
-def test_list_personas_tool_rides_skills_capability(tmp_path: Path):
-    """list_personas is hidden until load_capability('skills'), then appears + runs."""
-    from pydantic_ai import ModelResponse, TextPart, ToolCallPart
-    from pydantic_ai.models.function import FunctionModel
-
-    deps = make_deps(tmp_path)
-    agent = build_agent(deps, model="test")
-    seen_tools: list[list[str]] = []
-    step = {"i": 0}
-
-    async def model(messages, info):
-        seen_tools.append([t.name for t in info.function_tools])
-        step["i"] += 1
-        if step["i"] == 1:
-            return ModelResponse(
-                parts=[ToolCallPart(tool_name="load_capability", args={"id": "skills"})]
-            )
-        if step["i"] == 2:
-            return ModelResponse(parts=[ToolCallPart(tool_name="list_personas", args={})])
-        return ModelResponse(parts=[TextPart(content="done")])
-
-    with agent.override(model=FunctionModel(model)):
-        agent.run_sync("list personas", deps=deps)
-
-    # Request 1: list_personas is hidden (deferred); only load_capability is visible.
-    assert "list_personas" not in seen_tools[0]
-    assert "load_capability" in seen_tools[0]
-    # Request 2: after load_capability('skills'), list_personas is visible.
-    assert "list_personas" in seen_tools[1]
-
-    returns = [
-        e.event
-        for e in deps.bus.store._events
-        if isinstance(e.event, ToolReturned) and e.event.tool_name == "list_personas"
-    ]
-    assert returns, "list_personas produced no ToolReturned event"
-    assert returns[0].failed is False
-    assert "researcher" in returns[0].result
-
-
-def test_personas_surfaced_in_skill_catalog_description(tmp_path: Path):
-    """The base agent sees personas before loading the skills capability."""
-    from pydantic_ai import ModelResponse, TextPart
-    from pydantic_ai.models.function import FunctionModel
-
-    deps = make_deps(tmp_path)
-    agent = build_agent(deps, model="test")
-    instructions: list[str] = []
-    step = {"i": 0}
-
-    async def model(messages, info):
-        instructions.append(getattr(messages[-1], "instructions", "") or "")
-        step["i"] += 1
-        return ModelResponse(parts=[TextPart(content="done")])
-
-    with agent.override(model=FunctionModel(model)):
-        agent.run_sync("anything", deps=deps)
-
-    # Request 1 instructions carry the skills catalog AND the persona listing.
-    assert "Personas (for delegate_task" in instructions[0]
-    assert "- researcher:" in instructions[0]
-    assert "use when:" in instructions[0]
-
-
-def test_personas_listing_suppressed_when_empty(tmp_path: Path):
-    """No personas → the catalog description shows skills only (no "no personas" noise)."""
-    from pydantic_ai import ModelResponse, TextPart
-    from pydantic_ai.models.function import FunctionModel
-
-    import deverino_v2.skills.personas as personas_mod
-
-    fake_bundled = tmp_path / "empty_bundled"
-    fake_bundled.mkdir()
-    orig = personas_mod._BUNDLED_DIR
-    personas_mod._BUNDLED_DIR = fake_bundled
-    try:
-        deps = make_deps(tmp_path)
-        agent = build_agent(deps, model="test")
-        instructions: list[str] = []
-        step = {"i": 0}
-
-        async def model(messages, info):
-            instructions.append(getattr(messages[-1], "instructions", "") or "")
-            step["i"] += 1
-            return ModelResponse(parts=[TextPart(content="done")])
-
-        with agent.override(model=FunctionModel(model)):
-            agent.run_sync("anything", deps=deps)
-    finally:
-        personas_mod._BUNDLED_DIR = orig
-
-    # Skills catalog is present (delegate_task ships from the system root)…
-    assert "Skills (call after" in instructions[0]
-    # …but no "no personas" hint is appended.
-    assert "No personas are available" not in instructions[0]
-    assert "Personas (for delegate_task" not in instructions[0]
-
-
-def test_delegate_task_runs_through_the_agent_tool_seam(tmp_path: Path):
-    """End-to-end: the model loads the catalog, calls delegate_task (mock), gets content."""
-    deps = make_deps(tmp_path)
-    agent = build_agent(deps, model="test")
-    step = {"i": 0}
-
-    async def model(messages, info):
-        step["i"] += 1
-        if step["i"] == 1:
-            return ModelResponse(
-                parts=[ToolCallPart(tool_name="load_capability", args={"id": "skills"})]
-            )
-        if step["i"] == 2:
-            return ModelResponse(
-                parts=[
-                    ToolCallPart(
-                        tool_name="delegate_task",
-                        args={
-                            "persona": "researcher",
-                            "objective": "summarize Z",
-                            "use_mock": True,
-                        },
-                    )
-                ]
-            )
-        return ModelResponse(parts=[TextPart(content="delegated")])
-
-    with agent.override(model=FunctionModel(model)):
-        agent.run_sync("delegate summarizing Z", deps=deps)
-
-    returns = [
-        e.event
-        for e in deps.bus.store._events
-        if isinstance(e.event, ToolReturned) and e.event.tool_name == "delegate_task"
-    ]
-    assert returns, "delegate_task produced no ToolReturned event"
-    assert returns[0].failed is False
-    assert "Mock synthesis" in returns[0].result
+    assert all(not returned.failed for returned in returns)
+    assert all("echo:dup" in returned.result for returned in returns)
 
 
 # --- Knowledge serving -------------------------------------------------------
@@ -1280,13 +811,8 @@ def test_read_skill_unknown_name_returns_error_string(tmp_path: Path):
     assert "unknown knowledge skill: delegate_task" in returns[1].result
 
 
-def test_duplicate_read_skill_call_is_refused(tmp_path: Path):
-    """A duplicate ``read_skill("docs")`` call is refused.
-
-    ``read_skill`` flows through the same ``ToolPolicy`` dedup as a callable skill:
-    the first call executes, the second is refused and a failed ``ToolReturned`` is published.
-    Knowledge calls are not special.
-    """
+def test_repeated_read_skill_call_executes_twice(tmp_path: Path):
+    """Knowledge skills may be read repeatedly with identical arguments."""
     _write_knowledge_skill(tmp_path, "docs", body="# Docs\n\nBody.")
     deps, agent = _agent_with_knowledge(tmp_path)
     step = {"i": 0}
@@ -1298,7 +824,6 @@ def test_duplicate_read_skill_call_is_refused(tmp_path: Path):
                 parts=[ToolCallPart(tool_name="load_capability", args={"id": "skills"})]
             )
         if step["i"] in (2, 3):
-            # Same read_skill, same args twice → the second is refused by dedup.
             return ModelResponse(
                 parts=[ToolCallPart(tool_name="read_skill", args={"name": "docs"})]
             )
@@ -1313,9 +838,8 @@ def test_duplicate_read_skill_call_is_refused(tmp_path: Path):
         if isinstance(e.event, ToolReturned) and e.event.tool_name == "read_skill"
     ]
     assert len(returns) == 2
-    assert returns[0].failed is False  # first call executed
-    assert returns[1].failed is True  # second refused by dedup
-    assert "# Docs" in returns[0].result
+    assert all(not returned.failed for returned in returns)
+    assert all("# Docs" in returned.result for returned in returns)
 
 
 def test_knowledge_only_workspace_offers_read_skill(tmp_path: Path):

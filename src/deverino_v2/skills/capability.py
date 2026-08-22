@@ -27,26 +27,18 @@ from pydantic_ai.capabilities import Capability
 
 from ..deps import Deps
 from .catalog import SKILL_USAGE_INSTRUCTIONS
-from .personas import persona_catalog_text
 from .registry import SkillRegistry
 
 
 def _catalog_description(ctx: RunContext[Deps]) -> str:
     """The compact catalog the base agent sees (resolved Q6: lists every skill).
 
-    Appends the persona catalog so the model can pick a persona for ``delegate_task``
-    *before* loading the capability — it sees names + ``when_to_use`` up front and calls
-    ``list_personas`` (once loaded) only for a refresher. The persona listing is sourced
-    from the same shared resolver as ``delegate_task`` (:func:`.personas.persona_catalog_text`),
-    so what the catalog advertises is what delegation will use.
+    The persona listing used to ride along here so the model could pick one for
+    ``delegate_task`` before loading the capability. Delegation now comes from the harness
+    ``SubAgents`` capability, which renders its own roster as a static instruction, so a
+    second listing here would be a rival source that can disagree with it.
     """
-    skills_catalog = ctx.deps.skills.catalog_text()
-    personas = persona_catalog_text(ctx.deps.workspace)
-    # ``persona_catalog_text`` returns a short "no personas" hint when empty; that's noise
-    # in the base description when no personas exist, so suppress it and show skills only.
-    if personas.startswith("Personas ("):
-        return f"{skills_catalog}\n\n{personas}"
-    return skills_catalog
+    return ctx.deps.skills.catalog_text()
 
 
 async def read_skill(ctx: RunContext[Deps], name: str) -> str:
@@ -58,16 +50,6 @@ async def read_skill(ctx: RunContext[Deps], name: str) -> str:
     if manifest is None:
         return f"unknown knowledge skill: {name}"
     return manifest.body
-
-
-async def list_personas(ctx: RunContext[Deps]) -> str:
-    """List personas available for delegate_task's `persona` argument.
-
-    Each entry is `name: description — use when: when_to_use`. Call this before
-    `delegate_task` to pick the right persona; an unknown name falls back to a generic
-    default, so delegation still works even with no match.
-    """
-    return persona_catalog_text(ctx.deps.workspace)
 
 
 def SkillCatalog(registry: SkillRegistry) -> Capability[Deps]:
@@ -88,8 +70,8 @@ def SkillCatalog(registry: SkillRegistry) -> Capability[Deps]:
         description=_catalog_description,
         instructions=SKILL_USAGE_INSTRUCTIONS,
         defer_loading=True,
-        tools=[*registry.build_tools(), Tool(read_skill), Tool(list_personas)],
+        tools=[*registry.build_tools(), Tool(read_skill)],
     )
 
 
-__all__ = ["SkillCatalog", "list_personas", "read_skill"]
+__all__ = ["SkillCatalog", "read_skill"]

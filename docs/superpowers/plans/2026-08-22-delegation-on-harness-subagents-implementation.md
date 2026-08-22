@@ -260,3 +260,21 @@ sensitivity, not a test to paper over.
 - a delegate's result now renders as a Pydantic `str()` rather than indented JSON (G1);
 - the `delegate_task:<persona>` blackboard write is gone (G5);
 - `list_personas` is gone.
+
+
+## Outcome
+
+Executed. Tasks 2 and 3 merged (`skills/personas.py:30` imported `CapabilityProfile` from the
+module task 2 deletes, so they could not land separately and leave a green tree).
+
+1,243 lines of source deleted across four files, 148 added in `delegation.py`. 489 lines of
+persona and delegate-task tests removed from `tests/test_skills.py`; `tests/test_delegation.py`
+went from 809 lines to 170.
+
+Verified: 463 passing, 2 failing (`test_evals.py::test_tool_use_dataset_passes_with_scripted_function_model`
+and `test_retrieval_evaluation.py::test_snapshot_binds_fed_manifest_queries_schema_and_embedder`,
+both confirmed failing with the change stashed). `ruff check src tests` clean. `ty check src`
+reports 3 errors, all pre-existing in `documents/forge_paper.py`. A delegation driven through
+`SessionCoordinator.run_turn` produced `SessionStarted → ToolCalled(delegate_task) →
+ToolReturned(delegate_task) → AssistantResponded → ContextMapDistilled`, with all five personas
+present in the static prompt roster.

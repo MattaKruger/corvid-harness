@@ -378,6 +378,7 @@ def build_agent(
     )
 
     from .control import circuit_breaker_hooks, stop_signal_hooks  # noqa: PLC0415
+    from .delegation import delegation_capability  # noqa: PLC0415
     from .skills import SkillCatalog  # noqa: PLC0415
 
     history_compaction = TieredCompaction(
@@ -415,6 +416,9 @@ def build_agent(
     # discovered, so an empty workspace doesn't advertise a pointless ``load_capability``.
     if not deps.skills.is_empty():
         capabilities.append(SkillCatalog(deps.skills))
+    # ``SubAgents.get_toolset()`` already returns ``None`` on an empty roster, so this needs no
+    # ``is_empty()`` guard of its own.
+    capabilities.append(delegation_capability(deps.workspace))
     if instrumentation is not None:
         capabilities.append(Instrumentation(settings=instrumentation))
 

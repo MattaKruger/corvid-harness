@@ -26,10 +26,6 @@ envelope as `list_directory` or `read_file`.
 duplicates. Adapt your approach instead.
 - Knowledge skills are NOT tools. To read a knowledge skill's body, call `read_skill(name)` \
   with the skill's name from the catalog.
-- `delegate_task` takes a `persona` name. The catalog description lists the available \
-  personas with their `when_to_use` — pick the matching name from there. Call \
-  `list_personas` (now that the capability is loaded) only to refresh the list. An unknown \
-  name falls back to a generic default, so delegation still works even with no match.
 """
 
 

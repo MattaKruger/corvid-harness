@@ -8,8 +8,7 @@ dataclass built from ``Deps``** plus per-call fields (``skill_name``, ``argument
 the skill concept stays portable.
 
 What it carries today (what exists in ``Deps``):
-- ``workspace`` — the project root (skills read/write files under it; e.g.
-  ``delegate_task`` reads a persona from ``<workspace>/deverino/personas/``).
+- ``workspace`` — the project root (skills read and write files under it).
 - ``bus`` — the event log's write boundary (a skill may publish domain events).
 - ``state`` — the live :class:`SessionState` projection (read-only view of run state).
 - ``skills`` — the registry (a skill may resolve other skills by name/alias).
