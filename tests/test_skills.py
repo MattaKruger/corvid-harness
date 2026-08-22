@@ -1670,8 +1670,8 @@ def test_deps_carries_a_separate_design_doc_retrieval_service(tmp_path: Path):
 def test_the_two_services_address_different_vespa_document_types(tmp_path: Path):
     deps = make_deps(tmp_path)
 
-    paper_url = deps.retrieval.index._document_url("x")  # noqa: SLF001
-    doc_url = deps.doc_retrieval.index._document_url("x")  # noqa: SLF001
+    paper_url = deps.retrieval.index._document_url("x")
+    doc_url = deps.doc_retrieval.index._document_url("x")
 
     assert "/paper_chunk/" in paper_url
     assert "/design_doc/" in doc_url
@@ -1685,8 +1685,8 @@ def test_the_design_doc_embedder_uses_its_own_query_instruction(tmp_path: Path):
 
     deps = make_deps(tmp_path)
 
-    assert deps.retrieval.embedder._query_instruction == PAPER_QUERY_INSTRUCTION  # noqa: SLF001
+    assert deps.retrieval.embedder._query_instruction == PAPER_QUERY_INSTRUCTION
     assert (
-        deps.doc_retrieval.embedder._query_instruction  # noqa: SLF001
+        deps.doc_retrieval.embedder._query_instruction
         == DESIGN_DOC_QUERY_INSTRUCTION
     )
