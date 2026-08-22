@@ -16,6 +16,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from ..documents.design_docs import DocChunk
 from ..documents.models import Chunk
 
 RankProfile = Literal["bm25", "dense", "hybrid"]
@@ -66,6 +67,21 @@ class QueryFilters(BaseModel):
 
     categories: tuple[str, ...] = ()
     paper_ids: tuple[str, ...] = ()
+
+    def clauses(self) -> tuple[str, ...]:
+        """YQL fragments for the fields this corpus filters on.
+
+        The fragments live here rather than in the client because the field names they
+        reference belong to a corpus, and the client no longer knows which one.
+        """
+        rendered: list[str] = []
+        if self.categories:
+            terms = " or ".join(f'categories contains "{c}"' for c in self.categories)
+            rendered.append(f"({terms})")
+        if self.paper_ids:
+            terms = " or ".join(f'paper_id contains "{p}"' for p in self.paper_ids)
+            rendered.append(f"({terms})")
+        return tuple(rendered)
 
 
 class SearchHit(BaseModel):
@@ -134,8 +150,13 @@ class PaperResult(BaseModel):
         return f"{self.paper_id}v{self.version}"
 
     @classmethod
-    def from_group(cls, group: dict[str, Any], *, rank_profile: RankProfile) -> PaperResult:
+    def from_group(
+        cls, group: dict[str, Any], *, rank_profile: RankProfile, id_field: str = "paper_id"
+    ) -> PaperResult:
         """Build a paper from one ``group:string:<paper_id>`` node of a grouping response.
+
+        ``id_field`` is accepted to satisfy the ``GroupParser`` protocol and is always
+        ``paper_id`` here; the group's own ``value`` already carries the key.
 
         Identity fields come from the best hit rather than from the group: the grouping key
         is ``paper_id`` alone, so title, authors and version are read off a document.
@@ -168,6 +189,152 @@ class PaperResult(BaseModel):
         )
 
 
+class DocFilters(BaseModel):
+    """Metadata restrictions for the design-doc corpus.
+
+    ``include_superseded`` defaults to True so an unfiltered search sees everything. The flag
+    is a declaration a document makes about itself, not a reason to hide it from a reader who
+    asked a direct question.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    topic_slug: str = ""
+    include_superseded: bool = True
+
+    def clauses(self) -> tuple[str, ...]:
+        rendered: list[str] = []
+        if self.topic_slug:
+            rendered.append(f'(topic_slug contains "{self.topic_slug}")')
+        if not self.include_superseded:
+            rendered.append("superseded = false")
+        return tuple(rendered)
+
+
+class DocHit(BaseModel):
+    """One retrieved passage of a design document."""
+
+    model_config = ConfigDict(frozen=True)
+
+    chunk_id: str
+    doc_id: str
+    title: str = ""
+    rel_path: str = ""
+    section_path: str = ""
+    text: str = ""
+    relevance: float = 0.0
+    rank_profile: RankProfile = "hybrid"
+
+    @classmethod
+    def from_child(cls, child: dict[str, Any], *, rank_profile: RankProfile) -> DocHit:
+        fields = child.get("fields", {})
+        return cls(
+            chunk_id=fields.get("chunk_id", ""),
+            doc_id=fields.get("doc_id", ""),
+            title=fields.get("title", ""),
+            rel_path=fields.get("rel_path", ""),
+            section_path=fields.get("section_path", ""),
+            text=fields.get("chunk_text", ""),
+            relevance=float(child.get("relevance", 0.0)),
+            rank_profile=rank_profile,
+        )
+
+
+class DocResult(BaseModel):
+    """Passage hits grouped to the design document that owns them.
+
+    No ``version`` field: documents do not have versions, so ``group(doc_id)`` is a unique key
+    and the collapse caveat that applies to :class:`PaperResult` does not arise here.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    doc_id: str
+    title: str = ""
+    rel_path: str = ""
+    topic_slug: str = ""
+    doc_date: int = 0
+    superseded: bool = False
+    relevance: float = 0.0
+    hits: tuple[DocHit, ...] = ()
+
+    @classmethod
+    def from_group(
+        cls, group: dict[str, Any], *, rank_profile: RankProfile, id_field: str = "doc_id"
+    ) -> DocResult:
+        """Build a document from one ``group:string:<doc_id>`` node.
+
+        Identity and lineage come off the best hit rather than the group, because the grouping
+        key is ``doc_id`` alone. ``relevance`` is the group's ``best`` aggregate: one passage
+        that answers the question beats five weak mentions.
+        """
+        hitlists = [
+            child
+            for child in group.get("children", ())
+            if str(child.get("id", "")).startswith("hitlist:")
+        ]
+        hits = tuple(
+            DocHit.from_child(child, rank_profile=rank_profile)
+            for hitlist in hitlists
+            for child in hitlist.get("children", ())
+            if "fields" in child
+        )
+        best = hits[0] if hits else None
+        fields = next(
+            (
+                child["fields"]
+                for hitlist in hitlists
+                for child in hitlist.get("children", ())
+                if "fields" in child
+            ),
+            {},
+        )
+        return cls(
+            doc_id=str(group.get("value", "")),
+            title=best.title if best else "",
+            rel_path=best.rel_path if best else "",
+            topic_slug=fields.get("topic_slug", ""),
+            doc_date=int(fields.get("doc_date", 0)),
+            superseded=bool(fields.get("superseded", False)),
+            relevance=float(group.get("fields", {}).get("best", 0.0)),
+            hits=hits,
+        )
+
+
+class IndexedDesignDoc(BaseModel):
+    """A design-document chunk paired with its embedding, ready to feed."""
+
+    model_config = ConfigDict(frozen=True)
+
+    chunk: DocChunk
+    embedding: tuple[float, ...]
+
+    @property
+    def document_id(self) -> str:
+        """Derived, so re-feeding a document overwrites rather than duplicates."""
+        return f"{self.chunk.doc_id}-{self.chunk.ordinal}"
+
+    def to_fields(self) -> dict[str, Any]:
+        """The ``fields`` body of a ``/document/v1`` POST."""
+        return {
+            "chunk_id": self.chunk.chunk_id,
+            "doc_id": self.chunk.doc_id,
+            "ordinal": self.chunk.ordinal,
+            "title": self.chunk.title,
+            "rel_path": self.chunk.rel_path,
+            "topic_slug": self.chunk.topic_slug,
+            "doc_date": self.chunk.doc_date,
+            "superseded": self.chunk.superseded,
+            "section_path": self.chunk.section_path,
+            "chunk_text": self.chunk.text,
+            "parser_version": self.chunk.parser_version,
+            "chunking_version": self.chunk.chunking_version,
+            # An indexed dense tensor is fed as ``{"values": [...]}``; a bare array is
+            # rejected with a message naming neither the field nor the real problem.
+            "embedding": {"values": list(self.embedding)},
+        }
+
+
 class FeedReport(BaseModel):
     """Outcome of one feed batch."""
 
@@ -183,8 +350,12 @@ class FeedReport(BaseModel):
 
 
 __all__ = [
+    "DocFilters",
+    "DocHit",
+    "DocResult",
     "FeedReport",
     "IndexedChunk",
+    "IndexedDesignDoc",
     "PaperResult",
     "QueryFilters",
     "RankProfile",

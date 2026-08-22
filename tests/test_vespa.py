@@ -10,8 +10,16 @@ import pytest
 
 from deverino_v2.documents.models import Chunk
 from deverino_v2.vespa.client import HttpVespaIndex, build_query_body
+from deverino_v2.vespa.corpus import DESIGN_DOCS, PAPERS
 from deverino_v2.vespa.deploy import APP_DIR, package
-from deverino_v2.vespa.models import IndexedChunk, PaperResult, QueryFilters
+from deverino_v2.vespa.models import (
+    DocFilters,
+    DocResult,
+    IndexedChunk,
+    IndexedDesignDoc,
+    PaperResult,
+    QueryFilters,
+)
 
 
 def _chunk(ordinal: int = 0) -> IndexedChunk:
@@ -366,3 +374,153 @@ def test_schema_tensor_width_matches_the_configured_dimension():
     dimension = Settings(_env_file=None).embedding_dimension
 
     assert f"tensor<float>(x[{dimension}])" in schema
+
+
+# --- Corpus parameterisation -------------------------------------------------
+
+
+def test_the_default_corpus_leaves_the_paper_query_unchanged():
+    """Every existing call site omits `corpus`; the paper YQL must not move."""
+    explicit = build_query_body(
+        "x", embedding=[0.1], rank_profile="hybrid", filters=None, top_k=5, corpus=PAPERS
+    )
+    implicit = build_query_body("x", embedding=[0.1], rank_profile="hybrid", filters=None, top_k=5)
+
+    assert explicit == implicit
+    assert "from paper_chunk where" in implicit["yql"]
+    assert "group(paper_id)" in implicit["yql"]
+
+
+def test_filters_render_their_own_yql_fragments():
+    assert QueryFilters(categories=("cs.IR",)).clauses() == ('(categories contains "cs.IR")',)
+    assert QueryFilters().clauses() == ()
+
+
+def test_doc_filters_render_topic_and_supersession():
+    assert DocFilters(topic_slug="context-map").clauses() == (
+        '(topic_slug contains "context-map")',
+    )
+    assert DocFilters(include_superseded=False).clauses() == ("superseded = false",)
+    # The default filters nothing, so an unfiltered search sees the whole corpus.
+    assert DocFilters().clauses() == ()
+
+
+def test_doc_query_addresses_the_design_doc_schema():
+    body = build_query_body(
+        "how is the context map bounded",
+        embedding=[0.1],
+        rank_profile="hybrid",
+        filters=DocFilters(include_superseded=False),
+        top_k=5,
+        corpus=DESIGN_DOCS,
+    )
+
+    assert "from design_doc where" in body["yql"]
+    assert "group(doc_id)" in body["yql"]
+    assert "superseded = false" in body["yql"]
+
+
+def _doc_group() -> dict:
+    return {
+        "id": "group:string:20260820-context-map-cartographer-design",
+        "value": "20260820-context-map-cartographer-design",
+        "fields": {"best": 0.71},
+        "children": [
+            {
+                "id": "hitlist:hits",
+                "children": [
+                    {
+                        "relevance": 0.71,
+                        "fields": {
+                            "chunk_id": "20260820-context-map-cartographer-design#2",
+                            "doc_id": "20260820-context-map-cartographer-design",
+                            "title": "Context-map Cartographer",
+                            "rel_path": "docs/20260820-context-map-cartographer-design.md",
+                            "topic_slug": "context-map",
+                            "doc_date": 1787184000,
+                            "superseded": False,
+                            "section_path": "Design > Refresh",
+                            "chunk_text": "The distiller runs on a bounded evidence window.",
+                        },
+                    }
+                ],
+            }
+        ],
+    }
+
+
+def test_doc_result_parses_a_grouping_node():
+    result = DocResult.from_group(_doc_group(), rank_profile="hybrid", id_field="doc_id")
+
+    assert result.doc_id == "20260820-context-map-cartographer-design"
+    assert result.title == "Context-map Cartographer"
+    assert result.rel_path == "docs/20260820-context-map-cartographer-design.md"
+    assert result.topic_slug == "context-map"
+    assert result.doc_date == 1787184000
+    assert result.superseded is False
+    assert result.relevance == pytest.approx(0.71)
+    assert result.hits[0].section_path == "Design > Refresh"
+    assert result.hits[0].rank_profile == "hybrid"
+
+
+async def test_the_index_parses_groups_with_its_corpus_result_model():
+    payload = {
+        "root": {
+            "children": [
+                {
+                    "id": "group:root:0",
+                    "children": [{"id": "grouplist:doc_id", "children": [_doc_group()]}],
+                }
+            ]
+        }
+    }
+
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(lambda r: httpx.Response(200, json=payload))
+    ) as client:
+        index = HttpVespaIndex("http://x", client=client, corpus=DESIGN_DOCS)
+        results = await index.search("x", embedding=[0.1], rank_profile="hybrid")
+
+    assert isinstance(results[0], DocResult)
+    assert results[0].topic_slug == "context-map"
+
+
+async def test_the_doc_corpus_feeds_to_its_own_document_type():
+    from deverino_v2.documents.design_docs import DocChunk
+
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(str(request.url))
+        return httpx.Response(200, json={"id": "ok"})
+
+    doc = IndexedDesignDoc(
+        chunk=DocChunk(
+            chunk_id="20260820-x#0",
+            doc_id="20260820-x",
+            ordinal=0,
+            title="X",
+            rel_path="docs/20260820-x.md",
+            topic_slug="20260820-x",
+            doc_date=1787184000,
+            superseded=False,
+            section_path="Design",
+            text="body",
+            chunking_version="1",
+            parser_version="1",
+        ),
+        embedding=(0.1, 0.2),
+    )
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        index = HttpVespaIndex("http://localhost:8090", client=client, corpus=DESIGN_DOCS)
+        report = await index.feed_chunks([doc])
+
+    assert report.ok
+    assert seen == [
+        "http://localhost:8090/document/v1/deverino/design_doc/docid/20260820-x-0"
+    ]
+    fields = doc.to_fields()
+    assert fields["doc_id"] == "20260820-x"
+    assert fields["superseded"] is False
+    assert fields["embedding"] == {"values": [0.1, 0.2]}

@@ -19,12 +19,12 @@ from typing import Protocol
 
 import httpx
 
-from .models import FeedReport, IndexedChunk, PaperResult, QueryFilters, RankProfile
+from .corpus import PAPERS, CorpusSpec, FeedDocument, Filters
+from .models import FeedReport, RankProfile
 
 _log = logging.getLogger(__name__)
 
 _NAMESPACE = "deverino"
-_DOCUMENT_TYPE = "paper_chunk"
 # Vespa on a laptop; enough parallelism to keep the feed busy without drowning it.
 _FEED_CONCURRENCY = 8
 # Candidate chunks the nearest-neighbour operator considers, as a multiple of the caller's
@@ -36,10 +36,14 @@ _TARGET_HITS_FACTOR = 4
 _HITS_PER_GROUP = 3
 
 
-class VespaIndex(Protocol):
-    """Feed chunks in, get ranked papers out."""
+class VespaIndex[R](Protocol):
+    """Feed documents in, get ranked results out.
 
-    async def feed_chunks(self, chunks: Sequence[IndexedChunk]) -> FeedReport: ...
+    Generic over the result model so a corpus's service is typed: a
+    ``RetrievalService[DocResult]`` cannot be handed a paper index by accident.
+    """
+
+    async def feed_chunks(self, chunks: Sequence[FeedDocument]) -> FeedReport: ...
 
     async def document_count(self) -> int: ...
 
@@ -49,23 +53,16 @@ class VespaIndex(Protocol):
         *,
         embedding: Sequence[float] | None = None,
         rank_profile: RankProfile = "hybrid",
-        filters: QueryFilters | None = None,
+        filters: Filters | None = None,
         top_k: int = 20,
-    ) -> list[PaperResult]: ...
+    ) -> list[R]: ...
 
 
-def _filter_clause(filters: QueryFilters | None) -> str:
-    """Build the metadata restriction appended to the YQL where clause."""
+def _filter_clause(filters: Filters | None) -> str:
+    """Join a filter model's own fragments onto the YQL where clause."""
     if filters is None:
         return ""
-    clauses = []
-    if filters.categories:
-        terms = " or ".join(f'categories contains "{category}"' for category in filters.categories)
-        clauses.append(f"({terms})")
-    if filters.paper_ids:
-        terms = " or ".join(f'paper_id contains "{paper}"' for paper in filters.paper_ids)
-        clauses.append(f"({terms})")
-    return "".join(f" and {clause}" for clause in clauses)
+    return "".join(f" and {clause}" for clause in filters.clauses())
 
 
 def build_query_body(
@@ -73,8 +70,9 @@ def build_query_body(
     *,
     embedding: Sequence[float] | None,
     rank_profile: RankProfile,
-    filters: QueryFilters | None,
+    filters: Filters | None,
     top_k: int,
+    corpus: CorpusSpec = PAPERS,
 ) -> dict:
     """Compose the ``/search/`` request body for a rank profile.
 
@@ -104,13 +102,13 @@ def build_query_body(
         where = f"(userQuery() or {neighbor}){restriction}"
 
     grouping = (
-        f"| all(group(paper_id) max({top_k}) order(-max(relevance()))"
+        f"| all(group({corpus.id_field}) max({top_k}) order(-max(relevance()))"
         f" each(output(max(relevance()) as(best))"
         f" max({_HITS_PER_GROUP}) each(output(summary()))))"
     )
 
     body: dict = {
-        "yql": f"select * from {_DOCUMENT_TYPE} where {where} {grouping}",
+        "yql": f"select * from {corpus.document_type} where {where} {grouping}",
         "ranking.profile": rank_profile,
         # Every hit arrives inside the group tree; a flat page alongside it is pure payload.
         "hits": 0,
@@ -127,12 +125,13 @@ def build_query_body(
     return body
 
 
-def _paper_groups(payload: dict) -> list[dict]:
-    """The per-paper group nodes in a grouping response.
+def _result_groups(payload: dict) -> list[dict]:
+    """The per-result group nodes in a grouping response.
 
-    Vespa nests them ``root`` → ``group:root:0`` → ``grouplist:paper_id`` → one group per
-    paper. Found by label rather than by fixed index because a query that matches nothing
-    returns the root with no levels beneath it.
+    Vespa nests them ``root`` → ``group:root:0`` → ``grouplist:<id field>`` → one group per
+    document. Found by the ``grouplist:`` prefix rather than by fixed index or exact label,
+    because a query that matches nothing returns the root with no levels beneath it and the
+    label varies by corpus.
     """
     for group_root in payload.get("root", {}).get("children", []):
         for node in group_root.get("children", []):
@@ -142,16 +141,30 @@ def _paper_groups(payload: dict) -> list[dict]:
 
 
 class HttpVespaIndex:
-    """A :class:`VespaIndex` over Vespa's document and search APIs."""
+    """A :class:`VespaIndex` over Vespa's document and search APIs.
 
-    def __init__(self, base_url: str, *, client: httpx.AsyncClient | None = None) -> None:
+    ``corpus`` defaults to :data:`~deverino_v2.vespa.corpus.PAPERS` so every pre-existing
+    call site and test is unchanged by the parameterisation.
+    """
+
+    def __init__(
+        self,
+        base_url: str,
+        *,
+        client: httpx.AsyncClient | None = None,
+        corpus: CorpusSpec = PAPERS,
+    ) -> None:
         self._base_url = base_url.rstrip("/")
         self._client = client
+        self._corpus = corpus
 
     def _document_url(self, document_id: str) -> str:
-        return f"{self._base_url}/document/v1/{_NAMESPACE}/{_DOCUMENT_TYPE}/docid/{document_id}"
+        return (
+            f"{self._base_url}/document/v1/{_NAMESPACE}"
+            f"/{self._corpus.document_type}/docid/{document_id}"
+        )
 
-    async def feed_chunks(self, chunks: Sequence[IndexedChunk]) -> FeedReport:
+    async def feed_chunks(self, chunks: Sequence[FeedDocument]) -> FeedReport:
         """PUT every chunk, reporting failures rather than raising on the first one.
 
         A partial feed is the normal failure: one malformed document should not abandon
@@ -165,7 +178,7 @@ class HttpVespaIndex:
         semaphore = asyncio.Semaphore(_FEED_CONCURRENCY)
         errors: list[str] = []
 
-        async def put(chunk: IndexedChunk) -> bool:
+        async def put(chunk: FeedDocument) -> bool:
             async with semaphore:
                 try:
                     # POST, not PUT. In ``/document/v1`` PUT is a *partial update* whose
@@ -211,7 +224,10 @@ class HttpVespaIndex:
         try:
             response = await client.post(
                 f"{self._base_url}/search/",
-                json={"yql": f"select * from {_DOCUMENT_TYPE} where true", "hits": 0},
+                json={
+                    "yql": f"select * from {self._corpus.document_type} where true",
+                    "hits": 0,
+                },
             )
             response.raise_for_status()
             payload = response.json()
@@ -231,15 +247,16 @@ class HttpVespaIndex:
         *,
         embedding: Sequence[float] | None = None,
         rank_profile: RankProfile = "hybrid",
-        filters: QueryFilters | None = None,
+        filters: Filters | None = None,
         top_k: int = 20,
-    ) -> list[PaperResult]:
+    ) -> list:
         body = build_query_body(
             query,
             embedding=embedding,
             rank_profile=rank_profile,
             filters=filters,
             top_k=top_k,
+            corpus=self._corpus,
         )
         owned = self._client is None
         client = self._client or httpx.AsyncClient(timeout=60.0)
@@ -252,8 +269,10 @@ class HttpVespaIndex:
                 await client.aclose()
 
         return [
-            PaperResult.from_group(group, rank_profile=rank_profile)
-            for group in _paper_groups(payload)
+            self._corpus.result.from_group(
+                group, rank_profile=rank_profile, id_field=self._corpus.id_field
+            )
+            for group in _result_groups(payload)
         ]
 
 

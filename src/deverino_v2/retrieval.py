@@ -19,15 +19,22 @@ import logging
 
 from .embeddings.base import Embedder
 from .vespa.client import VespaIndex
-from .vespa.models import PaperResult, QueryFilters, RankProfile
+from .vespa.corpus import Filters
+from .vespa.models import RankProfile
 
 _log = logging.getLogger(__name__)
 
 
-class RetrievalService:
-    """Query the corpus in one of three modes and return papers with provenance."""
+class RetrievalService[R]:
+    """Query one corpus in one of three modes and return results with provenance.
 
-    def __init__(self, embedder: Embedder, index: VespaIndex) -> None:
+    Generic over the corpus's result model. The body decides nothing corpus-specific, which
+    is why one service serves both the arXiv papers and this repo's design docs: the document
+    type, the grouping key, and the result model live on the index's
+    :class:`~deverino_v2.vespa.corpus.CorpusSpec`.
+    """
+
+    def __init__(self, embedder: Embedder, index: VespaIndex[R]) -> None:
         self._embedder = embedder
         self._index = index
 
@@ -37,7 +44,7 @@ class RetrievalService:
         return self._embedder
 
     @property
-    def index(self) -> VespaIndex:
+    def index(self) -> VespaIndex[R]:
         """Exposed for the ingest pipeline, which feeds rather than searches."""
         return self._index
 
@@ -50,10 +57,10 @@ class RetrievalService:
         query: str,
         *,
         mode: RankProfile = "hybrid",
-        filters: QueryFilters | None = None,
+        filters: Filters | None = None,
         top_k: int = 10,
-    ) -> list[PaperResult]:
-        """Retrieve papers, each carrying the passages that matched.
+    ) -> list[R]:
+        """Retrieve results, each carrying the passages that matched.
 
         The only thing this decides is whether the query needs a vector; ranking and the
         collapse from chunks to papers are Vespa's, expressed in the YQL that
