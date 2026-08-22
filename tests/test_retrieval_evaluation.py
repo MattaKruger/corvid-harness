@@ -7,8 +7,10 @@ from pathlib import Path
 
 import pytest
 
+from deverino_v2.documents.chunking import CHUNKING_VERSION
 from deverino_v2.documents.manifest import CorpusManifest
 from deverino_v2.documents.models import PaperMetadata
+from deverino_v2.documents.parsing import PARSER_VERSION
 from deverino_v2.embeddings import FakeEmbedder
 from deverino_v2.retrieval import RetrievalService
 from deverino_v2.vespa.models import PaperResult, RankProfile, SearchHit
@@ -158,8 +160,8 @@ async def test_snapshot_binds_fed_manifest_queries_schema_and_embedder(tmp_path:
     assert snapshot.vespa_document_count == 5
     assert snapshot.embedding_model == "fake"
     assert snapshot.embedding_dimension == 4
-    assert snapshot.parser_version == "1"
-    assert snapshot.chunking_version == "1"
+    assert snapshot.parser_version == PARSER_VERSION
+    assert snapshot.chunking_version == CHUNKING_VERSION
     assert snapshot.embedding_input_template_version == "1"
     assert len(snapshot.snapshot_id) == 16
     assert (
