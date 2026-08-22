@@ -10,6 +10,8 @@ from pydantic import ValidationError
 from deverino_v2.blackboard import Blackboard
 from deverino_v2.events import (
     AssistantResponded,
+    ChunksEmbedded,
+    DocumentsParsed,
     EventBus,
     EventStore,
     MemoryWritten,
@@ -17,6 +19,8 @@ from deverino_v2.events import (
     SessionState,
     ToolCalled,
     ToolReturned,
+    VespaFeedCompleted,
+    VespaFeedFailed,
     deserialize_event,
 )
 
@@ -251,3 +255,22 @@ async def test_session_state_derives_from_log_and_tracks_offset():
     await bus.publish(AssistantResponded(session_id="s1", output="done"))
     assert state.last_output == "done"
     assert state.last_offset == 3
+
+
+# --- Corpus discriminator on the ingest events -------------------------------
+
+
+def test_ingest_events_default_to_the_paper_corpus():
+    """The default keeps replay of every already-written log valid."""
+    assert ChunksEmbedded(session_id="s").corpus == "papers"
+    assert VespaFeedCompleted(session_id="s").corpus == "papers"
+    assert VespaFeedFailed(session_id="s").corpus == "papers"
+    assert DocumentsParsed(session_id="s").corpus == "papers"
+
+
+def test_a_corpus_discriminator_survives_serialization():
+    event = ChunksEmbedded(session_id="s", corpus="design_docs", chunk_count=7)
+
+    restored = ChunksEmbedded.model_validate(event.model_dump())
+
+    assert restored.corpus == "design_docs"

@@ -278,6 +278,10 @@ class DocumentsFetched(BaseEvent):
 @register_event
 class DocumentsParsed(BaseEvent):
     type: Literal["documents_parsed"] = "documents_parsed"
+    # Which corpus this run fed. Two ingest runs published indistinguishable events before
+    # this field existed, and a log that cannot answer "which corpus" is a degraded log.
+    # Defaulted so replay of already-written logs stays valid.
+    corpus: str = "papers"
     parser: str = ""
     parser_version: str = ""
     parsed: int = 0
@@ -289,6 +293,10 @@ class DocumentsParsed(BaseEvent):
 @register_event
 class ChunksEmbedded(BaseEvent):
     type: Literal["chunks_embedded"] = "chunks_embedded"
+    # Which corpus this run fed. Two ingest runs published indistinguishable events before
+    # this field existed, and a log that cannot answer "which corpus" is a degraded log.
+    # Defaulted so replay of already-written logs stays valid.
+    corpus: str = "papers"
     model: str = ""
     chunk_count: int = 0
 
@@ -296,6 +304,10 @@ class ChunksEmbedded(BaseEvent):
 @register_event
 class VespaFeedCompleted(BaseEvent):
     type: Literal["vespa_feed_completed"] = "vespa_feed_completed"
+    # Which corpus this run fed. Two ingest runs published indistinguishable events before
+    # this field existed, and a log that cannot answer "which corpus" is a degraded log.
+    # Defaulted so replay of already-written logs stays valid.
+    corpus: str = "papers"
     fed: int = 0
     failed: int = 0
 
@@ -303,6 +315,10 @@ class VespaFeedCompleted(BaseEvent):
 @register_event
 class VespaFeedFailed(BaseEvent):
     type: Literal["vespa_feed_failed"] = "vespa_feed_failed"
+    # Which corpus this run fed. Two ingest runs published indistinguishable events before
+    # this field existed, and a log that cannot answer "which corpus" is a degraded log.
+    # Defaulted so replay of already-written logs stays valid.
+    corpus: str = "papers"
     error: str = ""
 
 
