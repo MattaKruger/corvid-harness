@@ -4,7 +4,8 @@ Vespa's deploy API takes a zipped application directory, so this is a zip and a 
 ``vespa`` CLI does the same thing and would be another install to keep in step with the
 container version.
 
-Run it after ``docker compose up -d vespa`` and whenever ``paper_chunk.sd`` changes:
+Run it after ``docker compose up -d vespa`` and whenever a schema under ``app/schemas/``
+or ``services.xml`` changes:
 
     uv run python -m deverino_v2.vespa.deploy
 """
@@ -24,8 +25,9 @@ _DEPLOY_PATH = "/application/v2/tenant/default/prepareandactivate"
 def package(app_dir: Path = APP_DIR) -> bytes:
     """Zip the application directory into the body Vespa expects.
 
-    Built in memory: the package is a few kilobytes of XML and one schema, and a temp file
-    would only be something to clean up.
+    Built in memory: the package is a few kilobytes of XML and the schemas, and a temp file
+    would only be something to clean up. Every file under ``app/`` is included, so adding a
+    corpus schema needs no change here.
     """
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:

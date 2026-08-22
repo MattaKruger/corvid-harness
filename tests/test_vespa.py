@@ -524,3 +524,68 @@ async def test_the_doc_corpus_feeds_to_its_own_document_type():
     assert fields["doc_id"] == "20260820-x"
     assert fields["superseded"] is False
     assert fields["embedding"] == {"values": [0.1, 0.2]}
+
+
+# --- The design-doc application package -------------------------------------
+
+
+def test_application_package_contains_the_design_doc_schema():
+    import io
+
+    with zipfile.ZipFile(io.BytesIO(package())) as archive:
+        names = set(archive.namelist())
+        schema = archive.read("schemas/design_doc.sd").decode()
+        services = archive.read("services.xml").decode()
+
+    assert "schemas/design_doc.sd" in names
+    for profile in ("rank-profile bm25", "rank-profile dense", "rank-profile hybrid"):
+        assert profile in schema
+    # Undeclared in services.xml the schema deploys and is then unqueryable.
+    assert '<document type="design_doc" mode="index"/>' in services
+    # The paper corpus must still be declared: this is an addition, not a replacement.
+    assert '<document type="paper_chunk" mode="index"/>' in services
+
+
+def test_design_doc_schema_indexes_the_section_path():
+    """A markdown header path is query-matching text, unlike a paper's "3.2 Method"."""
+    schema = (APP_DIR / "schemas" / "design_doc.sd").read_text(encoding="utf-8")
+
+    section = schema.split("field section_path")[1].split("}")[0]
+    assert "index" in section
+    assert "fields: title, section_path, chunk_text" in schema
+
+
+def test_design_doc_schema_declares_every_field_the_feed_sends():
+    """A field missing from the schema is a feed-time rejection naming neither side."""
+    from deverino_v2.documents.design_docs import DocChunk
+
+    schema = (APP_DIR / "schemas" / "design_doc.sd").read_text(encoding="utf-8")
+    doc = IndexedDesignDoc(
+        chunk=DocChunk(
+            chunk_id="c",
+            doc_id="d",
+            ordinal=0,
+            title="t",
+            rel_path="p",
+            topic_slug="s",
+            doc_date=0,
+            superseded=False,
+            section_path="x",
+            text="y",
+            chunking_version="1",
+            parser_version="1",
+        ),
+        embedding=(0.1,),
+    )
+
+    for field in doc.to_fields():
+        assert f"field {field} type" in schema, field
+
+
+def test_design_doc_tensor_width_matches_the_configured_dimension():
+    from deverino_v2.config import Settings
+
+    schema = (APP_DIR / "schemas" / "design_doc.sd").read_text(encoding="utf-8")
+    dimension = Settings(_env_file=None).embedding_dimension
+
+    assert f"tensor<float>(x[{dimension}])" in schema

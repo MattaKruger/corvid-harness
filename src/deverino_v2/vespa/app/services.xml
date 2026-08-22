@@ -16,6 +16,11 @@
     <min-redundancy>1</min-redundancy>
     <documents>
       <document type="paper_chunk" mode="index"/>
+      <!-- Design documents share this cluster. Renaming `content id="papers"` is destructive
+           in Vespa and would cost a full re-ingest of the arXiv corpus, embeddings included.
+           ponytail: the cluster name is now wrong; split it only if the two corpora ever
+           need separate resource limits. -->
+      <document type="design_doc" mode="index"/>
     </documents>
     <nodes>
       <node hostalias="node1" distribution-key="0"/>
