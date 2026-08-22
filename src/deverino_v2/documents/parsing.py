@@ -47,13 +47,24 @@ def _normalize(text: str) -> str:
     return text.strip()
 
 
-def split_sections(markdown: str) -> list[Section]:
-    """Split extracted markdown into heading-delimited sections.
+def split_sections(
+    markdown: str,
+    *,
+    min_chars: int = _MIN_SECTION_CHARS,
+    exclude: re.Pattern[str] | None = _EXCLUDED,
+) -> list[Section]:
+    """Split markdown into heading-delimited sections, nesting tracked.
 
     Nesting is tracked so ``section_path`` reads ``Method > Training`` rather than losing
-    the parent — a chunk's location in the paper is part of what makes it retrievable.
-    Content before the first heading becomes ``Front Matter``, which usually holds the
-    title block and abstract.
+    the parent — a chunk's location in the document is part of what makes it retrievable.
+    Content before the first heading becomes ``Front Matter``, which in a paper usually
+    holds the title block and abstract.
+
+    Both knobs exist because this splitter serves two corpora, and the defaults are the
+    paper settings: a short heading-free run is a figure caption or a page artifact, and a
+    reference list matches almost any query while answering none. Design documents pass
+    ``min_chars=1, exclude=None`` — a two-line ``## Decision`` section is the most valuable
+    thing in a decision record, and a document's References section is content there.
     """
     sections: list[Section] = []
     stack: list[str] = []
@@ -62,10 +73,10 @@ def split_sections(markdown: str) -> list[Section]:
 
     def emit(path: str, body: str) -> None:
         body = _normalize(body)
-        if len(body) < _MIN_SECTION_CHARS:
+        if not body or len(body) < min_chars:
             return
         leaf = path.rsplit(" > ", 1)[-1]
-        if _EXCLUDED.match(leaf.strip()):
+        if exclude is not None and exclude.match(leaf.strip()):
             return
         sections.append(Section(path=path, text=body))
 

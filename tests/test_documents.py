@@ -332,3 +332,35 @@ def test_fence_aware_splitting_keeps_an_oversized_block_whole():
 
     assert len(pieces) == 1
     assert len(pieces[0]) > MAX_CHUNK_CHARS
+
+
+# --- Section splitting for a second corpus -----------------------------------
+
+
+def test_split_sections_defaults_still_drop_short_and_excluded_sections():
+    markdown = "# T\n\n## Decision\n\nShort.\n\n## References\n\n" + "x " * 200
+
+    paths = [section.path for section in split_sections(markdown)]
+
+    assert "T > Decision" not in paths
+    assert "T > References" not in paths
+
+
+def test_a_short_decision_section_survives_for_design_documents():
+    """Dropping the decision from a decision record is the worst failure available."""
+    markdown = "# Tool-failure Semantics\n\n## Decision\n\nDefer implementation.\n"
+
+    sections = split_sections(markdown, min_chars=1, exclude=None)
+
+    assert any(
+        section.path.endswith("Decision") and "Defer implementation." in section.text
+        for section in sections
+    )
+
+
+def test_design_documents_keep_their_references_sections():
+    markdown = "# D\n\n## References\n\nSee arXiv:2501.01880.\n"
+
+    paths = [section.path for section in split_sections(markdown, min_chars=1, exclude=None)]
+
+    assert "D > References" in paths
