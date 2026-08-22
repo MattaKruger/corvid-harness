@@ -13,6 +13,7 @@ from deverino_v2.documents.chunking import (
     MAX_CHUNK_CHARS,
     chunk_document,
     embedding_input,
+    split_text,
 )
 from deverino_v2.documents.manifest import CorpusManifest
 from deverino_v2.documents.models import PaperMetadata, ParsedDocument, Section
@@ -302,3 +303,32 @@ def test_manifest_reached_is_ordered(tmp_path: Path, stage):
 
     assert entry.reached("fetched")
     assert entry.reached(stage)
+
+
+# --- Fence-aware splitting ---------------------------------------------------
+
+
+def test_split_text_defaults_leave_paper_behaviour_unchanged():
+    text = "\n\n".join(["para " * 200] * 5)
+
+    assert split_text(text) == split_text(text, fences=False)
+    assert len(split_text(text)) > 1
+
+
+def test_fence_aware_splitting_never_breaks_a_code_block():
+    prose = "word " * 400
+    block = "```python\n" + "x = 1\n" * 300 + "```"
+    text = f"{prose}\n\n{block}\n\n{prose}"
+
+    for piece in split_text(text, fences=True):
+        assert piece.count("```") % 2 == 0, piece[:200]
+
+
+def test_fence_aware_splitting_keeps_an_oversized_block_whole():
+    """A fenced block longer than the ceiling is emitted intact rather than cut."""
+    block = "```\n" + "y = 2\n" * 900 + "```"
+
+    pieces = split_text(block, fences=True)
+
+    assert len(pieces) == 1
+    assert len(pieces[0]) > MAX_CHUNK_CHARS
