@@ -46,6 +46,12 @@ _H1 = re.compile(r"^#\s+(?P<title>.+?)\s*$", re.MULTILINE)
 # the several dozen incidental uses inside code samples in the memory-layer spec.
 _SUPERSEDED_BY = re.compile(r"^\*\*Superseded by:\*\*", re.MULTILINE)
 _STATUS_SUPERSEDED = re.compile(r"^\*\*Status:\*\*\s*Superseded\b", re.MULTILINE | re.IGNORECASE)
+# Vespa rejects any code point that is illegal in XML, and reports it as "Could not parse
+# field 'chunk_text' of type string" with the code point and nothing else. The C0 controls
+# other than tab, newline, and carriage return are the ones that actually appear here: a
+# design document that pasted terminal output carries ANSI escapes (0x1B), which is how this
+# was found. Surrogates and the two noncharacters are rejected the same way.
+_ILLEGAL_IN_VESPA = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]")
 # Fenced blocks are stripped before the scan. A document that documents the convention shows
 # the header lines as an example, and the design spec for this very feature does exactly that.
 _FENCED = re.compile(r"^```.*?^```", re.MULTILINE | re.DOTALL)
@@ -134,9 +140,15 @@ def declares_superseded(text: str) -> bool:
 def read_design_docs(root: Path) -> list[tuple[DesignDocMetadata, str]]:
     """Every markdown document under ``root``, with its metadata, ordered by path.
 
+    ``rel_path`` is relative to ``root.parent``, so an absolute ``/repo/docs`` and a relative
+    ``docs`` both yield ``docs/x.md``. One rule rather than a base-path argument: the index is
+    read by a model that then opens the file from the workspace root, and an absolute path
+    both breaks that and writes the ingesting machine's home directory into the corpus.
+
     ponytail: reads whole files and re-reads on every run. 67 files at a megabyte total; add
     content-hash skipping when the corpus outgrows a few hundred documents.
     """
+    base = root.parent
     found: list[tuple[DesignDocMetadata, str]] = []
     for path in sorted(root.rglob("*.md")):
         body = path.read_text(encoding="utf-8")
@@ -146,7 +158,7 @@ def read_design_docs(root: Path) -> list[tuple[DesignDocMetadata, str]]:
             (
                 DesignDocMetadata(
                     doc_id=stem,
-                    rel_path=path.as_posix(),
+                    rel_path=path.relative_to(base).as_posix(),
                     title=heading.group("title").strip() if heading else stem,
                     topic_slug=topic_slug(stem),
                     doc_date=doc_date(stem),
@@ -183,8 +195,10 @@ def chunk_design_doc(metadata: DesignDocMetadata, body: str) -> list[DocChunk]:
                     doc_date=metadata.doc_date,
                     superseded=metadata.superseded,
                     section_path=section.path,
-                    # The same two noncharacters Vespa rejects in paper chunks.
-                    text=piece.replace("￾", "�").replace("￿", "�"),
+                    # Dropped rather than substituted: an escape sequence is invisible in
+                    # the source, so a replacement character would be noise in a passage a
+                    # model reads.
+                    text=_ILLEGAL_IN_VESPA.sub("", piece),
                     chunking_version=DOC_CHUNKING_VERSION,
                     parser_version=DOC_PARSER_VERSION,
                 )

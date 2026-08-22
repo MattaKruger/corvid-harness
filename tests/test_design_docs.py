@@ -105,6 +105,18 @@ def test_read_design_docs_covers_the_repository_corpus():
     assert superseded == ["20260820-context-map-fifo-evidence-cap-followup"]
 
 
+def test_rel_path_is_relative_whether_the_root_is_absolute_or_not(tmp_path: Path):
+    """An absolute root wrote the ingesting machine's home directory into the index."""
+    root = tmp_path / "docs" / "nested"
+    root.mkdir(parents=True)
+    (root / "20260820-a-thing.md").write_text("# A Thing\n\nbody\n", encoding="utf-8")
+
+    absolute = read_design_docs((tmp_path / "docs").resolve())
+
+    assert [m.rel_path for m, _ in absolute] == ["docs/nested/20260820-a-thing.md"]
+    assert not any(m.rel_path.startswith("/") for m, _ in absolute)
+
+
 # --- Chunking ---------------------------------------------------------------
 
 
@@ -158,6 +170,26 @@ def test_code_fences_survive_chunking_intact():
 
     for chunk in chunk_design_doc(_metadata(), body):
         assert chunk.text.count("```") % 2 == 0
+
+
+def test_control_characters_are_stripped_so_vespa_accepts_the_chunk():
+    """A doc that pasted terminal output carries ANSI escapes; Vespa rejects code point 0x1B
+    with a message naming neither the document nor the character."""
+    body = "# T\n\n## Log\n\nrun \x1b[32mok\x1b[0m done\x00here\n"
+
+    texts = [chunk.text for chunk in chunk_design_doc(_metadata(), body)]
+
+    assert any("run [32mok[0m donehere" in text for text in texts)
+    for text in texts:
+        assert not any(ord(ch) < 0x20 and ch not in "\t\n\r" for ch in text)
+
+
+def test_tabs_and_newlines_survive_because_vespa_accepts_them():
+    body = "# T\n\n## Code\n\nline one\n\tindented\nline two\n"
+
+    texts = [chunk.text for chunk in chunk_design_doc(_metadata(), body)]
+
+    assert any("\tindented" in text for text in texts)
 
 
 def test_embedding_input_carries_title_and_section():
