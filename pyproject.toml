@@ -27,6 +27,7 @@ dependencies = [
 deverino-v2 = "deverino_v2:main"
 deverino-tui = "deverino_v2.tui:main"
 deverino-ingest = "deverino_v2.documents.ingest:main"
+deverino-ingest-docs = "deverino_v2.documents.ingest_docs:main"
 deverino-eval = "deverino_v2.evals.cli:main"
 deverino-retrieval-eval = "deverino_v2.retrieval_evaluation.cli:main"
 deverino-eval-context-map = "deverino_v2.evals.context_map_cli:main"
