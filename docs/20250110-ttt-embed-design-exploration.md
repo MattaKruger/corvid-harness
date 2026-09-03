@@ -8,7 +8,7 @@
 
 ## Abstract
 
-This doc evaluates whether TTT-Embed (Test-Time Tuning of Embeddings) is applicable to Deverino's retrieval pipeline. TTT-Embed proposes learning a lightweight residual vector in embedding space via KL distillation of ranking rewards, enabling test-time adaptation of dense retrievers without access to model weights or modifications to the index. The mechanism is elegant, but integration requires infrastructure this codebase does not yet provide.
+This doc evaluates whether TTT-Embed (Test-Time Tuning of Embeddings) is applicable to Corvid Harness's retrieval pipeline. TTT-Embed proposes learning a lightweight residual vector in embedding space via KL distillation of ranking rewards, enabling test-time adaptation of dense retrievers without access to model weights or modifications to the index. The mechanism is elegant, but integration requires infrastructure this codebase does not yet provide.
 
 ---
 
@@ -54,21 +54,21 @@ Tested on five embedding models (three dense-only, two instruction-tuned like Qw
 
 ### Current Retrieval Pipeline
 
-**File:** `src/deverino_v2/retrieval.py` (lines 48–72)
+**File:** `src/corvid_harness/retrieval.py` (lines 48–72)
 
 The `RetrievalService` class:
 1. Takes a query string and retrieval mode (`"bm25"`, `"dense"`, or `"hybrid"`).
 2. If mode is not `"bm25"`, embeds the query via `self._embedder.embed_query(query)` (line 65).
 3. Passes the embedding to `self._index.search(...)` which calls Vespa.
 
-**File:** `src/deverino_v2/embeddings/base.py` (lines 24–43)
+**File:** `src/corvid_harness/embeddings/base.py` (lines 24–43)
 
 The `Embedder` protocol defines:
 - `embed_query(text: str) → Embedding` — Returns a list of floats.
 - `embed_documents(texts: Sequence[str]) → list[Embedding]` — Batch document embedding.
 - `dimension: int` — Fixed embedding width (1024 for Qwen3).
 
-**File:** `src/deverino_v2/vespa/app/schemas/paper_chunk.sd` (lines 84–114)
+**File:** `src/corvid_harness/vespa/app/schemas/paper_chunk.sd` (lines 84–114)
 
 Three rank profiles are defined:
 - `bm25`: BM25 on title + chunk_text.
@@ -99,7 +99,7 @@ The dense and hybrid profiles accept a query tensor `query(q) tensor<float>(x[10
    
    This codebase has no abstraction for managing, storing, or applying query-specific state during inference.
 
-4. **Reward budget tracking.** TTT-Embed is fundamentally budget-aware: it assumes a fixed computational budget for reward computation and makes principled trade-offs between scope and reuse. The paper demonstrates that budgets of 10%, 20%, 50%, and 100% of queries lead to different optimal sharing scopes. There is no budget abstraction or cost accounting in Deverino.
+4. **Reward budget tracking.** TTT-Embed is fundamentally budget-aware: it assumes a fixed computational budget for reward computation and makes principled trade-offs between scope and reuse. The paper demonstrates that budgets of 10%, 20%, 50%, and 100% of queries lead to different optimal sharing scopes. There is no budget abstraction or cost accounting in Corvid Harness.
 
 5. **Confidence-aware magnitude computation.** Section 2.4 of the paper (not read in detail) proposes tuning-free magnitude prediction for α_g based on confidence signals. Implementing this requires understanding the reward model's uncertainty, which is orthogonal to the current pipeline.
 
@@ -151,7 +151,7 @@ The dense and hybrid profiles accept a query tensor `query(q) tensor<float>(x[10
 
 3. **Document index is static.** TTT-Embed assumes a frozen, precomputed index. The corpus here is updated (~daily or on-demand), so learned vectors must be invalidated or refreshed when the index changes. The paper does not address this.
 
-4. **Scale.** The paper was evaluated on MTEB (small curated tasks, 15 datasets, ~100k–1M queries per task). Deverino's arXiv corpus is larger (~2M papers, millions of chunks). Scaling vector storage and lookup to this size is feasible but not trivial.
+4. **Scale.** The paper was evaluated on MTEB (small curated tasks, 15 datasets, ~100k–1M queries per task). Corvid Harness's arXiv corpus is larger (~2M papers, millions of chunks). Scaling vector storage and lookup to this size is feasible but not trivial.
 
 ---
 
@@ -200,7 +200,7 @@ TTT-Embed is a poor fit if:
 
 5. **Should scope be fixed or adaptive?**
    - The paper demonstrates that the optimal scope shifts with budget size.
-   - Should Deverino pick one scope upfront or support dynamic switching?
+   - Should Corvid Harness pick one scope upfront or support dynamic switching?
 
 ---
 
@@ -221,9 +221,9 @@ TTT-Embed is a poor fit if:
 ## References
 
 - Chen, T. & Wu, J. (2026). Test-Time Optimization of Query Embeddings with Ranking Aware Reward Maximization. arXiv:2608.12569v1 [cs.IR].
-- Base embedder protocol: `src/deverino_v2/embeddings/base.py` (lines 24–43).
-- Retrieval service: `src/deverino_v2/retrieval.py` (lines 48–72).
-- Vespa schema with rank profiles: `src/deverino_v2/vespa/app/schemas/paper_chunk.sd` (lines 84–114).
+- Base embedder protocol: `src/corvid_harness/embeddings/base.py` (lines 24–43).
+- Retrieval service: `src/corvid_harness/retrieval.py` (lines 48–72).
+- Vespa schema with rank profiles: `src/corvid_harness/vespa/app/schemas/paper_chunk.sd` (lines 84–114).
 
 ---
 

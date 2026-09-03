@@ -70,7 +70,7 @@ snippet: "x: int = 'hello'"
 **Input:**
 ```
 mode: "type_check"
-file: "src/deverino_v2/skills/system_skills/fast_probe/_ty_check.py"
+file: "src/corvid_harness/skills/system_skills/fast_probe/_ty_check.py"
 ```
 
 **Expected:**
@@ -100,7 +100,7 @@ Try also: `snippet: "os"`, `snippet: "import sys"`.
 **Input:**
 ```
 mode: "import_resolve"
-snippet: "from deverino_v2.skills import SkillContext"
+snippet: "from corvid_harness.skills import SkillContext"
 ```
 
 **Expected:**

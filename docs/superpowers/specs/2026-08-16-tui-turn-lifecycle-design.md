@@ -6,7 +6,7 @@
 
 Keep the Textual interface responsive while an agent turn runs, add cancellation through Escape and a visible control, and separate agent-turn execution from Textual rendering without changing the agent construction path or conversation semantics.
 
-The immediate defect is that `DeverinoTUI.action_submit_prompt()` awaits `_execute()`. Textual dispatches the `Ctrl+Enter` binding from its app message pump, so wheel events queue until the agent turn ends. A held-model probe reproduced the defect three times: a wheel event over the transcript left `scroll_y` unchanged while the stream was active.
+The immediate defect is that `CorvidHarnessTUI.action_submit_prompt()` awaits `_execute()`. Textual dispatches the `Ctrl+Enter` binding from its app message pump, so wheel events queue until the agent turn ends. A held-model probe reproduced the defect three times: a wheel event over the transcript left `scroll_y` unchanged while the stream was active.
 
 ## Decisions
 
@@ -19,7 +19,7 @@ The immediate defect is that `DeverinoTUI.action_submit_prompt()` awaits `_execu
 
 ## Current shape
 
-`src/deverino_v2/tui.py` currently combines layout, Textual input handling, agent iteration, Pydantic event translation, streaming markdown pacing, transcript rendering, status rendering, and terminal-outcome handling in `DeverinoTUI`.
+`src/corvid_harness/tui.py` currently combines layout, Textual input handling, agent iteration, Pydantic event translation, streaming markdown pacing, transcript rendering, status rendering, and terminal-outcome handling in `CorvidHarnessTUI`.
 
 The layout and rendering choices remain valid:
 
@@ -33,7 +33,7 @@ The fault is the input action owning a long-lived agent coroutine.
 
 ## Module shape
 
-Keep `src/deverino_v2/tui.py` as the stable import path, console entry point, and Textual adapter. Add `src/deverino_v2/tui_turn.py`.
+Keep `src/corvid_harness/tui.py` as the stable import path, console entry point, and Textual adapter. Add `src/corvid_harness/tui_turn.py`.
 
 ### `TurnRunner`
 
@@ -81,9 +81,9 @@ The event vocabulary describes user-visible turn facts, not Pydantic node classe
 
 `UnexpectedModelBehavior` (for example, tool-retry exhaustion) is translated to `TurnModelFailed(message)` so the turn ends recoverably: the TUI renders the message, restores the idle state, and keeps the last completed history. Exceptions other than `RunPaused`, `UsageLimitExceeded`, `RunCancelled`, and `UnexpectedModelBehavior` remain unhandled by the runner and fail the Textual worker. The worker uses Textual’s default `exit_on_error=True`, preserving the current process-failure and top-level logging behavior rather than silently losing an agent failure.
 
-### `DeverinoTUI`
+### `CorvidHarnessTUI`
 
-`DeverinoTUI` remains the only Textual module. It owns:
+`CorvidHarnessTUI` remains the only Textual module. It owns:
 
 - `compose()`, CSS, bindings, focus, and widget state;
 - the transcript, thinking row, status row, model selector, prompt editor, and cancel control;
@@ -184,7 +184,7 @@ Drive the public submission path through `Textual`’s test app rather than call
 
 ### Manual smoke test
 
-Run `uv run deverino-tui`, start a response long enough to stream, scroll the transcript, cancel with Escape, then submit a follow-up prompt. Verify the transcript stays responsive and the follow-up model request excludes cancelled-turn history.
+Run `uv run corvid-harness-tui`, start a response long enough to stream, scroll the transcript, cancel with Escape, then submit a follow-up prompt. Verify the transcript stays responsive and the follow-up model request excludes cancelled-turn history.
 
 ## Migration plan
 

@@ -15,20 +15,20 @@ from pydantic_ai.models.function import FunctionModel
 from sqlalchemy import delete, update
 from sqlalchemy.engine import make_url
 
-from deverino_v2.agent import build_agent
-from deverino_v2.config import settings
-from deverino_v2.deps import make_deps
-from deverino_v2.events import MemoryWritten
-from deverino_v2.storage import SqlEventStore
-from deverino_v2.storage.db import make_sessionmaker
-from deverino_v2.storage.models import EventLogPositionRow, EventRow
-from deverino_v2.tui import DeverinoTUI
+from corvid_harness.agent import build_agent
+from corvid_harness.config import settings
+from corvid_harness.deps import make_deps
+from corvid_harness.events import MemoryWritten
+from corvid_harness.storage import SqlEventStore
+from corvid_harness.storage.db import make_sessionmaker
+from corvid_harness.storage.models import EventLogPositionRow, EventRow
+from corvid_harness.tui import CorvidHarnessTUI
 
 DATABASE_URL = os.environ.get("TEST_DATABASE_URL")
 if DATABASE_URL and not (make_url(DATABASE_URL).database or "").endswith("_test"):
     raise RuntimeError("TEST_DATABASE_URL database name must end with '_test'")
 pytestmark = pytest.mark.skipif(not DATABASE_URL, reason="TEST_DATABASE_URL is not set")
-ALEMBIC_INI = Path(__file__).parents[1] / "src/deverino_v2/storage/migrations/alembic.ini"
+ALEMBIC_INI = Path(__file__).parents[1] / "src/corvid_harness/storage/migrations/alembic.ini"
 
 
 def alembic_config() -> Config:
@@ -104,7 +104,7 @@ async def test_tui_turn_persists_events(sessionmaker, tmp_path, monkeypatch):
         yield "persisted"
 
     agent = build_agent(deps, model=FunctionModel(stream_function=stream))
-    app = DeverinoTUI(agent, deps, label="test")
+    app = CorvidHarnessTUI(agent, deps, label="test")
     try:
         async with app.run_test(size=(80, 24)) as pilot:
             await pilot.pause()

@@ -21,9 +21,9 @@ The `DreamingCompleted` event carries only a compact summary (counts) — not th
 ## Scope
 
 **In scope:**
-- `DreamingCompleted` event class in `src/deverino_v2/events/base.py`
+- `DreamingCompleted` event class in `src/corvid_harness/events/base.py`
 - Registration via `@register_event`
-- Export from `src/deverino_v2/events/__init__.py`
+- Export from `src/corvid_harness/events/__init__.py`
 
 **Out of scope:**
 - Publishing the event — that belongs in the DreamingConsolidator orchestrator (separate spec)
@@ -34,7 +34,7 @@ The `DreamingCompleted` event carries only a compact summary (counts) — not th
 
 ## Design
 
-### Changes to `src/deverino_v2/events/base.py`
+### Changes to `src/corvid_harness/events/base.py`
 
 Add the `DreamingCompleted` class after `ContextMapDistilled` (around line 242, before the retrieval pipeline events section). Follow the exact pattern of `ContextMapDistilled`:
 
@@ -75,7 +75,7 @@ class DreamingCompleted(BaseEvent):
 # existing comment and events follow...
 ```
 
-### Changes to `src/deverino_v2/events/__init__.py`
+### Changes to `src/corvid_harness/events/__init__.py`
 
 Two additions:
 
@@ -121,8 +121,8 @@ Two additions:
 
 | File | Change |
 |---|---|
-| `src/deverino_v2/events/base.py` | Add `DreamingCompleted` class (after `ContextMapDistilled`, ~10 lines) |
-| `src/deverino_v2/events/__init__.py` | Add import and `__all__` entry (2 lines) |
+| `src/corvid_harness/events/base.py` | Add `DreamingCompleted` class (after `ContextMapDistilled`, ~10 lines) |
+| `src/corvid_harness/events/__init__.py` | Add import and `__all__` entry (2 lines) |
 
 ---
 
@@ -150,7 +150,7 @@ Zero new imports. The event depends only on things already imported in `events/b
 5. **Immutable** — attribute reassignment raises `ValidationError`
 6. **Registry lookup** — `EVENT_REGISTRY["dreaming_completed"] is DreamingCompleted`
 7. **Round-trip serialization** — `DreamingCompleted.model_validate(DreamingCompleted(session_id="test").model_dump())` produces an equivalent instance
-8. **Export from package** — `from deverino_v2.events import DreamingCompleted` resolves
+8. **Export from package** — `from corvid_harness.events import DreamingCompleted` resolves
 
 ### Existing test impact
 
@@ -160,10 +160,10 @@ None. Adding a new event type does not change the behavior of existing events or
 
 ## Acceptance criteria
 
-1. `DreamingCompleted` class exists in `src/deverino_v2/events/base.py`
+1. `DreamingCompleted` class exists in `src/corvid_harness/events/base.py`
 2. It is registered via `@register_event` with type `"dreaming_completed"`
-3. It is exported from `src/deverino_v2/events/__init__.py`
-4. It is importable as `from deverino_v2.events import DreamingCompleted`
+3. It is exported from `src/corvid_harness/events/__init__.py`
+4. It is importable as `from corvid_harness.events import DreamingCompleted`
 5. All tests pass with `pytest` (no live provider, no fixtures)
 6. `ruff check` passes on both modified files
 7. No existing test regresses

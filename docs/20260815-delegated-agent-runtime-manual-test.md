@@ -3,7 +3,7 @@
 Run these checks from the feature worktree. They leave no tracked files behind.
 
 ```sh
-cd /Users/matthijskruger/work/deverino-v2-main-integration
+cd /Users/matthijskruger/work/corvid-harness-main-integration
 uv sync
 ```
 
@@ -13,7 +13,7 @@ This exercises the public `delegate_task` skill through the normal REPL. It
 requires a configured model provider in `.env`.
 
 ```sh
-uv run deverino-v2
+uv run corvid-harness
 ```
 
 At the prompt, send this request:
@@ -63,8 +63,8 @@ from pydantic_ai import Agent
 from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart, ToolReturnPart
 from pydantic_ai.models.function import FunctionModel
 
-from deverino_v2.skills.delegated_repo import build_repo_read_tools
-from deverino_v2.skills.delegation import (
+from corvid_harness.skills.delegated_repo import build_repo_read_tools
+from corvid_harness.skills.delegation import (
     CapabilityProfile,
     DelegatedDeps,
     DelegatedTaskOutput,

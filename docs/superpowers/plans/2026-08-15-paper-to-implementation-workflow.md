@@ -69,7 +69,7 @@ say so rather than editing the assertion.
   `ctx.workspace`; the workflow's memory write goes through the existing `remember` skill.
 - Tests are `FunctionModel` under `agent.override`, never `TestModel` (CLAUDE.md). Skill unit tests
   follow the `_search_ctx` / `_StubRetrieval` pattern already in `tests/test_skills.py:1286-1321`.
-- Fixture papers are written to a `tmp_path` corpus root. No test reads `deverino/corpus/`.
+- Fixture papers are written to a `tmp_path` corpus root. No test reads `corvid-harness/corpus/`.
 - Two skills join the system root. No existing test asserts a tool count or an exact
   `catalog_text()` string, and `read_skill` is already registered unconditionally
   (`skills/capability.py:90`), so the existing suite is unaffected. If something in
@@ -81,11 +81,11 @@ say so rather than editing the assertion.
 
 | File | Responsibility |
 |---|---|
-| `src/deverino_v2/skills/system_skills/search_papers/SKILL.md` | Advertise `paper_ids` in the parameter schema. |
-| `src/deverino_v2/skills/system_skills/search_papers/skill.py` | Pass `paper_ids` into the existing `QueryFilters` construction. |
-| `src/deverino_v2/skills/system_skills/read_paper/SKILL.md` | New manifest: `paper_id` required, `section` optional. |
-| `src/deverino_v2/skills/system_skills/read_paper/skill.py` | Version resolution, path rendering, outline, section addressing, cap. |
-| `src/deverino_v2/skills/system_skills/paper_to_implementation/SKILL.md` | New `type: knowledge` manifest; the body is the eight-step procedure. |
+| `src/corvid_harness/skills/system_skills/search_papers/SKILL.md` | Advertise `paper_ids` in the parameter schema. |
+| `src/corvid_harness/skills/system_skills/search_papers/skill.py` | Pass `paper_ids` into the existing `QueryFilters` construction. |
+| `src/corvid_harness/skills/system_skills/read_paper/SKILL.md` | New manifest: `paper_id` required, `section` optional. |
+| `src/corvid_harness/skills/system_skills/read_paper/skill.py` | Version resolution, path rendering, outline, section addressing, cap. |
+| `src/corvid_harness/skills/system_skills/paper_to_implementation/SKILL.md` | New `type: knowledge` manifest; the body is the eight-step procedure. |
 | `tests/test_skills.py` | Extend the `search_papers` section; add a `read_paper` section and the knowledge-serving assertions. |
 
 ### Task 1: Scope a search to named papers
@@ -93,8 +93,8 @@ say so rather than editing the assertion.
 **Model:** Haiku.
 
 **Files:**
-- Modify: `src/deverino_v2/skills/system_skills/search_papers/SKILL.md:22-29`
-- Modify: `src/deverino_v2/skills/system_skills/search_papers/skill.py:66-67`
+- Modify: `src/corvid_harness/skills/system_skills/search_papers/SKILL.md:22-29`
+- Modify: `src/corvid_harness/skills/system_skills/search_papers/skill.py:66-67`
 - Modify: `tests/test_skills.py`, in the existing `# --- search_papers ---` section
 
 **Interfaces:**
@@ -116,7 +116,7 @@ async def test_search_papers_scopes_a_query_to_named_papers(tmp_path: Path):
     id, so passing the versioned form through unchanged matched nothing against a real
     corpus. The skill strips the version, and this asserts the form that reaches the index.
     """
-    from deverino_v2.skills.system_skills.search_papers.skill import execute
+    from corvid_harness.skills.system_skills.search_papers.skill import execute
 
     deps = make_deps(tmp_path)
     retrieval = _StubRetrieval([_paper_result("A Paper")])
@@ -133,7 +133,7 @@ async def test_search_papers_scopes_a_query_to_named_papers(tmp_path: Path):
 
 async def test_search_papers_accepts_a_bare_paper_id_unchanged(tmp_path: Path):
     """Stripping must not eat an id that never carried a version."""
-    from deverino_v2.skills.system_skills.search_papers.skill import execute
+    from corvid_harness.skills.system_skills.search_papers.skill import execute
 
     deps = make_deps(tmp_path)
     retrieval = _StubRetrieval([_paper_result("A Paper")])
@@ -148,7 +148,7 @@ async def test_search_papers_accepts_a_bare_paper_id_unchanged(tmp_path: Path):
 
 async def test_search_papers_sends_no_filters_when_none_are_given(tmp_path: Path):
     """An empty QueryFilters would put an empty where-clause on every plain search."""
-    from deverino_v2.skills.system_skills.search_papers.skill import execute
+    from corvid_harness.skills.system_skills.search_papers.skill import execute
 
     deps = make_deps(tmp_path)
     retrieval = _StubRetrieval([_paper_result("A Paper")])
@@ -230,7 +230,7 @@ Expected: PASS, including the four pre-existing `search_papers` tests.
 - [ ] **Step 5: Commit the filter**
 
 ```bash
-git add src/deverino_v2/skills/system_skills/search_papers tests/test_skills.py
+git add src/corvid_harness/skills/system_skills/search_papers tests/test_skills.py
 git commit -m "Expose paper_ids on search_papers"
 ```
 
@@ -239,8 +239,8 @@ git commit -m "Expose paper_ids on search_papers"
 **Model:** Haiku.
 
 **Files:**
-- Create: `src/deverino_v2/skills/system_skills/read_paper/SKILL.md`
-- Create: `src/deverino_v2/skills/system_skills/read_paper/skill.py`
+- Create: `src/corvid_harness/skills/system_skills/read_paper/SKILL.md`
+- Create: `src/corvid_harness/skills/system_skills/read_paper/skill.py`
 - Modify: `tests/test_skills.py`
 
 **Interfaces:**
@@ -271,9 +271,9 @@ def _corpus(tmp_path: Path, *, sections=None, versions=(2,), abstract="An abstra
     the title so the render-side strip has something to remove. An empty path means the
     title-only section every real paper opens with.
     """
-    from deverino_v2.documents.ingest import corpus_root
-    from deverino_v2.documents.manifest import CorpusManifest
-    from deverino_v2.documents.models import PaperMetadata, ParsedDocument, Section
+    from corvid_harness.documents.ingest import corpus_root
+    from corvid_harness.documents.manifest import CorpusManifest
+    from corvid_harness.documents.models import PaperMetadata, ParsedDocument, Section
 
     pairs = sections or [("", "Title block."), ("1 Introduction", "Intro.")]
     manifest = CorpusManifest(corpus_root(tmp_path))
@@ -303,8 +303,8 @@ def _corpus(tmp_path: Path, *, sections=None, versions=(2,), abstract="An abstra
 
 
 def _read_paper_ctx(deps: Deps, **arguments):
-    from deverino_v2.blackboard.permissions import SkillBlackboard, SkillPermissions
-    from deverino_v2.skills import SkillContext
+    from corvid_harness.blackboard.permissions import SkillBlackboard, SkillPermissions
+    from corvid_harness.skills import SkillContext
 
     return SkillContext(
         workspace=deps.workspace,
@@ -321,7 +321,7 @@ def _read_paper_ctx(deps: Deps, **arguments):
 
 async def test_read_paper_outline_strips_the_shared_title_prefix(tmp_path: Path):
     """An outline of 36 lines each carrying a 70-char title prefix is unreadable."""
-    from deverino_v2.skills.system_skills.read_paper.skill import execute
+    from corvid_harness.skills.system_skills.read_paper.skill import execute
 
     deps = make_deps(tmp_path)
     _corpus(tmp_path, sections=[("", "Title block."), ("3 Method > 3.1 Memory", "Mem.")])
@@ -338,7 +338,7 @@ async def test_read_paper_outline_strips_the_shared_title_prefix(tmp_path: Path)
 
 async def test_read_paper_outline_disambiguates_repeated_paths(tmp_path: Path):
     """85 sections in 8 corpus papers share a path; without this they are unreachable."""
-    from deverino_v2.skills.system_skills.read_paper.skill import execute
+    from corvid_harness.skills.system_skills.read_paper.skill import execute
 
     deps = make_deps(tmp_path)
     _corpus(tmp_path, sections=[("D Reference > }", "First."), ("D Reference > }", "Second.")])
@@ -349,7 +349,7 @@ async def test_read_paper_outline_disambiguates_repeated_paths(tmp_path: Path):
 
 
 async def test_read_paper_resolves_a_bare_id_and_states_the_version(tmp_path: Path):
-    from deverino_v2.skills.system_skills.read_paper.skill import execute
+    from corvid_harness.skills.system_skills.read_paper.skill import execute
 
     deps = make_deps(tmp_path)
     _corpus(tmp_path)
@@ -360,7 +360,7 @@ async def test_read_paper_resolves_a_bare_id_and_states_the_version(tmp_path: Pa
 
 
 async def test_read_paper_lists_versions_rather_than_guessing(tmp_path: Path):
-    from deverino_v2.skills.system_skills.read_paper.skill import execute
+    from corvid_harness.skills.system_skills.read_paper.skill import execute
 
     deps = make_deps(tmp_path)
     _corpus(tmp_path, versions=(1, 2))
@@ -373,7 +373,7 @@ async def test_read_paper_lists_versions_rather_than_guessing(tmp_path: Path):
 
 
 async def test_read_paper_reports_an_unknown_paper_without_raising(tmp_path: Path):
-    from deverino_v2.skills.system_skills.read_paper.skill import execute
+    from corvid_harness.skills.system_skills.read_paper.skill import execute
 
     deps = make_deps(tmp_path)
     _corpus(tmp_path)
@@ -385,8 +385,8 @@ async def test_read_paper_reports_an_unknown_paper_without_raising(tmp_path: Pat
 
 
 async def test_read_paper_reports_a_missing_parse_and_points_at_the_index(tmp_path: Path):
-    from deverino_v2.documents.ingest import corpus_root
-    from deverino_v2.skills.system_skills.read_paper.skill import execute
+    from corvid_harness.documents.ingest import corpus_root
+    from corvid_harness.skills.system_skills.read_paper.skill import execute
 
     deps = make_deps(tmp_path)
     _corpus(tmp_path)
@@ -399,7 +399,7 @@ async def test_read_paper_reports_a_missing_parse_and_points_at_the_index(tmp_pa
 
 
 async def test_read_paper_requires_a_paper_id(tmp_path: Path):
-    from deverino_v2.skills.system_skills.read_paper.skill import execute
+    from corvid_harness.skills.system_skills.read_paper.skill import execute
 
     with pytest.raises(ValueError, match="paper_id"):
         await execute(_read_paper_ctx(make_deps(tmp_path)), {"paper_id": " "})
@@ -409,11 +409,11 @@ async def test_read_paper_requires_a_paper_id(tmp_path: Path):
 
 Run: `uv run pytest tests/test_skills.py -q -k 'read_paper'`
 
-Expected: FAIL because `deverino_v2.skills.system_skills.read_paper` does not exist.
+Expected: FAIL because `corvid_harness.skills.system_skills.read_paper` does not exist.
 
 - [ ] **Step 3: Create the manifest**
 
-`src/deverino_v2/skills/system_skills/read_paper/SKILL.md`, with exactly this content. The
+`src/corvid_harness/skills/system_skills/read_paper/SKILL.md`, with exactly this content. The
 description is the skill's search index, so it names the corpus and the two-step shape:
 
 ```markdown
@@ -449,7 +449,7 @@ entrypoint: {module: skill, function: execute}
 ## Purpose
 
 Read a paper the corpus already holds. `search_papers` finds papers and shows the passages
-that matched; this reads the paper itself, from the parsed text `deverino-ingest` cached on
+that matched; this reads the paper itself, from the parsed text `corvid-harness-ingest` cached on
 disk. It needs no index and no network, so it works when Vespa is down.
 
 ## How to use it
@@ -485,7 +485,7 @@ of retrying will fetch it.
 
 - [ ] **Step 4: Create the skill module**
 
-`src/deverino_v2/skills/system_skills/read_paper/skill.py`, with exactly this content. The
+`src/corvid_harness/skills/system_skills/read_paper/skill.py`, with exactly this content. The
 helpers are validated against all 87 corpus papers: the strip fires on 53 of them, the
 disambiguator makes all 2,560 sections addressable by their exact printed path, and no path
 renders empty.
@@ -515,10 +515,10 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any
 
-from deverino_v2.documents.ingest import corpus_root
-from deverino_v2.documents.manifest import CorpusManifest, ManifestEntry
-from deverino_v2.documents.models import ParsedDocument
-from deverino_v2.skills import SkillContext
+from corvid_harness.documents.ingest import corpus_root
+from corvid_harness.documents.manifest import CorpusManifest, ManifestEntry
+from corvid_harness.documents.models import ParsedDocument
+from corvid_harness.skills import SkillContext
 
 _OUTLINE_HINT = "call read_paper again with `section=` to read one"
 
@@ -618,7 +618,7 @@ async def execute(ctx: SkillContext, arguments: dict[str, Any]) -> str:
     if raw is None:
         return (
             f"read_paper: no parsed text cached for arXiv:{entry.key} (stage: {entry.stage})."
-            " Run `deverino-ingest` to parse it, or use search_papers with "
+            " Run `corvid-harness-ingest` to parse it, or use search_papers with "
             f'paper_ids=["{entry.key}"] for whatever is indexed.'
         )
     document = ParsedDocument.model_validate(raw)
@@ -642,7 +642,7 @@ until Task 3.
 - [ ] **Step 6: Commit the outline**
 
 ```bash
-git add src/deverino_v2/skills/system_skills/read_paper tests/test_skills.py
+git add src/corvid_harness/skills/system_skills/read_paper tests/test_skills.py
 git commit -m "Add read_paper with a paper outline"
 ```
 
@@ -651,7 +651,7 @@ git commit -m "Add read_paper with a paper outline"
 **Model:** Haiku.
 
 **Files:**
-- Modify: `src/deverino_v2/skills/system_skills/read_paper/skill.py`
+- Modify: `src/corvid_harness/skills/system_skills/read_paper/skill.py`
 - Modify: `tests/test_skills.py`
 
 **Interfaces:**
@@ -664,7 +664,7 @@ Append to the `# --- read_paper ---` section:
 
 ```python
 async def test_read_paper_reads_a_section_by_exact_path(tmp_path: Path):
-    from deverino_v2.skills.system_skills.read_paper.skill import execute
+    from corvid_harness.skills.system_skills.read_paper.skill import execute
 
     deps = make_deps(tmp_path)
     _corpus(tmp_path, sections=[("", "Title."), ("3 Method > 3.1 Memory", "Slots evict on age.")])
@@ -678,7 +678,7 @@ async def test_read_paper_reads_a_section_by_exact_path(tmp_path: Path):
 
 
 async def test_read_paper_matches_a_section_by_case_insensitive_suffix(tmp_path: Path):
-    from deverino_v2.skills.system_skills.read_paper.skill import execute
+    from corvid_harness.skills.system_skills.read_paper.skill import execute
 
     deps = make_deps(tmp_path)
     _corpus(tmp_path, sections=[("", "Title."), ("3 Method > 3.1 Memory", "Slots evict on age.")])
@@ -692,7 +692,7 @@ async def test_read_paper_matches_a_section_by_case_insensitive_suffix(tmp_path:
 
 async def test_read_paper_lists_candidates_rather_than_picking_one(tmp_path: Path):
     """Suffix collisions occur in 11 of 87 corpus papers; guessing would be silent."""
-    from deverino_v2.skills.system_skills.read_paper.skill import execute
+    from corvid_harness.skills.system_skills.read_paper.skill import execute
 
     deps = make_deps(tmp_path)
     _corpus(
@@ -710,7 +710,7 @@ async def test_read_paper_lists_candidates_rather_than_picking_one(tmp_path: Pat
 
 async def test_read_paper_reaches_a_disambiguated_section(tmp_path: Path):
     """The path the outline printed is the path that reads it, repeats included."""
-    from deverino_v2.skills.system_skills.read_paper.skill import execute
+    from corvid_harness.skills.system_skills.read_paper.skill import execute
 
     deps = make_deps(tmp_path)
     _corpus(tmp_path, sections=[("D Reference > }", "First."), ("D Reference > }", "Second.")])
@@ -724,7 +724,7 @@ async def test_read_paper_reaches_a_disambiguated_section(tmp_path: Path):
 
 
 async def test_read_paper_reports_an_unknown_section(tmp_path: Path):
-    from deverino_v2.skills.system_skills.read_paper.skill import execute
+    from corvid_harness.skills.system_skills.read_paper.skill import execute
 
     deps = make_deps(tmp_path)
     _corpus(tmp_path)
@@ -739,7 +739,7 @@ async def test_read_paper_reports_an_unknown_section(tmp_path: Path):
 
 async def test_read_paper_caps_a_runaway_section(tmp_path: Path):
     """The largest section in the corpus is 96,562 chars, about 24k tokens in one return."""
-    from deverino_v2.skills.system_skills.read_paper.skill import _SECTION_CHARS, execute
+    from corvid_harness.skills.system_skills.read_paper.skill import _SECTION_CHARS, execute
 
     deps = make_deps(tmp_path)
     _corpus(tmp_path, sections=[("", "Title."), ("3 Method", "x" * (_SECTION_CHARS + 500))])
@@ -831,7 +831,7 @@ list, the unknown section, the cap and its marker, and every Task 2 test unchang
 - [ ] **Step 5: Commit section reading**
 
 ```bash
-git add src/deverino_v2/skills/system_skills/read_paper tests/test_skills.py
+git add src/corvid_harness/skills/system_skills/read_paper tests/test_skills.py
 git commit -m "Read one paper section with bounded output"
 ```
 
@@ -840,7 +840,7 @@ git commit -m "Read one paper section with bounded output"
 **Model:** Haiku. The body below is the deliverable; transcribe it, do not rewrite it.
 
 **Files:**
-- Create: `src/deverino_v2/skills/system_skills/paper_to_implementation/SKILL.md`
+- Create: `src/corvid_harness/skills/system_skills/paper_to_implementation/SKILL.md`
 - Modify: `tests/test_skills.py`
 
 **Interfaces:**
@@ -920,7 +920,7 @@ Expected: FAIL because `deps.skills.knowledge("paper_to_implementation")` return
 
 - [ ] **Step 3: Create the manifest**
 
-`src/deverino_v2/skills/system_skills/paper_to_implementation/SKILL.md`, with exactly this
+`src/corvid_harness/skills/system_skills/paper_to_implementation/SKILL.md`, with exactly this
 content. No `skill.py`, no `parameters`, no `entrypoint`, no `permissions`:
 
 ```markdown
@@ -1026,7 +1026,7 @@ knowledge skill in the system root.
 - [ ] **Step 5: Commit the procedure**
 
 ```bash
-git add src/deverino_v2/skills/system_skills/paper_to_implementation tests/test_skills.py
+git add src/corvid_harness/skills/system_skills/paper_to_implementation tests/test_skills.py
 git commit -m "Add the paper-to-implementation knowledge skill"
 ```
 
@@ -1045,7 +1045,7 @@ in Tasks 1 through 4 covers, and it needs a running Vespa index.
 
 - [ ] **Step 1: Drive the whole path against the real corpus**
 
-Bring the index up (`docker compose up -d vespa`), run `uv run deverino-v2`, and follow the
+Bring the index up (`docker compose up -d vespa`), run `uv run corvid-harness`, and follow the
 procedure end to end on a paper the corpus actually holds:
 
 ```text
@@ -1068,7 +1068,7 @@ outline makes that visible without being told.
 ```bash
 uv run python -c "
 from pathlib import Path
-from deverino_v2.deps import make_deps
+from corvid_harness.deps import make_deps
 deps = make_deps(Path('.'))
 deps.bus.replay()
 print([type(e.event).__name__ for e in deps.bus.store._events][-20:])

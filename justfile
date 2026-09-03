@@ -1,4 +1,4 @@
-# Deverino development commands.
+# Corvid Harness development commands.
 # Run `just --list` to see the available recipes.
 
 set dotenv-load
@@ -37,11 +37,11 @@ format-check:
 
 # Start the interactive agent REPL.
 run:
-    uv run deverino-v2
+    uv run corvid-harness
 
 # Start the Textual interface.
 tui:
-    uv run deverino-tui
+    uv run corvid-harness-tui
 
 # Start PostgreSQL.
 postgres-up:
@@ -52,7 +52,7 @@ postgres-up:
 # quoted because it is reserved in PostgreSQL.
 # Show every agent-memory event straight from the log.
 memories:
-    docker compose exec -T postgres psql -U deverino -c "select \"offset\", type, payload->>'kind' as kind, payload->>'content' as content, payload->>'scope' as scope from events where type like 'memory_%' order by \"offset\";"
+    docker compose exec -T postgres psql -U corvid-harness -c "select \"offset\", type, payload->>'kind' as kind, payload->>'content' as content, payload->>'scope' as scope from events where type like 'memory_%' order by \"offset\";"
 
 # Start Vespa.
 vespa-up:
@@ -72,15 +72,15 @@ logs service:
 
 # Deploy the Vespa application package.
 vespa-deploy:
-    uv run python -m deverino_v2.vespa.deploy
+    uv run python -m corvid_harness.vespa.deploy
 
 # Ingest papers from arXiv: just ingest "cat:cs.IR" 100
 ingest query="cat:cs.IR" limit="100":
-    uv run deverino-ingest --query '{{query}}' --limit {{limit}}
+    uv run corvid-harness-ingest --query '{{query}}' --limit {{limit}}
 
-# Ingest PDFs from a local directory: just ingest-pdfs deverino/papers
+# Ingest PDFs from a local directory: just ingest-pdfs corvid-harness/papers
 ingest-pdfs pdf_dir:
-    uv run deverino-ingest --pdf-dir '{{pdf_dir}}'
+    uv run corvid-harness-ingest --pdf-dir '{{pdf_dir}}'
 
 # Create an evaluation candidate pool for manual labelling.
 eval-pool:

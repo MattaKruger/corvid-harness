@@ -26,47 +26,47 @@
 
 | Path | Responsibility after implementation |
 |---|---|
-| `src/deverino_v2/blackboard/facade.py` | The one concrete, storage-agnostic `Blackboard` projection group |
-| `src/deverino_v2/blackboard/memory.py` | Memory projection and writer behavior |
-| `src/deverino_v2/blackboard/state_repo.py` | Durable-state projection and writer behavior |
-| `src/deverino_v2/blackboard/session.py` | Session projection behavior |
-| `src/deverino_v2/storage/models.py` | `events` and singleton `event_log_position` ORM mappings only |
-| `src/deverino_v2/storage/event_store.py` | Portable SQL append/replay adapter with transactional offset allocation |
-| `src/deverino_v2/storage/db.py` | Async engine/sessionmaker construction |
-| `src/deverino_v2/storage/migrations/env.py` | Async Alembic online/offline execution |
-| `src/deverino_v2/storage/migrations/versions/0001_feature_2a.py` | PostgreSQL source-of-truth event schema |
-| `src/deverino_v2/events/bus.py` | Serialized append and idempotent replay to every projection |
-| `src/deverino_v2/deps.py` | Select the event store before constructing one bus and blackboard |
-| `src/deverino_v2/agent.py` | Invoke idempotent replay before every run without a second guard |
+| `src/corvid_harness/blackboard/facade.py` | The one concrete, storage-agnostic `Blackboard` projection group |
+| `src/corvid_harness/blackboard/memory.py` | Memory projection and writer behavior |
+| `src/corvid_harness/blackboard/state_repo.py` | Durable-state projection and writer behavior |
+| `src/corvid_harness/blackboard/session.py` | Session projection behavior |
+| `src/corvid_harness/storage/models.py` | `events` and singleton `event_log_position` ORM mappings only |
+| `src/corvid_harness/storage/event_store.py` | Portable SQL append/replay adapter with transactional offset allocation |
+| `src/corvid_harness/storage/db.py` | Async engine/sessionmaker construction |
+| `src/corvid_harness/storage/migrations/env.py` | Async Alembic online/offline execution |
+| `src/corvid_harness/storage/migrations/versions/0001_feature_2a.py` | PostgreSQL source-of-truth event schema |
+| `src/corvid_harness/events/bus.py` | Serialized append and idempotent replay to every projection |
+| `src/corvid_harness/deps.py` | Select the event store before constructing one bus and blackboard |
+| `src/corvid_harness/agent.py` | Invoke idempotent replay before every run without a second guard |
 | `tests/test_blackboard.py` | Database-free projection and replay lifecycle tests |
 | `tests/test_storage.py` | Fast SQLite `SqlEventStore` contract tests |
 | `tests/test_postgres_storage.py` | PostgreSQL migration and concurrent-writer contract tests |
 
 Delete after their behavior has moved into `Blackboard`:
 
-- `src/deverino_v2/blackboard/in_memory.py`
-- `src/deverino_v2/storage/sql_blackboard.py`
-- `src/deverino_v2/storage/snapshot.py`
+- `src/corvid_harness/blackboard/in_memory.py`
+- `src/corvid_harness/storage/sql_blackboard.py`
+- `src/corvid_harness/storage/snapshot.py`
 
 ---
 
 ### Task 1: Consolidate blackboard projections and remove snapshots
 
 **Files:**
-- Modify: `src/deverino_v2/blackboard/facade.py`
-- Modify: `src/deverino_v2/blackboard/memory.py`
-- Modify: `src/deverino_v2/blackboard/state_repo.py`
-- Modify: `src/deverino_v2/blackboard/protocols.py`
-- Modify: `src/deverino_v2/blackboard/state.py`
-- Modify: `src/deverino_v2/blackboard/__init__.py`
-- Modify: `src/deverino_v2/events/bus.py`
-- Modify: `src/deverino_v2/events/base.py`
-- Modify: `src/deverino_v2/events/projections.py`
-- Modify: `src/deverino_v2/control/pause.py`
-- Modify: `src/deverino_v2/storage/__init__.py`
-- Delete: `src/deverino_v2/blackboard/in_memory.py`
-- Delete: `src/deverino_v2/storage/sql_blackboard.py`
-- Delete: `src/deverino_v2/storage/snapshot.py`
+- Modify: `src/corvid_harness/blackboard/facade.py`
+- Modify: `src/corvid_harness/blackboard/memory.py`
+- Modify: `src/corvid_harness/blackboard/state_repo.py`
+- Modify: `src/corvid_harness/blackboard/protocols.py`
+- Modify: `src/corvid_harness/blackboard/state.py`
+- Modify: `src/corvid_harness/blackboard/__init__.py`
+- Modify: `src/corvid_harness/events/bus.py`
+- Modify: `src/corvid_harness/events/base.py`
+- Modify: `src/corvid_harness/events/projections.py`
+- Modify: `src/corvid_harness/control/pause.py`
+- Modify: `src/corvid_harness/storage/__init__.py`
+- Delete: `src/corvid_harness/blackboard/in_memory.py`
+- Delete: `src/corvid_harness/storage/sql_blackboard.py`
+- Delete: `src/corvid_harness/storage/snapshot.py`
 - Modify: `tests/test_blackboard.py`
 - Modify: `tests/test_events.py`
 - Modify: `tests/test_storage.py`
@@ -204,7 +204,7 @@ Expected: FAIL because the concrete `Blackboard` and `EventBus.replay()` do not 
 
 - [ ] **Step 3: Replace the facade protocol with the concrete blackboard**
 
-Replace `src/deverino_v2/blackboard/facade.py` with this implementation:
+Replace `src/corvid_harness/blackboard/facade.py` with this implementation:
 
 ```python
 """Storage-agnostic blackboard projections derived from the event log."""
@@ -362,7 +362,7 @@ Expected: PASS. Other multi-append SQLite tests still fail until Task 2.
 - [ ] **Step 7: Commit the consolidated blackboard**
 
 ```bash
-git add src/deverino_v2/blackboard src/deverino_v2/events src/deverino_v2/storage tests/test_blackboard.py tests/test_events.py tests/test_storage.py
+git add src/corvid_harness/blackboard src/corvid_harness/events src/corvid_harness/storage tests/test_blackboard.py tests/test_events.py tests/test_storage.py
 git commit -m "Consolidate blackboard projections"
 ```
 
@@ -371,9 +371,9 @@ git commit -m "Consolidate blackboard projections"
 ### Task 2: Make SQL event ordering transactional and portable
 
 **Files:**
-- Modify: `src/deverino_v2/storage/models.py`
-- Modify: `src/deverino_v2/storage/event_store.py`
-- Modify: `src/deverino_v2/storage/migrations/versions/0001_feature_2a.py`
+- Modify: `src/corvid_harness/storage/models.py`
+- Modify: `src/corvid_harness/storage/event_store.py`
+- Modify: `src/corvid_harness/storage/migrations/versions/0001_feature_2a.py`
 - Modify: `tests/test_storage.py`
 
 **Interfaces:**
@@ -531,7 +531,7 @@ Run:
 
 ```bash
 uv run pytest tests/test_storage.py -q
-uv run ruff check src/deverino_v2/storage tests/test_storage.py
+uv run ruff check src/corvid_harness/storage tests/test_storage.py
 ```
 
 Expected: all SQLite storage tests PASS and Ruff reports no errors.
@@ -539,7 +539,7 @@ Expected: all SQLite storage tests PASS and Ruff reports no errors.
 - [ ] **Step 7: Commit transactional SQL ordering**
 
 ```bash
-git add src/deverino_v2/storage tests/test_storage.py
+git add src/corvid_harness/storage tests/test_storage.py
 git commit -m "Make SQL event ordering transactional"
 ```
 
@@ -548,7 +548,7 @@ git commit -m "Make SQL event ordering transactional"
 ### Task 3: Fix async migrations and prove PostgreSQL behavior
 
 **Files:**
-- Modify: `src/deverino_v2/storage/migrations/env.py`
+- Modify: `src/corvid_harness/storage/migrations/env.py`
 - Create: `tests/test_postgres_storage.py`
 
 **Interfaces:**
@@ -574,16 +574,16 @@ from alembic.config import Config
 from sqlalchemy import delete, update
 from sqlalchemy.engine import make_url
 
-from deverino_v2.events import MemoryWritten
-from deverino_v2.storage import SqlEventStore
-from deverino_v2.storage.db import make_sessionmaker
-from deverino_v2.storage.models import EventLogPositionRow, EventRow
+from corvid_harness.events import MemoryWritten
+from corvid_harness.storage import SqlEventStore
+from corvid_harness.storage.db import make_sessionmaker
+from corvid_harness.storage.models import EventLogPositionRow, EventRow
 
 DATABASE_URL = os.environ.get("TEST_DATABASE_URL")
 if DATABASE_URL and not (make_url(DATABASE_URL).database or "").endswith("_test"):
     raise RuntimeError("TEST_DATABASE_URL database name must end with '_test'")
 pytestmark = pytest.mark.skipif(not DATABASE_URL, reason="TEST_DATABASE_URL is not set")
-ALEMBIC_INI = Path(__file__).parents[1] / "src/deverino_v2/storage/migrations/alembic.ini"
+ALEMBIC_INI = Path(__file__).parents[1] / "src/corvid_harness/storage/migrations/alembic.ini"
 
 
 def alembic_config() -> Config:
@@ -658,7 +658,7 @@ and after this module. Never point it at a shared or production database.
 Run:
 
 ```bash
-TEST_DATABASE_URL=postgresql+asyncpg://deverino:deverino@localhost:5432/deverino_test uv run pytest tests/test_postgres_storage.py -q
+TEST_DATABASE_URL=postgresql+asyncpg://corvid-harness:corvid-harness@localhost:5432/corvid_harness_test uv run pytest tests/test_postgres_storage.py -q
 ```
 
 Expected before the fix: FAIL while Alembic's synchronous engine tries to use the `asyncpg` dialect. If `TEST_DATABASE_URL` is unavailable, record SKIP and rely on CI for this red/green cycle.
@@ -704,8 +704,8 @@ offline/online branch unchanged.
 Run:
 
 ```bash
-TEST_DATABASE_URL=postgresql+asyncpg://deverino:deverino@localhost:5432/deverino_test uv run pytest tests/test_postgres_storage.py -q
-uv run ruff check src/deverino_v2/storage/migrations tests/test_postgres_storage.py
+TEST_DATABASE_URL=postgresql+asyncpg://corvid-harness:corvid-harness@localhost:5432/corvid_harness_test uv run pytest tests/test_postgres_storage.py -q
+uv run ruff check src/corvid_harness/storage/migrations tests/test_postgres_storage.py
 ```
 
 Expected: 3 PASS with PostgreSQL available; the test module may SKIP locally only when the URL is absent. Ruff must pass in either case.
@@ -713,7 +713,7 @@ Expected: 3 PASS with PostgreSQL available; the test module may SKIP locally onl
 - [ ] **Step 5: Commit PostgreSQL contract coverage**
 
 ```bash
-git add src/deverino_v2/storage/migrations/env.py tests/test_postgres_storage.py
+git add src/corvid_harness/storage/migrations/env.py tests/test_postgres_storage.py
 git commit -m "Add PostgreSQL storage contracts"
 ```
 
@@ -722,9 +722,9 @@ git commit -m "Add PostgreSQL storage contracts"
 ### Task 4: Construct one store, bus, and replay-first startup path
 
 **Files:**
-- Modify: `src/deverino_v2/deps.py`
-- Modify: `src/deverino_v2/events/bus.py`
-- Modify: `src/deverino_v2/agent.py`
+- Modify: `src/corvid_harness/deps.py`
+- Modify: `src/corvid_harness/events/bus.py`
+- Modify: `src/corvid_harness/agent.py`
 - Modify: `tests/test_smoke.py`
 
 **Interfaces:**
@@ -736,10 +736,10 @@ git commit -m "Add PostgreSQL storage contracts"
 In `tests/test_smoke.py`, add:
 
 ```python
-from deverino_v2.blackboard import Blackboard
-from deverino_v2.config import settings
-from deverino_v2.events import EventStore
-from deverino_v2.storage import SqlEventStore
+from corvid_harness.blackboard import Blackboard
+from corvid_harness.config import settings
+from corvid_harness.events import EventStore
+from corvid_harness.storage import SqlEventStore
 
 
 def test_make_deps_uses_one_in_memory_store_by_default(tmp_path, monkeypatch):
@@ -853,7 +853,7 @@ Expected: all tests PASS and Ruff reports no errors. The PostgreSQL module may b
 - [ ] **Step 7: Commit the single construction path**
 
 ```bash
-git add src/deverino_v2/deps.py src/deverino_v2/events/bus.py src/deverino_v2/agent.py tests/test_smoke.py
+git add src/corvid_harness/deps.py src/corvid_harness/events/bus.py src/corvid_harness/agent.py tests/test_smoke.py
 git commit -m "Replay one event bus at startup"
 ```
 
@@ -876,8 +876,8 @@ Add this block to `.env.example` without real credentials:
 
 ```dotenv
 # --- Blackboard persistence (PostgreSQL production only) ---
-# Apply migrations before starting Deverino:
-# DATABASE_URL=postgresql+asyncpg://deverino:password@localhost/deverino
+# Apply migrations before starting Corvid Harness:
+# DATABASE_URL=postgresql+asyncpg://corvid-harness:password@localhost/corvid-harness
 DATABASE_URL=
 ```
 
@@ -939,7 +939,7 @@ uv run ruff check .
 With PostgreSQL available, also run:
 
 ```bash
-TEST_DATABASE_URL=postgresql+asyncpg://deverino:deverino@localhost:5432/deverino_test uv run pytest tests/test_postgres_storage.py -q
+TEST_DATABASE_URL=postgresql+asyncpg://corvid-harness:corvid-harness@localhost:5432/corvid_harness_test uv run pytest tests/test_postgres_storage.py -q
 ```
 
 Expected: all available tests PASS, Ruff passes, and PostgreSQL contracts are 3 PASS rather than skipped before merge.

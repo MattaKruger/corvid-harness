@@ -2,7 +2,7 @@
 
 **Status:** proposed  
 **Date:** 2026-08-19  
-**Scope:** provider-backed evaluation of the primary Deverino agent's tool selection, arguments, trajectory, output, and run budgets
+**Scope:** provider-backed evaluation of the primary Corvid Harness agent's tool selection, arguments, trajectory, output, and run budgets
 
 ## Summary
 
@@ -14,12 +14,12 @@ This is an evaluation layer, not a replacement for unit tests. Unit tests contin
 
 The harness already provides the necessary seams:
 
-- `src/deverino_v2/evals/models.py:8-31` defines typed evaluation inputs, bounded event projections, and turn outputs.
-- `src/deverino_v2/evals/runner.py:43-75` creates a temporary workspace per case, copies an optional fixture, runs the agent, and projects the event log.
-- `src/deverino_v2/evals/evaluators.py:12-31` provides the first application-specific evaluator, `EventSequence`.
-- `src/deverino_v2/evals/cli.py:34-59` loads YAML datasets, evaluates them, prints reasons and outputs, and returns a CI-compatible status code.
+- `src/corvid_harness/evals/models.py:8-31` defines typed evaluation inputs, bounded event projections, and turn outputs.
+- `src/corvid_harness/evals/runner.py:43-75` creates a temporary workspace per case, copies an optional fixture, runs the agent, and projects the event log.
+- `src/corvid_harness/evals/evaluators.py:12-31` provides the first application-specific evaluator, `EventSequence`.
+- `src/corvid_harness/evals/cli.py:34-59` loads YAML datasets, evaluates them, prints reasons and outputs, and returns a CI-compatible status code.
 - `tests/test_evals.py:62-116` already demonstrates `Contains`, `TrajectoryMatch`, `ArgumentCorrectness`, `EventSequence`, `MaxToolCalls`, and `MaxModelRequests` together.
-- `src/deverino_v2/agent.py:364-448` is the single agent construction path. Evaluation runs disable shell access while retaining the normal filesystem, hooks, event publication, policy enforcement, and context-map behavior.
+- `src/corvid_harness/agent.py:364-448` is the single agent construction path. Evaluation runs disable shell access while retaining the normal filesystem, hooks, event publication, policy enforcement, and context-map behavior.
 
 The existing `evals/datasets/agent-turns.yaml` is one happy-path directory-listing case. This design expands that foundation into a small contract suite for tool-use behavior.
 
@@ -153,7 +153,7 @@ Fixture requirements:
 - no dependency on the checkout's current files;
 - no writes required to complete a case.
 
-The runner's path validation in `src/deverino_v2/evals/runner.py:29-40` remains the boundary for fixture selection. The evaluation task must continue to reject absolute paths and `..` traversal.
+The runner's path validation in `src/corvid_harness/evals/runner.py:29-40` remains the boundary for fixture selection. The evaluation task must continue to reject absolute paths and `..` traversal.
 
 ## Evaluator design
 
@@ -195,7 +195,7 @@ class EvalEvent(BaseModel):
 The CLI's `--repeat` option should be used for provider-backed evaluations:
 
 ```bash
-uv run deverino-eval evals/datasets/tool-use.yaml --provider azure --repeat 3
+uv run corvid-harness-eval evals/datasets/tool-use.yaml --provider azure --repeat 3
 ```
 
 For each repeat:
@@ -317,7 +317,7 @@ Tasks:
 
 1. Implement `NoUnexpectedTools` only if Phase 3 demonstrates a real gap.
 2. Implement `ToolReturnMatchesCall` to compare bounded event projections by tool name.
-3. Keep evaluators in `src/deverino_v2/evals/evaluators.py` and make them typed against `EvalInput` and `EvalTurn`.
+3. Keep evaluators in `src/corvid_harness/evals/evaluators.py` and make them typed against `EvalInput` and `EvalTurn`.
 4. Return `EvaluationReason` with the first useful mismatch and the observed bounded values.
 5. Do not add full arguments or full results to `EvalEvent` merely to support these evaluators.
 6. Add focused unit tests for passing, missing-return, mismatched-tool, and unexpected-tool cases.
@@ -339,7 +339,7 @@ Gate:
 Tasks:
 
 1. Add the focused command to the evaluation documentation or README:
-   `uv run deverino-eval evals/datasets/tool-use.yaml --provider <provider>`.
+   `uv run corvid-harness-eval evals/datasets/tool-use.yaml --provider <provider>`.
 2. Document `--repeat` and explain that live-provider runs require configured credentials.
 3. State which assertions are hard contracts and which observations are provider-variance signals.
 4. Decide whether `evals/datasets/agent-turns.yaml` remains as a smoke dataset. If retained, avoid duplicating the same case without a clear purpose; if replaced, update references and tests atomically.
@@ -405,7 +405,7 @@ The design is implemented when:
 - no evaluation case enables shell access or mutates the repository;
 - `uv run pytest tests/test_evals.py -q` passes;
 - `uv run pytest -q`, `uv run ruff check .`, and `uv run ty check src` pass;
-- a configured provider can run the dataset through `deverino-eval`.
+- a configured provider can run the dataset through `corvid-harness-eval`.
 
 ## Risks and decisions
 

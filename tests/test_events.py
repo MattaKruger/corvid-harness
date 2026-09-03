@@ -7,8 +7,8 @@ import asyncio
 import pytest
 from pydantic import ValidationError
 
-from deverino_v2.blackboard import Blackboard
-from deverino_v2.events import (
+from corvid_harness.blackboard import Blackboard
+from corvid_harness.events import (
     AssistantResponded,
     ChunksEmbedded,
     DocumentsParsed,

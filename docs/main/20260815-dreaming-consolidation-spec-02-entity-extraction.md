@@ -1,6 +1,9 @@
 # Dreaming Consolidation — Spec 02: Entity Extraction
 
-**Status:** ready for implementation
+**Status:** superseded 2026-08-22 — `extract_entities()` and `_entity_overlap()` live in
+the single `consolidation.py` module, not a `consolidation/extraction.py`, and the regex's
+inner character class is `[a-zA-Z]` so an internal capital does not split a mention. See
+the parent doc §6.6.
 
 **Date:** 2026-08-15 (updated)
 
@@ -38,9 +41,9 @@ This module is a pure utility: regex in, set out. No Pydantic, no event bus, no 
 
 ### File location
 
-New file: `src/deverino_v2/consolidation/extraction.py`
+New file: `src/corvid_harness/consolidation/extraction.py`
 
-A standalone utility module. Zero imports from the Deverino codebase.
+A standalone utility module. Zero imports from the Corvid Harness codebase.
 
 ### Functions
 
@@ -111,7 +114,7 @@ def _entity_overlap(entities_a: frozenset[str], entities_b: frozenset[str]) -> b
 |---|---|---|
 | `re` | stdlib | Regex compilation and matching |
 
-Zero dependencies on the Deverino codebase.
+Zero dependencies on the Corvid Harness codebase.
 
 ---
 
@@ -140,8 +143,8 @@ Zero dependencies on the Deverino codebase.
 
 ## Acceptance criteria
 
-1. `src/deverino_v2/consolidation/extraction.py` exists and exports `extract_entities` and `_entity_overlap`
+1. `src/corvid_harness/consolidation/extraction.py` exists and exports `extract_entities` and `_entity_overlap`
 2. Both functions are pure — same input always produces the same output, no side effects
 3. All tests pass with `pytest` (no live provider, no fixtures)
 4. `ruff check` passes on the new file
-5. Importing from `extraction` does not transitively import AgentMemory, EventBus, or any other Deverino module
+5. Importing from `extraction` does not transitively import AgentMemory, EventBus, or any other Corvid Harness module

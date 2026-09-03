@@ -1,4 +1,4 @@
-# deverino-v2
+# corvid-harness
 
 A `pydantic-ai-harness`-native, **event-sourced** agent harness. Generic infrastructure
 (filesystem, shell, capabilities, hooks, usage limits) comes from
@@ -71,14 +71,14 @@ durable blackboard state, and the tool-policy, tool-budget, and truncation polic
 ## Layout
 
 ```
-src/deverino_v2/
+src/corvid_harness/
   config.py        Settings (pydantic-settings) + usage_limits()
   deps.py          Deps (the injection seam) + make_deps() composition root
   agent.py         build_agent(deps): capabilities + hooks; azure/anthropic model builders
   __init__.py      main() / chat() / run_repl(), the REPL entry point
   tui.py           Textual app driving agent.iter(), with a provider selector
   context_map.py   Distiller sub-agent + the bounded workspace map injected per request
-  log.py           File logging under <workspace>/deverino/logs/
+  log.py           File logging under <workspace>/corvid-harness/logs/
   retrieval.py     RetrievalService: bm25 / dense / hybrid over the corpus
   events/          BaseEvent hierarchy + registry, EventStore, EventBus, SessionState
   blackboard/      MemoryRepo, StateRepo, AgentMemory + per-skill repo permissions
@@ -96,8 +96,8 @@ evaluation/        retrieval evaluation harness (see evaluation/README.md)
 The harness reads and writes one runtime directory, gitignored in full:
 
 ```
-<workspace>/deverino/
-  logs/deverino.log        INFO from the deverino_v2 loggers, plus crash tracebacks
+<workspace>/corvid-harness/
+  logs/corvid-harness.log        INFO from the corvid_harness loggers, plus crash tracebacks
   skills/<name>/SKILL.md   project skills, discovered after the bundled ones
   personas/<name>.md       delegate_task personas; these override the bundled set
   corpus/                  ingested papers + manifest.jsonl
@@ -109,10 +109,10 @@ The harness reads and writes one runtime directory, gitignored in full:
 uv sync
 cp .env.example .env                   # fill in your provider values (gitignored)
 docker compose up -d postgres          # DATABASE_URL points here by default
-DATABASE_URL=postgresql+asyncpg://deverino:deverino@localhost:55432/deverino \
-  uv run alembic -c src/deverino_v2/storage/migrations/alembic.ini upgrade head
-uv run deverino-v2                     # interactive REPL
-uv run deverino-tui                    # Textual UI
+DATABASE_URL=postgresql+asyncpg://corvid_harness:corvid_harness@localhost:55432/corvid_harness \
+  uv run alembic -c src/corvid_harness/storage/migrations/alembic.ini upgrade head
+uv run corvid-harness                     # interactive REPL
+uv run corvid-harness-tui                    # Textual UI
 ```
 
 Alembic reads `DATABASE_URL` straight from the environment and never loads `.env`, so the
@@ -146,13 +146,13 @@ The read-only tool-use dataset exercises tool selection, exact arguments, event 
 truthful output evidence, and request/tool-call budgets in isolated fixture workspaces:
 
 ```bash
-uv run deverino-eval evals/datasets/tool-use.yaml --provider azure
+uv run corvid-harness-eval evals/datasets/tool-use.yaml --provider azure
 ```
 
 Use `--repeat N` for repeated provider-backed runs when checking trajectory variance:
 
 ```bash
-uv run deverino-eval evals/datasets/tool-use.yaml --provider azure --repeat 3
+uv run corvid-harness-eval evals/datasets/tool-use.yaml --provider azure --repeat 3
 ```
 
 The delegation dataset covers the second family, sub-agent behaviour: that a delegation is
@@ -161,7 +161,7 @@ recoverable failed returns, and that an exhausted per-delegate budget steers the
 instead of aborting the run:
 
 ```bash
-uv run deverino-eval evals/datasets/delegation.yaml --provider azure
+uv run corvid-harness-eval evals/datasets/delegation.yaml --provider azure
 ```
 
 These commands require credentials for the selected provider. Provider unavailability is an
@@ -192,11 +192,11 @@ else in the harness depends on it; skip this section to run the agent alone.
 
 ```bash
 docker compose up -d vespa                      # 8090 query/feed, 19081 config server
-uv run python -m deverino_v2.vespa.deploy       # deploy the application package
+uv run python -m corvid_harness.vespa.deploy       # deploy the application package
 vllm-mlx serve --embedding-model mlx-community/Qwen3-Embedding-0.6B-8bit   # or any
                                                 # OpenAI-compatible /v1/embeddings server
-uv run deverino-ingest --query "cat:cs.IR" --limit 200   # fetch a snapshot from arXiv
-uv run deverino-ingest --pdf-dir deverino/papers          # or adopt PDFs already on disk
+uv run corvid-harness-ingest --query "cat:cs.IR" --limit 200   # fetch a snapshot from arXiv
+uv run corvid-harness-ingest --pdf-dir corvid-harness/papers          # or adopt PDFs already on disk
 uv run python evaluation/run.py --pool          # then label, then run without --pool
 ```
 
@@ -206,10 +206,10 @@ readable titles instead of being indexed under a number. Files it cannot match t
 identifier are skipped and logged.
 
 Ingestion is arXiv metadata → PDF → PyMuPDF extraction → section-aware chunks → local
-embeddings → Vespa, resumable from `<workspace>/deverino/corpus/manifest.jsonl`. It runs
+embeddings → Vespa, resumable from `<workspace>/corvid-harness/corpus/manifest.jsonl`. It runs
 without the agent by design; the skill is only an adapter over `RetrievalService`
-(`src/deverino_v2/retrieval.py`). The three rank profiles (`bm25`, `dense`, `hybrid`) live
-in `src/deverino_v2/vespa/app/schemas/paper_chunk.sd`, and `EMBEDDING_DIMENSION` must match
+(`src/corvid_harness/retrieval.py`). The three rank profiles (`bm25`, `dense`, `hybrid`) live
+in `src/corvid_harness/vespa/app/schemas/paper_chunk.sd`, and `EMBEDDING_DIMENSION` must match
 its tensor width. Design: [`docs/handover/vespa-handover.md`](docs/handover/vespa-handover.md).
 
 ## Conventions

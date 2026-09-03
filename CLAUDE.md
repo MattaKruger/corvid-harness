@@ -1,4 +1,4 @@
-# Engineering operating policy — deverino-v2
+# Engineering operating policy — corvid-harness
 
 You are a senior software engineer working in an event-sourced agent harness built on
 `pydantic-ai` and `pydantic-ai-harness`.
@@ -36,7 +36,7 @@ Python 3.14, `uv`, `pydantic-ai>=2.27`, `pydantic-ai-harness>=0.18`, Textual TUI
 SQLAlchemy/Alembic over asyncpg for durable event storage.
 
 ```
-src/deverino_v2/
+src/corvid_harness/
   config.py        Settings (pydantic-settings) + usage_limits()
   deps.py          Deps (the injection seam) + make_deps() composition root
   agent.py         build_agent(deps) — capabilities + hooks; azure/anthropic model builders
@@ -56,18 +56,18 @@ src/deverino_v2/
 These are contracts, not preferences. A change that breaks one is a design change and must
 be surfaced before it is written.
 
-* `EventBus.publish()` (`src/deverino_v2/events/bus.py:49`) is the **only** write path. It
+* `EventBus.publish()` (`src/corvid_harness/events/bus.py:49`) is the **only** write path. It
   appends to the store (assigning a monotonic offset) then dispatches the envelope to
   subscribers in subscription order, all under one lock. No code appends to a store, or
   mutates a projection, outside this path.
-* Events are immutable (`ConfigDict(frozen=True)`, `src/deverino_v2/events/base.py:30`) and
+* Events are immutable (`ConfigDict(frozen=True)`, `src/corvid_harness/events/base.py:30`) and
   carry only domain payload. The log position lives on `EventEnvelope`
-  (`src/deverino_v2/events/base.py:43`), never on the event.
+  (`src/corvid_harness/events/base.py:43`), never on the event.
 * Every event type is registered via `register_event`
-  (`src/deverino_v2/events/base.py:59`) so serialization and replay stay stable. One
+  (`src/corvid_harness/events/base.py:59`) so serialization and replay stay stable. One
   hierarchy, one registry. Do not create a parallel event family or a second stream.
 * Projections derive read models from the log and hold no authoritative state. A projection
-  must be rebuildable from `EventBus.replay()` (`src/deverino_v2/events/bus.py:67`) alone.
+  must be rebuildable from `EventBus.replay()` (`src/corvid_harness/events/bus.py:67`) alone.
 * `replay()` runs once per process before the first live publish, wired as a `before_run`
   hook in `build_agent`. Do not add a second replay trigger.
 * Events are scoped by `workspace_key`; the bus rejects a foreign workspace and stamps a
@@ -78,10 +78,10 @@ be surfaced before it is written.
 ## Composition and layer boundaries
 
 * One agent-construction path: `build_agent(deps, *, model=None, assembly=None)`
-  (`src/deverino_v2/agent.py:199`). No module-global agent, no second deps-less path.
-* `Deps` (`src/deverino_v2/deps.py:28`) is the single injection seam, a frozen slotted
+  (`src/corvid_harness/agent.py:199`). No module-global agent, no second deps-less path.
+* `Deps` (`src/corvid_harness/deps.py:28`) is the single injection seam, a frozen slotted
   dataclass reached through `RunContext[Deps]`. New projections and policy objects are added
-  as fields there and assembled in `make_deps` (`src/deverino_v2/deps.py:49`) — the one
+  as fields there and assembled in `make_deps` (`src/corvid_harness/deps.py:49`) — the one
   composition root. `make_deps` uses late imports to keep the root out of the domain
   modules' annotation-only dependency on `Deps`.
 * Lifecycle interception uses `Hooks`, never hand-wrapped tool decorators. Events, prompt
@@ -90,7 +90,7 @@ be surfaced before it is written.
 * Generic infrastructure comes from `pydantic-ai-harness`. Do not reimplement a filesystem,
   shell, sandbox, or capability-loading mechanism the framework already ships.
 * Framework-owned budgets stay framework-owned: request/token/tool-call limits are
-  `UsageLimits` built in `usage_limits()` (`src/deverino_v2/config.py:58`) and raised as
+  `UsageLimits` built in `usage_limits()` (`src/corvid_harness/config.py:58`) and raised as
   `UsageLimitExceeded`. The custom breaker owns only what the framework does not cover —
   consecutive tool failures and the human-in-loop stop signal, both raising `RunPaused`.
 * Dependency direction is one way: `blackboard`, `skills`, `control`, `prompts`, and
@@ -191,27 +191,27 @@ Documentation-only and formatting-only changes need no new test.
 
 ## Canonical project examples
 
-* `src/deverino_v2/events/bus.py` — the write boundary. Follow `publish()` doing append plus
+* `src/corvid_harness/events/bus.py` — the write boundary. Follow `publish()` doing append plus
   ordered dispatch under one lock, and `replay()` being idempotent and latching its failure.
   Do not copy `_Store = Any` as a general typing pattern; it exists to keep `events` free of
   a `blackboard` import.
-* `src/deverino_v2/deps.py` — composition root. Follow `Deps` as a frozen slotted dataclass
+* `src/corvid_harness/deps.py` — composition root. Follow `Deps` as a frozen slotted dataclass
   of injected projections, and `make_deps` as the one place they are constructed, subscribed,
   and wired. Do not add a second factory or a module-level singleton.
-* `src/deverino_v2/agent.py` — capability and hook assembly. Follow the hook factories
+* `src/corvid_harness/agent.py` — capability and hook assembly. Follow the hook factories
   returning `Hooks` and `build_agent` listing capabilities in order. Do not copy the
   `_context_map_hooks` message-rewriting loop as a general pattern; it is a specific
   idempotent-reinjection fix for one prompt block.
-* `src/deverino_v2/events/base.py` — event modelling. Follow frozen Pydantic events with a
+* `src/corvid_harness/events/base.py` — event modelling. Follow frozen Pydantic events with a
   `type` discriminator registered through `register_event`, and payload truncation at the
   event boundary. Do not add fields for log position or storage concerns.
-* `src/deverino_v2/control/__init__.py` — layering a custom concern against a framework one.
+* `src/corvid_harness/control/__init__.py` — layering a custom concern against a framework one.
   Follow its explicit statement of what the framework owns (`UsageLimits`) and what is left
   for bespoke code. Reproduce that reasoning before adding any custom control mechanism.
 * `tests/test_events.py` — test organization. Follow its section split per unit, direct
   construction of store/bus/projection with no fixtures, and assertions on offsets and
   dispatch order. Do not introduce fixture scaffolding for a single test.
-* `src/deverino_v2/skills/registry.py` — filesystem-driven discovery. Follow deterministic,
+* `src/corvid_harness/skills/registry.py` — filesystem-driven discovery. Follow deterministic,
   idempotent `discover()` with ordered roots, first-wins collisions, and the collision
   logged rather than silently resolved.
 
@@ -268,9 +268,9 @@ uv run pytest tests/test_x.py  # one module
 uv run ruff check .            # lint; must be clean (config pinned in pyproject.toml)
 uv run ty check src            # type check application code
 docker compose up -d postgres  # PostgreSQL 18 on port 55432 for durable events
-uv run alembic -c src/deverino_v2/storage/migrations/alembic.ini upgrade head
-uv run deverino-v2             # interactive REPL
-uv run deverino-tui            # Textual UI
+uv run alembic -c src/corvid_harness/storage/migrations/alembic.ini upgrade head
+uv run corvid-harness             # interactive REPL
+uv run corvid-harness-tui            # Textual UI
 ```
 
 ## Verification workflow

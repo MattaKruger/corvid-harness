@@ -14,7 +14,7 @@ retention) — a second, parallel eval family alongside the existing tool-use on
 evidence through the bus, and calls `ContextMap.refresh()`; two new thin evaluators
 (`HasObservation`, `NoObservationWithKey`) that read `ContextObservation`s without
 reimplementing priority/budget logic; a second CLI entry point
-(`context_map_cli.py` / `deverino-eval-context-map`); a YAML dataset with four cases; and
+(`context_map_cli.py` / `corvid-harness-eval-context-map`); a YAML dataset with four cases; and
 `FunctionModel` contract tests proving the pipeline deterministically before any live-provider
 run.
 
@@ -65,7 +65,7 @@ restates the resolution inline so an executor doesn't need to cross-reference th
 ## Task 1: Context-map eval data models
 
 **Files:**
-- Create: `src/deverino_v2/evals/context_map_models.py`
+- Create: `src/corvid_harness/evals/context_map_models.py`
 - Test: `tests/test_evals.py` (new test function, existing file)
 
 **Interfaces:**
@@ -82,7 +82,7 @@ restates the resolution inline so an executor doesn't need to cross-reference th
 Add to `tests/test_evals.py` (new imports alongside the existing ones):
 
 ```python
-from deverino_v2.evals.context_map_models import (
+from corvid_harness.evals.context_map_models import (
     ContextMapEvalInput,
     ContextMapEvalTurn,
     EvidenceSpec,
@@ -120,11 +120,11 @@ def test_context_map_eval_turn_round_trips_observations():
 - [ ] **Step 2: Run test to verify it fails**
 
 Run: `uv run pytest tests/test_evals.py -k context_map_eval_input -v`
-Expected: FAIL with `ModuleNotFoundError: No module named 'deverino_v2.evals.context_map_models'`
+Expected: FAIL with `ModuleNotFoundError: No module named 'corvid_harness.evals.context_map_models'`
 
 - [ ] **Step 3: Write minimal implementation**
 
-Create `src/deverino_v2/evals/context_map_models.py`:
+Create `src/corvid_harness/evals/context_map_models.py`:
 
 ```python
 """Bounded inputs and outputs for context-map Distiller evaluation cases."""
@@ -178,21 +178,21 @@ Expected: PASS (2 tests)
 - [ ] **Step 5: Commit**
 
 ```bash
-git add src/deverino_v2/evals/context_map_models.py tests/test_evals.py
+git add src/corvid_harness/evals/context_map_models.py tests/test_evals.py
 git commit -m "feat: add context-map eval input/output models"
 ```
 
 ## Task 2: Context-map eval task runner
 
 **Files:**
-- Create: `src/deverino_v2/evals/context_map_runner.py`
+- Create: `src/corvid_harness/evals/context_map_runner.py`
 - Test: `tests/test_evals.py`
 
 **Interfaces:**
 - Consumes: `ContextMapEvalInput`, `ContextMapEvalTurn`, `EvidenceSpec` (Task 1);
-  `ContextMap` (`src/deverino_v2/context_map.py:69`, `.refresh(model, session_id)`,
+  `ContextMap` (`src/corvid_harness/context_map.py:69`, `.refresh(model, session_id)`,
   `.observations`, `.processed_through_offset`); `build_model(provider: str) -> Model`
-  (`src/deverino_v2/agent.py:214`); `EventBus`, `EventStore`, `EventEnvelope`,
+  (`src/corvid_harness/agent.py:214`); `EventBus`, `EventStore`, `EventEnvelope`,
   `ContextMapDistilled`, `ToolReturned`, `StateAppended`, `FactSet`, `SummarySet` (`..events`).
 - Produces: `ContextMapEvalTask = Callable[[ContextMapEvalInput], Awaitable[ContextMapEvalTurn]]`
   and `make_context_map_eval_task(provider: str) -> ContextMapEvalTask` — consumed by Task 4
@@ -209,14 +209,14 @@ Add to `tests/test_evals.py`:
 from pydantic_ai import ModelResponse, TextPart
 from pydantic_ai.models.function import FunctionModel
 
-from deverino_v2.evals.context_map_runner import make_context_map_eval_task
+from corvid_harness.evals.context_map_runner import make_context_map_eval_task
 
 
 async def test_context_map_eval_task_isolates_cases_and_advances_past_the_seed(
     monkeypatch: pytest.MonkeyPatch,
 ):
     monkeypatch.setattr(
-        "deverino_v2.evals.context_map_runner.build_model",
+        "corvid_harness.evals.context_map_runner.build_model",
         lambda _provider: FunctionModel(
             lambda _messages, _info: ModelResponse(
                 parts=[TextPart(content='{"observations": []}')]
@@ -258,11 +258,11 @@ evidence event lands at offset 1 — proving it was not skipped).
 - [ ] **Step 2: Run test to verify it fails**
 
 Run: `uv run pytest tests/test_evals.py -k context_map_eval_task_isolates -v`
-Expected: FAIL with `ModuleNotFoundError: No module named 'deverino_v2.evals.context_map_runner'`
+Expected: FAIL with `ModuleNotFoundError: No module named 'corvid_harness.evals.context_map_runner'`
 
 - [ ] **Step 3: Write minimal implementation**
 
-Create `src/deverino_v2/evals/context_map_runner.py`:
+Create `src/corvid_harness/evals/context_map_runner.py`:
 
 ```python
 """Run context-map Distiller evaluation cases against isolated event state."""
@@ -353,14 +353,14 @@ Expected: PASS
 - [ ] **Step 5: Commit**
 
 ```bash
-git add src/deverino_v2/evals/context_map_runner.py tests/test_evals.py
+git add src/corvid_harness/evals/context_map_runner.py tests/test_evals.py
 git commit -m "feat: add context-map eval task runner"
 ```
 
 ## Task 3: Context-map evaluators
 
 **Files:**
-- Modify: `src/deverino_v2/evals/evaluators.py`
+- Modify: `src/corvid_harness/evals/evaluators.py`
 - Test: `tests/test_evals.py`
 
 **Interfaces:**
@@ -377,7 +377,7 @@ This task implements the key/kind-optional fix from the "Deviations" section abo
 Add to `tests/test_evals.py`:
 
 ```python
-from deverino_v2.evals.evaluators import HasObservation, NoObservationWithKey
+from corvid_harness.evals.evaluators import HasObservation, NoObservationWithKey
 
 
 def _turn(*observations) -> ContextMapEvalTurn:
@@ -493,7 +493,7 @@ Add the matching imports at the top of `tests/test_evals.py`:
 ```python
 from pydantic_evals.evaluators import EvaluatorContext
 
-from deverino_v2.evals.context_map_models import ContextMapEvalInput, ContextMapEvalTurn
+from corvid_harness.evals.context_map_models import ContextMapEvalInput, ContextMapEvalTurn
 ```
 
 (`ContextMapEvalInput`/`ContextMapEvalTurn` may already be imported from Task 1/2 — do not
@@ -506,7 +506,7 @@ Expected: FAIL with `ImportError: cannot import name 'HasObservation'`
 
 - [ ] **Step 3: Write minimal implementation**
 
-Add to `src/deverino_v2/evals/evaluators.py` (new imports at top: add
+Add to `src/corvid_harness/evals/evaluators.py` (new imports at top: add
 `from .context_map_models import ContextMapEvalInput, ContextMapEvalTurn` to the existing
 `from .models import EvalInput, EvalTurn` line's block):
 
@@ -590,25 +590,25 @@ Expected: PASS (5 tests)
 - [ ] **Step 5: Commit**
 
 ```bash
-git add src/deverino_v2/evals/evaluators.py tests/test_evals.py
+git add src/corvid_harness/evals/evaluators.py tests/test_evals.py
 git commit -m "feat: add HasObservation and NoObservationWithKey evaluators"
 ```
 
 ## Task 4: Context-map eval CLI entry point
 
 **Files:**
-- Create: `src/deverino_v2/evals/context_map_cli.py`
+- Create: `src/corvid_harness/evals/context_map_cli.py`
 - Modify: `pyproject.toml` (`[project.scripts]` block)
 - Test: `tests/test_evals.py`
 
 **Interfaces:**
 - Consumes: `make_context_map_eval_task` (Task 2), `HasObservation`/`NoObservationWithKey`
   (Task 3), `ContextMapEvalInput`/`ContextMapEvalTurn` (Task 1), `configured_providers`
-  (`src/deverino_v2/agent.py:198`), `configure_tracing` and the private `_report_passed`
-  helper already defined in `src/deverino_v2/evals/cli.py:29` (imported directly — both
+  (`src/corvid_harness/agent.py:198`), `configure_tracing` and the private `_report_passed`
+  helper already defined in `src/corvid_harness/evals/cli.py:29` (imported directly — both
   modules live in the same package, and the logic is identical, so re-defining it would be
   pure duplication).
-- Produces: `run(argv) -> int`, `main() -> None` — the `deverino-eval-context-map` console
+- Produces: `run(argv) -> int`, `main() -> None` — the `corvid-harness-eval-context-map` console
   script.
 
 - [ ] **Step 1: Write the failing test**
@@ -634,16 +634,16 @@ cases:
     )
 
     monkeypatch.setattr(
-        "deverino_v2.evals.context_map_runner.build_model",
+        "corvid_harness.evals.context_map_runner.build_model",
         lambda _provider: FunctionModel(
             lambda _messages, _info: ModelResponse(
                 parts=[TextPart(content='{"observations": []}')]
             )
         ),
     )
-    monkeypatch.setattr("deverino_v2.evals.context_map_cli.configured_providers", lambda: ["azure"])
+    monkeypatch.setattr("corvid_harness.evals.context_map_cli.configured_providers", lambda: ["azure"])
 
-    from deverino_v2.evals.context_map_cli import run as context_map_run
+    from corvid_harness.evals.context_map_cli import run as context_map_run
 
     assert context_map_run([str(dataset), "--provider", "azure"]) == 0
 
@@ -682,16 +682,16 @@ cases:
     )
 
     monkeypatch.setattr(
-        "deverino_v2.evals.context_map_runner.build_model",
+        "corvid_harness.evals.context_map_runner.build_model",
         lambda _provider: FunctionModel(
             lambda _messages, _info: ModelResponse(
                 parts=[TextPart(content='{"observations": []}')]
             )
         ),
     )
-    monkeypatch.setattr("deverino_v2.evals.context_map_cli.configured_providers", lambda: ["azure"])
+    monkeypatch.setattr("corvid_harness.evals.context_map_cli.configured_providers", lambda: ["azure"])
 
-    from deverino_v2.evals.context_map_cli import run as context_map_run
+    from corvid_harness.evals.context_map_cli import run as context_map_run
 
     assert context_map_run([str(dataset), "--provider", "azure"]) == 1
     assert "no_observation_with_key" in capsys.readouterr().out
@@ -703,11 +703,11 @@ shown first only to explain the reasoning. Write only the second test function.)
 - [ ] **Step 2: Run test to verify it fails**
 
 Run: `uv run pytest tests/test_evals.py -k context_map_eval_cli -v`
-Expected: FAIL with `ModuleNotFoundError: No module named 'deverino_v2.evals.context_map_cli'`
+Expected: FAIL with `ModuleNotFoundError: No module named 'corvid_harness.evals.context_map_cli'`
 
 - [ ] **Step 3: Write minimal implementation**
 
-Create `src/deverino_v2/evals/context_map_cli.py`:
+Create `src/corvid_harness/evals/context_map_cli.py`:
 
 ```python
 """Command-line entry point for context-map Distiller evaluation datasets."""
@@ -778,10 +778,10 @@ __all__ = ["main", "run"]
 ```
 
 Add the console script to `pyproject.toml`'s `[project.scripts]` block, alongside the existing
-`deverino-eval` line:
+`corvid-harness-eval` line:
 
 ```toml
-deverino-eval-context-map = "deverino_v2.evals.context_map_cli:main"
+corvid-harness-eval-context-map = "corvid_harness.evals.context_map_cli:main"
 ```
 
 - [ ] **Step 4: Run test to verify it passes**
@@ -792,8 +792,8 @@ Expected: PASS
 - [ ] **Step 5: Commit**
 
 ```bash
-git add src/deverino_v2/evals/context_map_cli.py pyproject.toml tests/test_evals.py
-git commit -m "feat: add deverino-eval-context-map CLI entry point"
+git add src/corvid_harness/evals/context_map_cli.py pyproject.toml tests/test_evals.py
+git commit -m "feat: add corvid-harness-eval-context-map CLI entry point"
 ```
 
 ## Task 5: YAML dataset with four cases
@@ -1165,7 +1165,7 @@ async def test_backlog_exceeds_cap_case_leaves_stale_dispute_key_present(
     case = next(c for c in dataset.cases if c.name == "backlog-exceeds-selection-cap")
 
     monkeypatch.setattr(
-        "deverino_v2.evals.context_map_runner.build_model",
+        "corvid_harness.evals.context_map_runner.build_model",
         lambda _provider: FunctionModel(
             lambda _messages, _info: ModelResponse(
                 parts=[TextPart(content='{"observations": []}')]
@@ -1237,7 +1237,7 @@ async def test_dispute_resolved_by_later_evidence_case_supersedes_the_stale_key(
         )
 
     monkeypatch.setattr(
-        "deverino_v2.evals.context_map_runner.build_model",
+        "corvid_harness.evals.context_map_runner.build_model",
         lambda _provider: FunctionModel(model),
     )
 
@@ -1296,7 +1296,7 @@ async def test_kind_classification_case_yields_schema_and_insight_kinds(
         )
 
     monkeypatch.setattr(
-        "deverino_v2.evals.context_map_runner.build_model",
+        "corvid_harness.evals.context_map_runner.build_model",
         lambda _provider: FunctionModel(model),
     )
 
@@ -1346,7 +1346,7 @@ async def test_budget_pressure_case_drops_constant_kind_but_keeps_dispute_kind(
         )
 
     monkeypatch.setattr(
-        "deverino_v2.evals.context_map_runner.build_model",
+        "corvid_harness.evals.context_map_runner.build_model",
         lambda _provider: FunctionModel(model),
     )
 
@@ -1394,7 +1394,7 @@ Create `docs/20260820-context-map-fifo-evidence-cap-followup.md`:
 
 ## Finding
 
-`ContextMap._select_evidence` (`src/deverino_v2/context_map.py:190`) walks pending events
+`ContextMap._select_evidence` (`src/corvid_harness/context_map.py:190`) walks pending events
 oldest-first and stops at the first cap it hits (`_MAX_EVIDENCE_EVENTS = 50` or
 `_MAX_EVIDENCE_CHARS = 20_000`, `context_map.py:37-38`). `refresh()` then advances
 `processed_through_offset` only to the last event actually *selected*
@@ -1455,5 +1455,5 @@ git commit -m "docs: file the context-map FIFO evidence-cap finding as a tracked
 - `tests/test_evals.py` covers all four case shapes with `FunctionModel`, including case 2's
   documented expected-fail behavior — Task 6.
 - `uv run pytest`, `uv run ruff check .`, `uv run ty check src` pass — Task 7.
-- A configured provider can run the dataset through `deverino-eval-context-map` — Task 4.
+- A configured provider can run the dataset through `corvid-harness-eval-context-map` — Task 4.
 - The FIFO/cap finding is filed as a dated tracked note, not fixed — Task 7.

@@ -10,8 +10,8 @@ sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
 from pydantic_ai.models import Model
 
-from deverino_v2.agent import build_agent
-from deverino_v2.deps import make_deps
+from corvid_harness.agent import build_agent
+from corvid_harness.deps import make_deps
 
 
 async def main() -> None:

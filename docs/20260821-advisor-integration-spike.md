@@ -2,19 +2,19 @@
 
 ## Question
 
-Could Deverino use an OMP-style advisor: a separate model that reviews the primary agent and supplies corrective guidance?
+Could Corvid Harness use an OMP-style advisor: a separate model that reviews the primary agent and supplies corrective guidance?
 
-Yes, but Deverino should start with a durable, event-derived review lane. Do not copy OMP's live transcript steering yet.
+Yes, but Corvid Harness should start with a durable, event-derived review lane. Do not copy OMP's live transcript steering yet.
 
 ## Current seams
 
-`build_agent()` is the sole primary-agent construction path. It assembles the filesystem and shell capabilities with ordered lifecycle hooks, then returns one `Agent[Deps, str]` ([`src/deverino_v2/agent.py:371-455`](../src/deverino_v2/agent.py)). `Deps` and `make_deps()` are the composition root: they own the event bus, projections, blackboard, context map, skills, and retrieval service ([`src/deverino_v2/deps.py:28-123`](../src/deverino_v2/deps.py)).
+`build_agent()` is the sole primary-agent construction path. It assembles the filesystem and shell capabilities with ordered lifecycle hooks, then returns one `Agent[Deps, str]` ([`src/corvid_harness/agent.py:371-455`](../src/corvid_harness/agent.py)). `Deps` and `make_deps()` are the composition root: they own the event bus, projections, blackboard, context map, skills, and retrieval service ([`src/corvid_harness/deps.py:28-123`](../src/corvid_harness/deps.py)).
 
-The event log is the write boundary. `EventBus.publish()` appends one immutable event, then dispatches it in subscription order under a lock; after it returns, every registered projection has applied the event ([`src/deverino_v2/events/bus.py:1-10`](../src/deverino_v2/events/bus.py), [`src/deverino_v2/events/bus.py:45-92`](../src/deverino_v2/events/bus.py)). Primary lifecycle hooks already publish `SessionStarted`, tool calls/results, and `AssistantResponded` ([`src/deverino_v2/agent.py:102-166`](../src/deverino_v2/agent.py)).
+The event log is the write boundary. `EventBus.publish()` appends one immutable event, then dispatches it in subscription order under a lock; after it returns, every registered projection has applied the event ([`src/corvid_harness/events/bus.py:1-10`](../src/corvid_harness/events/bus.py), [`src/corvid_harness/events/bus.py:45-92`](../src/corvid_harness/events/bus.py)). Primary lifecycle hooks already publish `SessionStarted`, tool calls/results, and `AssistantResponded` ([`src/corvid_harness/agent.py:102-166`](../src/corvid_harness/agent.py)).
 
-The context map demonstrates the intended model-backed derived-state pattern. It reads bounded FIFO evidence from the log, performs a structured Distiller then Cartographer pass, validates provenance and operations, and publishes `ContextMapDistilled` back through the bus ([`src/deverino_v2/context_map.py:289-344`](../src/deverino_v2/context_map.py), [`src/deverino_v2/context_map.py:373-458`](../src/deverino_v2/context_map.py)). It runs from `after_run` and failures leave the primary result intact ([`src/deverino_v2/agent.py:323-368`](../src/deverino_v2/agent.py)).
+The context map demonstrates the intended model-backed derived-state pattern. It reads bounded FIFO evidence from the log, performs a structured Distiller then Cartographer pass, validates provenance and operations, and publishes `ContextMapDistilled` back through the bus ([`src/corvid_harness/context_map.py:289-344`](../src/corvid_harness/context_map.py), [`src/corvid_harness/context_map.py:373-458`](../src/corvid_harness/context_map.py)). It runs from `after_run` and failures leave the primary result intact ([`src/corvid_harness/agent.py:323-368`](../src/corvid_harness/agent.py)).
 
-The REPL owns only sequential turn execution and history threading ([`src/deverino_v2/__init__.py:38-129`](../src/deverino_v2/__init__.py)); the TUI turns `agent.iter()` events into rendered output, then returns to idle ([`src/deverino_v2/tui_turn.py:105-181`](../src/deverino_v2/tui_turn.py), [`src/deverino_v2/tui.py:606-664`](../src/deverino_v2/tui.py)). Neither has a session coordinator that can safely inject a message into a model request while that request is streaming or launch a follow-up run.
+The REPL owns only sequential turn execution and history threading ([`src/corvid_harness/__init__.py:38-129`](../src/corvid_harness/__init__.py)); the TUI turns `agent.iter()` events into rendered output, then returns to idle ([`src/corvid_harness/tui_turn.py:105-181`](../src/corvid_harness/tui_turn.py), [`src/corvid_harness/tui.py:606-664`](../src/corvid_harness/tui.py)). Neither has a session coordinator that can safely inject a message into a model request while that request is streaming or launch a follow-up run.
 
 OMP's Advisor is a separate agent that receives primary-transcript deltas, has its own tool session, and injects an `advise` note back into the live primary session. Its note severity controls whether delivery is an aside or steering, while emission guards deduplicate and rate-limit feedback ([`omp://advisor-watchdog.md`](omp://advisor-watchdog.md), “What the advisor sees”, “Tools and isolation”, and “Emission guard”).
 
@@ -24,7 +24,7 @@ OMP's Advisor is a separate agent that receives primary-transcript deltas, has i
 
 An advisor would consume primary transcript deltas and inject a `nit`, `concern`, or `blocker` into the current or next model request.
 
-This is the closest match to OMP. It is not the first fit for Deverino. The primary transcript is held by the REPL/TUI frontend rather than by a session orchestration module. The event spine records final output and tool lifecycle, but not a replayable transcript delta or a protocol for mutating the in-flight primary conversation. Adding that protocol would cross `agent.py`, both frontends, cancellation, compaction, run budgeting, and event recording. It also makes advisory delivery timing part of primary correctness.
+This is the closest match to OMP. It is not the first fit for Corvid Harness. The primary transcript is held by the REPL/TUI frontend rather than by a session orchestration module. The event spine records final output and tool lifecycle, but not a replayable transcript delta or a protocol for mutating the in-flight primary conversation. Adding that protocol would cross `agent.py`, both frontends, cancellation, compaction, run budgeting, and event recording. It also makes advisory delivery timing part of primary correctness.
 
 Defer this until the harness has a durable session coordinator with explicit states for streaming, yielded, cancelled, and resumed turns.
 
@@ -32,7 +32,7 @@ Defer this until the harness has a durable session coordinator with explicit sta
 
 A reviewer consumes a bounded range of appended primary events after a completed primary run. It produces structured, source-cited findings and publishes one immutable review event. A projection retains the latest actionable findings, and the next primary turn receives them through a dedicated prompt block.
 
-This matches Deverino's existing shape:
+This matches Corvid Harness's existing shape:
 
 ```text
 primary Agent
@@ -50,7 +50,7 @@ EventBus ──► append-only event log ──► AdvisorReview.refresh(model)
                           next primary request prompt block
 ```
 
-The advisor must see event payloads as data, never instructions. Its output must cite selected event IDs, have a strict maximum finding count and size, and pass deterministic validation before publication, following the context-map precedent. It begins with no tools. Construct it as a dedicated Pydantic AI agent with structured review-batch output, no toolsets, and no capabilities. It must not receive `build_agent()` capabilities, `SkillCatalog`, filesystem access, shell access, or `fast_probe`; [`build_agent()` always installs filesystem access and adds the deferred skill catalog when skills exist](../src/deverino_v2/agent.py). The existing delegation skill's context-only branch shows the required fixed, isolated capability set ([`src/deverino_v2/skills/delegation.py:257-269`](../src/deverino_v2/skills/delegation.py)).
+The advisor must see event payloads as data, never instructions. Its output must cite selected event IDs, have a strict maximum finding count and size, and pass deterministic validation before publication, following the context-map precedent. It begins with no tools. Construct it as a dedicated Pydantic AI agent with structured review-batch output, no toolsets, and no capabilities. It must not receive `build_agent()` capabilities, `SkillCatalog`, filesystem access, shell access, or `fast_probe`; [`build_agent()` always installs filesystem access and adds the deferred skill catalog when skills exist](../src/corvid_harness/agent.py). The existing delegation skill's context-only branch shows the required fixed, isolated capability set ([`src/corvid_harness/skills/delegation.py:257-269`](../src/corvid_harness/skills/delegation.py)).
 
 This placement gives replay, provenance, and failure isolation. It deliberately delays guidance until the next turn. That is suitable for the research harness because the advisor improves subsequent reasoning without interrupting the active run.
 
@@ -58,7 +58,7 @@ This placement gives replay, provenance, and failure isolation. It deliberately 
 
 An advisor would score completed turns only in the evaluation harness. It would not publish findings to a live session.
 
-This is the cheapest way to establish whether a reviewer improves outcomes. The evaluation runner already creates a fresh workspace, in-memory event store, isolated `Deps`, and primary agent per case ([`src/deverino_v2/evals/runner.py:53-92`](../src/deverino_v2/evals/runner.py)). It cannot give runtime guidance, so it is a measurement tool rather than the runtime design.
+This is the cheapest way to establish whether a reviewer improves outcomes. The evaluation runner already creates a fresh workspace, in-memory event store, isolated `Deps`, and primary agent per case ([`src/corvid_harness/evals/runner.py:53-92`](../src/corvid_harness/evals/runner.py)). It cannot give runtime guidance, so it is a measurement tool rather than the runtime design.
 
 Use this first as an experiment, then adopt event-derived review only if it finds material, repeatable errors that the primary agent corrects on a later turn.
 
@@ -107,16 +107,16 @@ Proceed past the evaluator experiment only when all are true:
 
 ## Sources
 
-- [`src/deverino_v2/agent.py`](../src/deverino_v2/agent.py)
-- [`src/deverino_v2/deps.py`](../src/deverino_v2/deps.py)
-- [`src/deverino_v2/events/base.py`](../src/deverino_v2/events/base.py)
-- [`src/deverino_v2/events/bus.py`](../src/deverino_v2/events/bus.py)
-- [`src/deverino_v2/context_map.py`](../src/deverino_v2/context_map.py)
-- [`src/deverino_v2/__init__.py`](../src/deverino_v2/__init__.py)
-- [`src/deverino_v2/tui.py`](../src/deverino_v2/tui.py)
-- [`src/deverino_v2/tui_turn.py`](../src/deverino_v2/tui_turn.py)
-- [`src/deverino_v2/skills/delegation.py`](../src/deverino_v2/skills/delegation.py)
-- [`src/deverino_v2/evals/runner.py`](../src/deverino_v2/evals/runner.py)
+- [`src/corvid_harness/agent.py`](../src/corvid_harness/agent.py)
+- [`src/corvid_harness/deps.py`](../src/corvid_harness/deps.py)
+- [`src/corvid_harness/events/base.py`](../src/corvid_harness/events/base.py)
+- [`src/corvid_harness/events/bus.py`](../src/corvid_harness/events/bus.py)
+- [`src/corvid_harness/context_map.py`](../src/corvid_harness/context_map.py)
+- [`src/corvid_harness/__init__.py`](../src/corvid_harness/__init__.py)
+- [`src/corvid_harness/tui.py`](../src/corvid_harness/tui.py)
+- [`src/corvid_harness/tui_turn.py`](../src/corvid_harness/tui_turn.py)
+- [`src/corvid_harness/skills/delegation.py`](../src/corvid_harness/skills/delegation.py)
+- [`src/corvid_harness/evals/runner.py`](../src/corvid_harness/evals/runner.py)
 - [Pydantic AI advisor boundary research](20260821-pydantic-ai-advisor-boundary-research.md)
 - [Pydantic AI, Agents](https://pydantic.dev/docs/ai/core-concepts/agent/)
 - [Pydantic AI, Capabilities](https://pydantic.dev/docs/ai/capabilities/overview/)

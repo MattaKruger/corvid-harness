@@ -19,14 +19,14 @@ from pydantic_ai.messages import ToolCallPart
 from pydantic_ai.models.function import FunctionModel
 from pydantic_ai.models.instrumented import InstrumentationSettings
 
-from deverino_v2 import _session_arg, run_repl
-from deverino_v2.agent import build_agent
-from deverino_v2.blackboard import Blackboard
-from deverino_v2.config import settings
-from deverino_v2.deps import make_deps
-from deverino_v2.events import EventStore, SessionStarted, ToolCalled, ToolReturned
-from deverino_v2.session import SessionCoordinator
-from deverino_v2.storage import SqlEventStore
+from corvid_harness import _session_arg, run_repl
+from corvid_harness.agent import build_agent
+from corvid_harness.blackboard import Blackboard
+from corvid_harness.config import settings
+from corvid_harness.deps import make_deps
+from corvid_harness.events import EventStore, SessionStarted, ToolCalled, ToolReturned
+from corvid_harness.session import SessionCoordinator
+from corvid_harness.storage import SqlEventStore
 
 
 def _no_tool_calls_model(messages, info):
@@ -343,8 +343,8 @@ def test_repl_mints_a_fresh_conversation_id_without_a_session(tmp_path):
 
 
 def test_session_arg_defaults_to_none(monkeypatch):
-    monkeypatch.setattr(sys, "argv", ["deverino-v2"])
-    assert _session_arg("deverino-v2") is None
+    monkeypatch.setattr(sys, "argv", ["corvid-harness"])
+    assert _session_arg("corvid-harness") is None
 
-    monkeypatch.setattr(sys, "argv", ["deverino-v2", "--session", "conv-a"])
-    assert _session_arg("deverino-v2") == "conv-a"
+    monkeypatch.setattr(sys, "argv", ["corvid-harness", "--session", "conv-a"])
+    assert _session_arg("corvid-harness") == "conv-a"

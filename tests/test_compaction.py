@@ -22,15 +22,15 @@ from pydantic_ai_harness.compaction import (
     TieredCompaction,
 )
 
-from deverino_v2.agent import (
+from corvid_harness.agent import (
     build_agent,
     compact_focus,
     compact_history,
     is_compact_command,
 )
-from deverino_v2.config import Settings, settings
-from deverino_v2.deps import make_deps
-from deverino_v2.prompts.blocks import TRUNCATION_POLICY
+from corvid_harness.config import Settings, settings
+from corvid_harness.deps import make_deps
+from corvid_harness.prompts.blocks import TRUNCATION_POLICY
 
 
 def test_history_compaction_settings_have_conservative_defaults():
@@ -256,7 +256,7 @@ def test_manual_compaction_summarizes_map_free_history(tmp_path, monkeypatch):
             parts=[
                 UserPromptPart(
                     content=[
-                        TextContent("transient workspace map", metadata="deverino_v2.context_map"),
+                        TextContent("transient workspace map", metadata="corvid_harness.context_map"),
                         TextContent("old request"),
                     ]
                 )

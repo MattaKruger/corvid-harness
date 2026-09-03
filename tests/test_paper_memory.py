@@ -10,15 +10,15 @@ from __future__ import annotations
 
 import pytest
 
-from deverino_v2.blackboard import (
+from corvid_harness.blackboard import (
     Blackboard,
     MemorySearchRequest,
     MemoryWriteRequest,
     PaperMemorySearchRequest,
     PaperMemoryWriteRequest,
 )
-from deverino_v2.blackboard.permissions import SkillBlackboard, SkillPermissions
-from deverino_v2.events import EventBus, EventStore, MemoryRecorded, MemorySuperseded
+from corvid_harness.blackboard.permissions import SkillBlackboard, SkillPermissions
+from corvid_harness.events import EventBus, EventStore, MemoryRecorded, MemorySuperseded
 
 TTT = "2608.12569v1"
 LEAD = "Learn a residual vector in embedding space. Relevant when reranking feedback exists."

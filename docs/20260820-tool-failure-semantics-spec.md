@@ -13,10 +13,10 @@ successful call as a failure. Preserve `max_calls_per_run` as a hard per-tool po
 
 `ToolPolicy` currently records an exact `tool_name + arguments` signature in `_seen`. A later
 matching call is refused, published as `ToolReturned(failed=True)`, and surfaced to the model as
-`ToolFailed` (`src/deverino_v2/prompts/enforcement.py:37-59,93-113`). `RunControl` increments
+`ToolFailed` (`src/corvid_harness/prompts/enforcement.py:37-59,93-113`). `RunControl` increments
 for every such failed return and `circuit_breaker_hooks()` pauses the run at three consecutive
-failures (`src/deverino_v2/control/pause.py:52-70`,
-`src/deverino_v2/control/circuit_breaker.py:33-47`).
+failures (`src/corvid_harness/control/pause.py:52-70`,
+`src/corvid_harness/control/circuit_breaker.py:33-47`).
 
 That conflates a policy refusal with a tool that could not perform its requested work. Repeating
 an exact read, listing, or query is legitimate when workspace state may have changed or when the
@@ -42,7 +42,7 @@ This is advice, not an enforcement rule.
 
 ### Three distinct tool outcomes
 
-Add a `ToolRefused` event to `src/deverino_v2/events/base.py`:
+Add a `ToolRefused` event to `src/corvid_harness/events/base.py`:
 
 ```python
 @register_event
@@ -60,8 +60,8 @@ class ToolRefused(BaseEvent):
 `ToolRefused` records a policy decision made before the handler starts. It is neither a successful
 handler result nor a tool-execution failure.
 
-Export `ToolRefused` from `src/deverino_v2/events/__init__.py` and add it to the public event
-exports in `src/deverino_v2/events/base.py`. Existing stored `ToolReturned` events remain
+Export `ToolRefused` from `src/corvid_harness/events/__init__.py` and add it to the public event
+exports in `src/corvid_harness/events/base.py`. Existing stored `ToolReturned` events remain
 compatible because their schema is unchanged.
 
 ### Per-tool call budget
@@ -114,12 +114,12 @@ No policy refusal may enter these failure paths.
 
 | File | Change |
 | --- | --- |
-| `src/deverino_v2/events/base.py` | Define and register `ToolRefused`; export it. Leave `ToolReturned.failed` unchanged. |
-| `src/deverino_v2/events/__init__.py` | Re-export `ToolRefused`. |
-| `src/deverino_v2/prompts/enforcement.py` | Remove `_seen` and `_args_key`; enforce only `max_calls_per_run`; publish `ToolRefused` before raising `ToolFailed` when the limit is reached. |
-| `src/deverino_v2/prompts/blocks.py` | Replace the duplicate-call prohibition with the advisory guidance above. |
-| `src/deverino_v2/control/pause.py` | Reset `RunControl` on `SessionStarted`; retain its `ToolReturned` outcome rule. |
-| `src/deverino_v2/control/circuit_breaker.py` | Clarify comments and docstrings so the threshold is described as handler failures in one agent run. No hook behavior change is required. |
+| `src/corvid_harness/events/base.py` | Define and register `ToolRefused`; export it. Leave `ToolReturned.failed` unchanged. |
+| `src/corvid_harness/events/__init__.py` | Re-export `ToolRefused`. |
+| `src/corvid_harness/prompts/enforcement.py` | Remove `_seen` and `_args_key`; enforce only `max_calls_per_run`; publish `ToolRefused` before raising `ToolFailed` when the limit is reached. |
+| `src/corvid_harness/prompts/blocks.py` | Replace the duplicate-call prohibition with the advisory guidance above. |
+| `src/corvid_harness/control/pause.py` | Reset `RunControl` on `SessionStarted`; retain its `ToolReturned` outcome rule. |
+| `src/corvid_harness/control/circuit_breaker.py` | Clarify comments and docstrings so the threshold is described as handler failures in one agent run. No hook behavior change is required. |
 | `tests/test_control.py` | Remove duplicate refusal and duplicate-loop expectations; add acceptance coverage for repeated successful calls, budget refusals, real failures, and `SessionStarted` reset behavior. |
 | `tests/test_prompts.py` | Keep per-tool budget coverage and revise it to assert a `ToolRefused` event. |
 | `tests/test_events.py` | Add event-store round-trip coverage for `ToolRefused`. |

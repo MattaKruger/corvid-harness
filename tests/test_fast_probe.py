@@ -18,8 +18,8 @@ from typing import Any
 
 import pytest
 
-from deverino_v2.skills import SkillContext, SkillRegistry
-from deverino_v2.skills.system_skills.fast_probe._temp import (
+from corvid_harness.skills import SkillContext, SkillRegistry
+from corvid_harness.skills.system_skills.fast_probe._temp import (
     cleanup_temp_dir,
     cleanup_temp_file,
     read_file_content,
@@ -27,11 +27,11 @@ from deverino_v2.skills.system_skills.fast_probe._temp import (
     temp_dir,
     write_temp,
 )
-from deverino_v2.skills.system_skills.fast_probe._ty_check import (
+from corvid_harness.skills.system_skills.fast_probe._ty_check import (
     parse_ty_check_output,
     partition_diagnostics,
 )
-from deverino_v2.skills.system_skills.fast_probe.skill import (
+from corvid_harness.skills.system_skills.fast_probe.skill import (
     _probe_import_resolve,
     _probe_syntax,
     execute,
@@ -503,10 +503,10 @@ def deps_from_tmp(tmp_path: Path):
     """
     from dataclasses import dataclass, field
 
-    from deverino_v2.skills import SkillRegistry
+    from corvid_harness.skills import SkillRegistry
 
     # Discover from the package's system-skills root (where fast_probe now lives)
-    sys_skills = Path(__file__).resolve().parents[1] / "src" / "deverino_v2" / "skills" / "system_skills"
+    sys_skills = Path(__file__).resolve().parents[1] / "src" / "corvid_harness" / "skills" / "system_skills"
 
     # Create a minimal Deps-like object with just what we need
     reg = SkillRegistry(roots=[sys_skills] if sys_skills.is_dir() else [])
@@ -529,7 +529,7 @@ def skill_ctx(tmp_path: Path):
     """
     from unittest.mock import MagicMock
 
-    sys_skills = Path(__file__).resolve().parents[1] / "src" / "deverino_v2" / "skills" / "system_skills"
+    sys_skills = Path(__file__).resolve().parents[1] / "src" / "corvid_harness" / "skills" / "system_skills"
     registry = SkillRegistry(roots=[sys_skills] if sys_skills.is_dir() else [])
     registry.discover()
 

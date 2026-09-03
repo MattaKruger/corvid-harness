@@ -4,9 +4,9 @@
 
 Three complementary pieces enable autonomous dispute resolution in the context map:
 
-### 1. Updated CONTEXT_MAP_GUIDANCE (src/deverino_v2/prompts/blocks.py)
+### 1. Updated CONTEXT_MAP_GUIDANCE (src/corvid_harness/prompts/blocks.py)
 
-**File:** `src/deverino_v2/prompts/blocks.py:62-68`
+**File:** `src/corvid_harness/prompts/blocks.py:62-68`
 
 Added explicit guidance to the agent's system prompt:
 
@@ -36,7 +36,7 @@ A comprehensive guide covering:
 
 **Effect:** Future agent implementations and operators have a clear reference for how the mechanism works and why it matters.
 
-### 3. Helper Tool: record_finding (src/deverino_v2/skills/system_skills/record_finding/)
+### 3. Helper Tool: record_finding (src/corvid_harness/skills/system_skills/record_finding/)
 
 **Files:**
 - `__init__.py` — Package exports

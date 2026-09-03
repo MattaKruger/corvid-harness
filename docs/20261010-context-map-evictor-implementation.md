@@ -25,7 +25,7 @@ The Evictor is a pure Python module, not a model stage. It sits between the Cart
 
 | File | Responsibility |
 | --- | --- |
-| `src/deverino_v2/context_map.py` | Add `_ScoreEntry`, `_ScoreMap`, modify `_bounded_observations()`, add score-tracker lifecycle hooks in `apply()` and `refresh()`. |
+| `src/corvid_harness/context_map.py` | Add `_ScoreEntry`, `_ScoreMap`, modify `_bounded_observations()`, add score-tracker lifecycle hooks in `apply()` and `refresh()`. |
 | `tests/test_context_map.py` | Contract tests for score tracking, tag application, eviction ordering, kind protection, age tie-breaking, score reset on replay, and budget enforcement. |
 | `evals/datasets/context-map.yaml` | Add budget-pressure-score-based case that distinguishes greedy from score-based eviction. |
 | `docs/20261010-context-map-evictor-design.md` | Design document (written). |
@@ -34,7 +34,7 @@ No changes to: `events/`, `evals/context_map_models.py`, `evals/context_map_runn
 
 ## Contracts: _ScoreEntry and _ScoreMap
 
-Add these private types to `src/deverino_v2/context_map.py`. No public exports.
+Add these private types to `src/corvid_harness/context_map.py`. No public exports.
 
 ```python
 import time
@@ -329,7 +329,7 @@ Add tests in `tests/test_context_map.py`. Use `FunctionModel` for integration te
 
 ### Task 1: Add _ScoreEntry and _ScoreMap
 
-**Files:** `src/deverino_v2/context_map.py`, `tests/test_context_map.py`
+**Files:** `src/corvid_harness/context_map.py`, `tests/test_context_map.py`
 
 Interfaces: `_ScoreEntry` dataclass, `_ScoreMap` class with `upsert`, `apply_tag`, `remove`, `get_score`, `get_last_helpful_at`, `clear`.
 
@@ -340,7 +340,7 @@ Interfaces: `_ScoreEntry` dataclass, `_ScoreMap` class with `upsert`, `apply_tag
 
 ### Task 2: Replace _bounded_observations with score-aware eviction
 
-**Files:** `src/deverino_v2/context_map.py`, `tests/test_context_map.py`
+**Files:** `src/corvid_harness/context_map.py`, `tests/test_context_map.py`
 
 Interfaces: Modified `_bounded_observations()` with `log_evictions` parameter, `_scores` field on `ContextMap`.
 
@@ -353,7 +353,7 @@ Interfaces: Modified `_bounded_observations()` with `log_evictions` parameter, `
 
 ### Task 3: Wire tag application and decay into refresh
 
-**Files:** `src/deverino_v2/context_map.py`, `tests/test_context_map.py`
+**Files:** `src/corvid_harness/context_map.py`, `tests/test_context_map.py`
 
 Interfaces: Modified `refresh()` to call `_scores.decay()` and apply Distiller tags to `_scores` before event publication.
 
@@ -381,7 +381,7 @@ Interfaces: Modified `refresh()` to call `_scores.decay()` and apply Distiller t
 
 ## PEEK fidelity checklist
 
-| PEEK principle | Deverino adaptation | Status |
+| PEEK principle | Corvid Harness adaptation | Status |
 |---|---|---|
 | Per-item accumulated scores | `_ScoreMap` with tag-to-delta mapping | Implemented |
 | Age-based tie-breaking | `last_helpful_at` ascending | Implemented |

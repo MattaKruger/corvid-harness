@@ -72,7 +72,7 @@ The subsystem should:
 - distinguish corpus orientation, topic maps, harness design pointers, paper anchors, and open questions;
 - preserve the existing separation between Vespa retrieval and durable memory;
 - remain useful when Vespa is unavailable, while allowing a memory to trigger a later Vespa lookup;
-- keep paper-derived claims distinguishable from Deverino design decisions.
+- keep paper-derived claims distinguishable from Corvid Harness design decisions.
 
 The subsystem should not:
 
@@ -86,23 +86,23 @@ The subsystem should not:
 
 ### 3.1 Vespa retrieval
 
-`src/deverino_v2/retrieval.py:27-72` defines `RetrievalService`. It delegates query execution to a `VespaIndex`, maps `bm25`, `dense`, and `hybrid` modes to the index, embeds non-BM25 queries, and returns `PaperResult` values.
+`src/corvid_harness/retrieval.py:27-72` defines `RetrievalService`. It delegates query execution to a `VespaIndex`, maps `bm25`, `dense`, and `hybrid` modes to the index, embeds non-BM25 queries, and returns `PaperResult` values.
 
-`src/deverino_v2/vespa/models.py:62-69` defines `QueryFilters` with category and paper-ID filters. `PaperResult` at `src/deverino_v2/vespa/models.py:113-168` represents paper-level results containing matched `SearchHit` passages.
+`src/corvid_harness/vespa/models.py:62-69` defines `QueryFilters` with category and paper-ID filters. `PaperResult` at `src/corvid_harness/vespa/models.py:113-168` represents paper-level results containing matched `SearchHit` passages.
 
 This establishes the retrieval boundary: Vespa is the source for paper discovery and passage evidence.
 
 ### 3.2 Paper identity
 
-`src/deverino_v2/documents/models.py:26-55` defines `PaperMetadata` with separate `paper_id` and integer `version`. Its `versioned_id` property produces identifiers such as `2301.01234v2`.
+`src/corvid_harness/documents/models.py:26-55` defines `PaperMetadata` with separate `paper_id` and integer `version`. Its `versioned_id` property produces identifiers such as `2301.01234v2`.
 
-`src/deverino_v2/vespa/models.py:29-59` derives chunk document IDs from paper ID, version, and ordinal. `PaperResult.versioned_id` at `src/deverino_v2/vespa/models.py:124-134` provides the corresponding paper-level identifier.
+`src/corvid_harness/vespa/models.py:29-59` derives chunk document IDs from paper ID, version, and ordinal. `PaperResult.versioned_id` at `src/corvid_harness/vespa/models.py:124-134` provides the corresponding paper-level identifier.
 
 Paper memories should use versioned identifiers when their claim depends on a specific paper version.
 
 ### 3.3 Existing generic durable memory
 
-`src/deverino_v2/blackboard/agent_memory.py:47-97` defines `MemoryRecord`, `MemoryWriteRequest`, and `MemorySearchRequest`. The current record supports:
+`src/corvid_harness/blackboard/agent_memory.py:47-97` defines `MemoryRecord`, `MemoryWriteRequest`, and `MemorySearchRequest`. The current record supports:
 
 - `stable_key`;
 - `scope` (`workspace` or `session`);
@@ -112,21 +112,21 @@ Paper memories should use versioned identifiers when their claim depends on a sp
 - source event IDs;
 - active, superseded, and obsolete status.
 
-`AgentMemory.write()` at `src/deverino_v2/blackboard/agent_memory.py:125-160` publishes a record and supersedes active records with the same stable key. `search()` at lines 182-210 filters active records by scope and validity and ranks by exact stable-key match, kind priority, word overlap, recency, and ID.
+`AgentMemory.write()` at `src/corvid_harness/blackboard/agent_memory.py:125-160` publishes a record and supersedes active records with the same stable key. `search()` at lines 182-210 filters active records by scope and validity and ranks by exact stable-key match, kind priority, word overlap, recency, and ID.
 
-The configured defaults are passed through `src/deverino_v2/deps.py:91-95`; the blackboard constructs `AgentMemory` with the configured record-character and hit limits.
+The configured defaults are passed through `src/corvid_harness/deps.py:91-95`; the blackboard constructs `AgentMemory` with the configured record-character and hit limits.
 
 ### 3.4 Memory permissions and separation
 
-`src/deverino_v2/blackboard/facade.py:11-37` constructs separate `memory` and `agent_memory` repositories. The former is the session scratchpad; the latter is the typed, supersedable layer.
+`src/corvid_harness/blackboard/facade.py:11-37` constructs separate `memory` and `agent_memory` repositories. The former is the session scratchpad; the latter is the typed, supersedable layer.
 
-`src/deverino_v2/blackboard/permissions.py:36-77` treats `agent_memory` as a separate permission from `memory`. The permitted facade exposes it at lines 112-114. A paper-memory capability should preserve this separation rather than silently using the scratchpad.
+`src/corvid_harness/blackboard/permissions.py:36-77` treats `agent_memory` as a separate permission from `memory`. The permitted facade exposes it at lines 112-114. A paper-memory capability should preserve this separation rather than silently using the scratchpad.
 
 ### 3.5 Event and storage boundary
 
-`src/deverino_v2/events/base.py:134-187` defines the existing generic `MemoryRecorded` and `MemorySuperseded` events. The event-log SQL representation in `src/deverino_v2/storage/models.py:29-37` stores event type, ID, session, timestamp, and JSON payload. This is sufficient to persist a small paper-memory projection without creating a paper-specific database table in the first phase.
+`src/corvid_harness/events/base.py:134-187` defines the existing generic `MemoryRecorded` and `MemorySuperseded` events. The event-log SQL representation in `src/corvid_harness/storage/models.py:29-37` stores event type, ID, session, timestamp, and JSON payload. This is sufficient to persist a small paper-memory projection without creating a paper-specific database table in the first phase.
 
-The corpus lifecycle events at `src/deverino_v2/events/base.py:245-299` are status signals for ingestion. They are not a paper-memory store.
+The corpus lifecycle events at `src/corvid_harness/events/base.py:245-299` are status signals for ingestion. They are not a paper-memory store.
 
 ### 3.6 Existing corpus boundary
 
@@ -190,7 +190,7 @@ Recommended categories:
 |---|---|---|
 | Corpus orientation | Describe what the indexed corpus appears to cover and how Vespa results should be interpreted | Before broad corpus exploration |
 | Topic map | Point to a small set of representative papers for a research area | When a question concerns agent memory or RAG |
-| Harness feature map | Connect papers to a concrete Deverino feature | When changing memory, search, context, or evidence handling |
+| Harness feature map | Connect papers to a concrete Corvid Harness feature | When changing memory, search, context, or evidence handling |
 | Paper anchor | Preserve one especially reusable paper-level finding | When a paper has influenced a design direction |
 | Research question | Preserve an unresolved comparison or investigation | When designing experiments or revisiting a schema |
 
@@ -205,7 +205,7 @@ Use the existing generic model with a convention such as:
 ```text
 stable_key: papers.harness.memory-design
 kind: fact
-content: Relevant indexed papers: arXiv:2409.00872v2, 2605.11325v4, 2605.19952v1. Use when designing durable memory schemas, reflection, belief structure, or memory retrieval. These are research leads, not settled Deverino decisions.
+content: Relevant indexed papers: arXiv:2409.00872v2, 2605.11325v4, 2605.19952v1. Use when designing durable memory schemas, reflection, belief structure, or memory retrieval. These are research leads, not settled Corvid Harness decisions.
 ```
 
 This works now because the current `MemoryRecord` already has stable-key replacement, bounded text, workspace scope, and deterministic lookup.
@@ -383,11 +383,11 @@ Create the initial small set through the existing durable memory path:
 - `papers.harness.evidence-design`
 - `research.memory.atomic-vs-structured`
 
-Use workspace scope, concise content, exact versioned arXiv IDs where relevant, and explicit wording that research findings are not automatically Deverino decisions.
+Use workspace scope, concise content, exact versioned arXiv IDs where relevant, and explicit wording that research findings are not automatically Corvid Harness decisions.
 
 ### Phase 2: Typed service seam
 
-Add a `PaperMemoryService` only after a concrete caller needs structured paper-ID or topic lookup. Keep it behind the existing dependency-injection boundary in `src/deverino_v2/deps.py`, rather than constructing it in a skill.
+Add a `PaperMemoryService` only after a concrete caller needs structured paper-ID or topic lookup. Keep it behind the existing dependency-injection boundary in `src/corvid_harness/deps.py`, rather than constructing it in a skill.
 
 The service should:
 
@@ -410,7 +410,7 @@ If the adapter cannot preserve structured metadata through replay cleanly, add p
 - malformed or unversioned identifiers;
 - Vespa-unavailable behavior.
 
-The existing SQL event store can persist the events through its generic JSON payload at `src/deverino_v2/storage/models.py:29-37`; a separate SQL table is not initially necessary.
+The existing SQL event store can persist the events through its generic JSON payload at `src/corvid_harness/storage/models.py:29-37`; a separate SQL table is not initially necessary.
 
 ### Phase 4: Vespa projection only after measurement
 
@@ -467,8 +467,8 @@ The implementation boundary should be revisited when one of these concrete needs
 
 ## 12. Phase 2 as built (2026-08-16)
 
-`PaperMemoryService` (`src/deverino_v2/blackboard/paper_memory.py`) and the `paper_memory`
-skill (`src/deverino_v2/skills/system_skills/paper_memory/`).
+`PaperMemoryService` (`src/corvid_harness/blackboard/paper_memory.py`) and the `paper_memory`
+skill (`src/corvid_harness/skills/system_skills/paper_memory/`).
 
 ### What triggered it
 

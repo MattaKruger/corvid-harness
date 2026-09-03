@@ -145,7 +145,7 @@ Construction receives the primary agent, `Deps`, a stable session ID, and config
 
 ### TUI
 
-`DeverinoTUI` creates one coordinator and consumes the same event stream. The model selector passes a per-turn `Model | None`; the cancellation button cancels the active token. `TurnRunner`, `self.history`, `self._limits`, the blackboard session id, and direct `agent.iter()` ownership all left the TUI. The status line's busy label dropped "refreshing context" from the waiting-for-model phase, which now has its own `DerivedRefreshStarted` event, and a `DerivedRefreshFailed` is rendered rather than only logged.
+`CorvidHarnessTUI` creates one coordinator and consumes the same event stream. The model selector passes a per-turn `Model | None`; the cancellation button cancels the active token. `TurnRunner`, `self.history`, `self._limits`, the blackboard session id, and direct `agent.iter()` ownership all left the TUI. The status line's busy label dropped "refreshing context" from the waiting-for-model phase, which now has its own `DerivedRefreshStarted` event, and a `DerivedRefreshFailed` is rendered rather than only logged.
 
 ## State model
 
@@ -169,7 +169,7 @@ The plain coordinator implements these transitions directly. A future graph impl
 
 ## Migration status
 
-Implemented (`src/deverino_v2/session.py`):
+Implemented (`src/corvid_harness/session.py`):
 
 1. Event replay moved off the primary agent's lifecycle hooks. `_event_replay_hooks()` is gone; the coordinator awaits `EventBus.replay()` before each operation, and the bus's own latch makes it a no-op after the first.
 2. Post-run context-map refresh moved to the coordinator. `_context_map_hooks()` became `_context_map_injection_hooks()` and holds only `before_model_request` injection. Refresh runs after the `agent.iter()` context exits, so every `after_run` hook has published first and `ContextMapDistilled` always follows the `AssistantResponded` it was distilled from.
@@ -190,13 +190,13 @@ Remaining:
 
 ## Sources
 
-- [`src/deverino_v2/agent.py`](../src/deverino_v2/agent.py)
-- [`src/deverino_v2/deps.py`](../src/deverino_v2/deps.py)
-- [`src/deverino_v2/events/bus.py`](../src/deverino_v2/events/bus.py)
-- [`src/deverino_v2/context_map.py`](../src/deverino_v2/context_map.py)
-- [`src/deverino_v2/__init__.py`](../src/deverino_v2/__init__.py)
-- [`src/deverino_v2/tui.py`](../src/deverino_v2/tui.py)
-- [`src/deverino_v2/session.py`](../src/deverino_v2/session.py)
+- [`src/corvid_harness/agent.py`](../src/corvid_harness/agent.py)
+- [`src/corvid_harness/deps.py`](../src/corvid_harness/deps.py)
+- [`src/corvid_harness/events/bus.py`](../src/corvid_harness/events/bus.py)
+- [`src/corvid_harness/context_map.py`](../src/corvid_harness/context_map.py)
+- [`src/corvid_harness/__init__.py`](../src/corvid_harness/__init__.py)
+- [`src/corvid_harness/tui.py`](../src/corvid_harness/tui.py)
+- [`src/corvid_harness/session.py`](../src/corvid_harness/session.py)
 - [`docs/20260821-advisor-integration-spike.md`](20260821-advisor-integration-spike.md)
 - [`docs/20260821-pydantic-ai-advisor-boundary-research.md`](20260821-pydantic-ai-advisor-boundary-research.md)
 - [Pydantic AI programmatic hand-off](https://pydantic.dev/docs/ai/guides/multi-agent-applications/#programmatic-agent-hand-off)

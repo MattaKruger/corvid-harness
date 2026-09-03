@@ -101,9 +101,9 @@ The prompt describes actual behavior without asking the model to perform compact
 
 | File | Change |
 | --- | --- |
-| `src/deverino_v2/config.py` | Add and validate the four history-compaction settings. |
-| `src/deverino_v2/agent.py` | Build and register the one `TieredCompaction` capability after context-map injection. |
-| `src/deverino_v2/prompts/blocks.py` | Replace the inaccurate `TRUNCATION_POLICY` text. |
+| `src/corvid_harness/config.py` | Add and validate the four history-compaction settings. |
+| `src/corvid_harness/agent.py` | Build and register the one `TieredCompaction` capability after context-map injection. |
+| `src/corvid_harness/prompts/blocks.py` | Replace the inaccurate `TRUNCATION_POLICY` text. |
 | `.env.example` | Document the default deployment settings and fallback-window behavior. |
 | `tests/test_compaction.py` | Add focused configuration and runtime contracts for the capability. |
 | `tests/test_smoke.py` | Extend capability-wiring coverage to name `TieredCompaction`. |

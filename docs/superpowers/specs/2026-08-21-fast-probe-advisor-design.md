@@ -8,17 +8,17 @@ Add an optional, passive advisor that reviews code produced during a completed p
 
 The advisor does not interrupt, resume, edit, or otherwise alter an active primary run. It has no filesystem, shell, generic skill catalog, or test capability. Its only action is `advisor_fast_probe(subject_id, mode)` where `mode` is `syntax` or `type_check`.
 
-This design keeps the advisor inside Deverino's event-derived model. The append-only log remains the source of truth and the primary agent independently decides whether to act on advisory evidence.
+This design keeps the advisor inside Corvid Harness's event-derived model. The append-only log remains the source of truth and the primary agent independently decides whether to act on advisory evidence.
 
 ## Context
 
-`build_agent()` is the only primary-agent construction path and publishes `SessionStarted`, tool lifecycle events, and `AssistantResponded` through the event bus ([`src/deverino_v2/agent.py:87-168`](../../../src/deverino_v2/agent.py)). `EventBus.publish()` appends before dispatching every subscribed projection, so derived state is replayable and read-your-writes consistent ([`src/deverino_v2/events/bus.py:1-10`](../../../src/deverino_v2/events/bus.py), [`src/deverino_v2/events/bus.py:45-92`](../../../src/deverino_v2/events/bus.py)).
+`build_agent()` is the only primary-agent construction path and publishes `SessionStarted`, tool lifecycle events, and `AssistantResponded` through the event bus ([`src/corvid_harness/agent.py:87-168`](../../../src/corvid_harness/agent.py)). `EventBus.publish()` appends before dispatching every subscribed projection, so derived state is replayable and read-your-writes consistent ([`src/corvid_harness/events/bus.py:1-10`](../../../src/corvid_harness/events/bus.py), [`src/corvid_harness/events/bus.py:45-92`](../../../src/corvid_harness/events/bus.py)).
 
-The context map is the existing pattern for a bounded, model-backed projection. It selects evidence after a completed primary run, validates structured model output, publishes a durable event, and injects transient derived context on a later request ([`src/deverino_v2/context_map.py:289-458`](../../../src/deverino_v2/context_map.py), [`src/deverino_v2/agent.py:323-368`](../../../src/deverino_v2/agent.py)).
+The context map is the existing pattern for a bounded, model-backed projection. It selects evidence after a completed primary run, validates structured model output, publishes a durable event, and injects transient derived context on a later request ([`src/corvid_harness/context_map.py:289-458`](../../../src/corvid_harness/context_map.py), [`src/corvid_harness/agent.py:323-368`](../../../src/corvid_harness/agent.py)).
 
-The current fast-probe skill exposes `syntax`, `import_resolve`, `type_check`, and `test` modes ([`src/deverino_v2/skills/system_skills/fast_probe/SKILL.md:1-48`](../../../src/deverino_v2/skills/system_skills/fast_probe/SKILL.md)). Its `test` mode temporarily overwrites a workspace file, and `import_resolve` may import a module to inspect an exported name ([`src/deverino_v2/skills/system_skills/fast_probe/skill.py:195-218`](../../../src/deverino_v2/skills/system_skills/fast_probe/skill.py), [`src/deverino_v2/skills/system_skills/fast_probe/skill.py:288-338`](../../../src/deverino_v2/skills/system_skills/fast_probe/skill.py)). Neither belongs in the advisor's initial grant.
+The current fast-probe skill exposes `syntax`, `import_resolve`, `type_check`, and `test` modes ([`src/corvid_harness/skills/system_skills/fast_probe/SKILL.md:1-48`](../../../src/corvid_harness/skills/system_skills/fast_probe/SKILL.md)). Its `test` mode temporarily overwrites a workspace file, and `import_resolve` may import a module to inspect an exported name ([`src/corvid_harness/skills/system_skills/fast_probe/skill.py:195-218`](../../../src/corvid_harness/skills/system_skills/fast_probe/skill.py), [`src/corvid_harness/skills/system_skills/fast_probe/skill.py:288-338`](../../../src/corvid_harness/skills/system_skills/fast_probe/skill.py)). Neither belongs in the advisor's initial grant.
 
-The generic `SkillCatalog` loads every discovered callable skill ([`src/deverino_v2/skills/capability.py:73-92`](../../../src/deverino_v2/skills/capability.py)); using it would grant the advisor far more than a code validator.
+The generic `SkillCatalog` loads every discovered callable skill ([`src/corvid_harness/skills/capability.py:73-92`](../../../src/corvid_harness/skills/capability.py)); using it would grant the advisor far more than a code validator.
 
 ## Non-goals
 
@@ -82,7 +82,7 @@ async def advisor_fast_probe(
 
 The closure resolves the supplied ID from `AdvisorDeps.subjects` and calls `FastProbe.run(workspace=..., snippet=subject.code, mode=...)`. Unknown IDs, unavailable modes, paths, and test arguments are invalid tool calls. No generic skill registry or `SkillContext` is exposed to the advisor.
 
-`type_check` currently writes a temporary file under `_probe_temp/` and cleans it in `finally` ([`src/deverino_v2/skills/system_skills/fast_probe/_temp.py:20-36`](../../../src/deverino_v2/skills/system_skills/fast_probe/_temp.py), [`src/deverino_v2/skills/system_skills/fast_probe/skill.py:248-281`](../../../src/deverino_v2/skills/system_skills/fast_probe/skill.py)). This is permitted because the advisor runs only after the primary run has completed, creates no persistent source edit, and has no access to test mode.
+`type_check` currently writes a temporary file under `_probe_temp/` and cleans it in `finally` ([`src/corvid_harness/skills/system_skills/fast_probe/_temp.py:20-36`](../../../src/corvid_harness/skills/system_skills/fast_probe/_temp.py), [`src/corvid_harness/skills/system_skills/fast_probe/skill.py:248-281`](../../../src/corvid_harness/skills/system_skills/fast_probe/skill.py)). This is permitted because the advisor runs only after the primary run has completed, creates no persistent source edit, and has no access to test mode.
 
 The implementation must preserve the existing fast-probe checker selection. The proposal currently names `ty`; the checked-in skill calls `pyright`. Reconciling that discrepancy is fast-probe work and does not change the advisor's interface.
 

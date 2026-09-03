@@ -12,7 +12,7 @@ Of 11 disputes, **9 are FALSE POSITIVES** (context map is incorrect), **2 are RE
 **Status:** ✗ The context map claim is backward.
 
 **Evidence:**
-- Line 26 in `src/deverino_v2/skills/capability.py` imports `from pydantic_ai.capabilities import Capability`
+- Line 26 in `src/corvid_harness/skills/capability.py` imports `from pydantic_ai.capabilities import Capability`
 - The docstring at lines 10–20 explicitly documents why the original design (custom `AbstractCapability` with `get_tools`/`get_description`) was rejected
 - The design doc drafted a custom subclass, but **the installed pydantic-ai API has no `get_tools` method** — it's `get_toolset`
 - The `Capability` convenience helper is what is actually used, not a custom design
@@ -52,7 +52,7 @@ Of 11 disputes, **9 are FALSE POSITIVES** (context map is incorrect), **2 are RE
 
 **Evidence:**
 - `grep -n "RichLog\|RichMarkdown" tests/test_tui.py` returns **no matches**
-- The comment in `src/deverino_v2/tui.py` at line 20 explicitly explains: "The transcript is a scroll container of widgets rather than a ``RichLog``..."
+- The comment in `src/corvid_harness/tui.py` at line 20 explicitly explains: "The transcript is a scroll container of widgets rather than a ``RichLog``..."
 - The code uses `VerticalScroll`, `Markdown`, and `Static` widgets — not `RichLog` or `RichMarkdown`
 - Earlier audit scripts noted: "[FALSE POSITIVE] rich-imports-unresolved: RichLog/RichMarkdown in..."
 
@@ -77,7 +77,7 @@ Of 11 disputes, **9 are FALSE POSITIVES** (context map is incorrect), **2 are RE
 
 **Evidence:**
 - `.env.example` line 30 sets `MAX_REQUEST_LIMIT=50` (not 10)
-- `src/deverino_v2/config.py` line 51 declares `max_request_limit: int | None = 50` as the code default
+- `src/corvid_harness/config.py` line 51 declares `max_request_limit: int | None = 50` as the code default
 - The context map itself states: "the active Settings default for `max_request_limit` is 50, not 10"
 - Then it claims this is a dispute: "However, copying the current .env.example explicitly sets `MAX_REQUEST_LIMIT=10`" — but `.env.example` line 30 is `MAX_REQUEST_LIMIT=50`
 
@@ -106,7 +106,7 @@ Of 11 disputes, **9 are FALSE POSITIVES** (context map is incorrect), **2 are RE
 **Status:** ✓ Type-checker cannot resolve custom LogRecord attributes.
 
 **Evidence:**
-- Line 160–161 in `src/deverino_v2/skills/delegation.py` adds custom attributes to `LogRecord` via `extra={...}`:
+- Line 160–161 in `src/corvid_harness/skills/delegation.py` adds custom attributes to `LogRecord` via `extra={...}`:
   ```python
   logging._log.info(..., extra={"parent_run_id": parent_run_id, "child_run_id": child_run_id})
   ```
@@ -131,7 +131,7 @@ Of 11 disputes, **9 are FALSE POSITIVES** (context map is incorrect), **2 are RE
 **Status:** ✓ BaseEvent requires `type` argument, but many calls omit it (working by design).
 
 **Evidence:**
-- Line 35 in `src/deverino_v2/events/base.py` declares `type: str` as a required field on `BaseEvent`
+- Line 35 in `src/corvid_harness/events/base.py` declares `type: str` as a required field on `BaseEvent`
 - All concrete event subclasses provide a `Literal` default:
   ```python
   @register_event

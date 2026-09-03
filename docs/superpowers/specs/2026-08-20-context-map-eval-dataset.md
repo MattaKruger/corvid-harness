@@ -7,7 +7,7 @@
 
 ## Summary
 
-The context map (`src/deverino_v2/context_map.py`) is a black box in practice: its priority
+The context map (`src/corvid_harness/context_map.py`) is a black box in practice: its priority
 ordering (`_KIND_PRIORITY`), evidence cap (`_MAX_EVIDENCE_EVENTS` / `_MAX_EVIDENCE_CHARS`), and
 the Distiller sub-agent's classification of evidence into `ContextObservation.kind` are only
 exercised today by unit tests that mock or bypass the Distiller's actual model call
@@ -52,7 +52,7 @@ Current architecture, from direct reading:
   (`context_map.py:54`) and an `output_validator` (`context_map.py:88`) forces a `ModelRetry` if
   any observation cites a source event ID outside the selected batch. This is already
   structurally enforced — an eval does not need to re-prove it, only exercise it incidentally.
-- `ContextObservation.kind` (`src/deverino_v2/events/base.py:216`) is one of `dispute`, `schema`,
+- `ContextObservation.kind` (`src/corvid_harness/events/base.py:216`) is one of `dispute`, `schema`,
   `architecture`, `insight`, `boundary`, `entity`, `result`, `constant`, `obsolete`.
   `_KIND_PRIORITY` (`context_map.py:27`) ranks all but `obsolete` for retention and render order;
   `apply()` (`context_map.py:98`) drops an observation entirely when the Distiller re-emits it as
@@ -61,7 +61,7 @@ Current architecture, from direct reading:
   until the token budget (`self.token_budget`, default 1024) runs out — this is the mechanism
   governing decision 6 of the 2026-08-10 design substituted for the old Cartographer scoring
   pipeline. It has never been checked against real Distiller output.
-- The existing eval seam (`src/deverino_v2/evals/{models,runner,evaluators,cli}.py`) isolates
+- The existing eval seam (`src/corvid_harness/evals/{models,runner,evaluators,cli}.py`) isolates
   cases with a fresh `EventStore`/temp workspace and returns bounded projections
   (`EvalInput`/`EvalTurn`, `evals/models.py:8`/`24`). It is agent-turn shaped and does not expose
   `ContextMap` state — extending it for this family means new types, not new YAML cases against
@@ -96,13 +96,13 @@ Current architecture, from direct reading:
   (`_context_map_hooks`, `agent.py:322`) — that stays a `FunctionModel` concern in
   `tests/test_context_map.py`.
 - A bespoke dashboard or reporting layer for "insight" into categories/weights. The existing
-  `deverino-eval` report (`cli.py:64`, `report.print(include_reasons=True, include_output=True)`)
+  `corvid-harness-eval` report (`cli.py:64`, `report.print(include_reasons=True, include_output=True)`)
   already surfaces per-case pass/fail and evaluator reasons; that is sufficient observability for
   this change.
 
 ## Data model
 
-New module `src/deverino_v2/evals/context_map_models.py`:
+New module `src/corvid_harness/evals/context_map_models.py`:
 
 ```python
 class EvidenceSpec(BaseModel):
@@ -143,7 +143,7 @@ same shortcut `tests/test_context_map.py`'s `_batch()` helper already uses.
 
 ## Task construction
 
-New function in `src/deverino_v2/evals/context_map_runner.py`, following `make_eval_task`'s
+New function in `src/corvid_harness/evals/context_map_runner.py`, following `make_eval_task`'s
 per-case isolation pattern (`evals/runner.py:53`) but against `ContextMap.refresh()` directly:
 
 1. Build a fresh `EventStore` and `EventBus` with a synthetic `workspace_key`.
@@ -161,7 +161,7 @@ No temp workspace or filesystem fixture is needed — this family's fixtures are
 
 ## Evaluators
 
-Two new evaluators in `src/deverino_v2/evals/evaluators.py`, deliberately thin — no
+Two new evaluators in `src/corvid_harness/evals/evaluators.py`, deliberately thin — no
 reimplementation of `_bounded_observations`' ordering or `_KIND_PRIORITY`:
 
 ```python
@@ -187,7 +187,7 @@ logic, so a case fails only because the Distiller's actual output didn't have th
 
 `evals/cli.py`'s `run()` currently hardcodes `Dataset[EvalInput, EvalTurn, None]`, a fixed
 evaluator list, and `make_eval_task` (`cli.py:49-58`) — it is single-family by construction. This
-change needs a second, equally thin entry point (e.g. `src/deverino_v2/evals/context_map_cli.py`
+change needs a second, equally thin entry point (e.g. `src/corvid_harness/evals/context_map_cli.py`
 with its own `main`/`run`, registered as a second console script) rather than overloading the
 existing one with a family-dispatch flag. Exact wiring (new `pyproject.toml` script name, shared
 `_report_passed`/`configure_tracing` helpers) is an implementation-phase decision, not a design
@@ -234,12 +234,12 @@ expected-pass once the FIFO/cap behavior is addressed later.
   contract test first since it needs no live model to be meaningful.
 - CI gate is the deterministic contract tests only, same as the tool-use family. Live-provider
   runs are a configured/scheduled check, invoked the same way:
-  `uv run deverino-eval-context-map evals/datasets/context-map.yaml --provider <provider>`.
+  `uv run corvid-harness-eval-context-map evals/datasets/context-map.yaml --provider <provider>`.
 
 ## Acceptance criteria
 
 - `ContextMapEvalInput`/`ContextMapEvalTurn`/`EvidenceSpec` exist in
-  `src/deverino_v2/evals/context_map_models.py`, typed and bounded, no unbounded event payloads.
+  `src/corvid_harness/evals/context_map_models.py`, typed and bounded, no unbounded event payloads.
 - The new task function isolates each case with a fresh `EventBus`/`EventStore`; no case shares
   state with another.
 - `evals/datasets/context-map.yaml` loads through `Dataset.from_file()` with the four cases above.

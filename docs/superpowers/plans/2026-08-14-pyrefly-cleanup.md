@@ -13,7 +13,7 @@ Three distinct causes, and they need different treatment. Two are real typing de
 are tests deliberately passing invalid values to assert that validation rejects them. A
 blanket suppression pass would be wrong: it would hide the two real defects.
 
-## Task 1 — Fix the message-list variance defect (`src/deverino_v2/agent.py`)
+## Task 1 — Fix the message-list variance defect (`src/corvid_harness/agent.py`)
 
 **Errors:** `agent.py:180` (`ModelRequest` not assignable to `list[ModelResponse]`),
 `agent.py:195` (`list[ModelResponse]` not assignable to `list[ModelMessage]`).
@@ -48,7 +48,7 @@ wrap the import in parentheses if needed, matching the file's existing style.
 **Verify:** both `agent.py` errors disappear; `tests/test_context_map.py` and
 `tests/test_tui.py` still pass (they exercise this hook's reinjection path).
 
-## Task 2 — Resolve the SQLAlchemy `Uuid` overload (`src/deverino_v2/storage/models.py:34`)
+## Task 2 — Resolve the SQLAlchemy `Uuid` overload (`src/corvid_harness/storage/models.py:34`)
 
 **Error:** `No matching overload found for Uuid.__init__ called with (as_uuid=Literal[True])`,
 despite the reported closest match being `(as_uuid: Literal[True] = ...)`. This is a
@@ -63,7 +63,7 @@ generic-resolution failure on `Uuid[_UUID_RETURN]`, not a real bug.
    one-line comment naming the cause (generic overload resolution, not a real defect).
 
 **Do not** change the column type, drop `unique=True`, or touch
-`src/deverino_v2/storage/migrations/`. The mapped column must still be a UUID column
+`src/corvid_harness/storage/migrations/`. The mapped column must still be a UUID column
 returning `uuid.UUID` values. Confirm by reading the migration at
 `storage/migrations/versions/0001_feature_2a.py` and checking it still matches the model.
 
@@ -139,6 +139,6 @@ do not adjust the test's assertions to make it pass.
 
 Do not reformat, reorder imports, rename anything, touch `CLAUDE.md` / `AGENTS.md`, modify
 `pyproject.toml`, or fix anything not listed above. The diff should touch exactly six files:
-`src/deverino_v2/agent.py`, `src/deverino_v2/storage/models.py`,
+`src/corvid_harness/agent.py`, `src/corvid_harness/storage/models.py`,
 `tests/test_postgres_storage.py`, `tests/test_storage.py`, `tests/test_workspace_events.py`,
 `tests/test_context_map.py`.

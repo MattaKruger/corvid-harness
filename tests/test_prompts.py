@@ -13,9 +13,9 @@ from pydantic_ai import ModelResponse, TextPart
 from pydantic_ai.messages import SystemPromptPart, ToolCallPart
 from pydantic_ai.models.function import FunctionModel
 
-from deverino_v2.agent import build_agent
-from deverino_v2.deps import make_deps
-from deverino_v2.prompts import (
+from corvid_harness.agent import build_agent
+from corvid_harness.deps import make_deps
+from corvid_harness.prompts import (
     StaticBlock,
     default_assembly,
     register_prompt_blocks,
@@ -72,7 +72,7 @@ def test_register_assembles_blocks_in_order(tmp_path):
         result = agent.run_sync("ping", deps=deps)
 
     full = _system_prompt_text(result)
-    assert "SOUL: Deverino Primary" in full
+    assert "SOUL: Corvid Harness Primary" in full
     assert "## Workspace Context Map" in full
     assert "Runtime STATE is compact durable context" in full
     assert "## Tool Result Policy" in full
@@ -80,7 +80,7 @@ def test_register_assembles_blocks_in_order(tmp_path):
     assert "## History Policy" in full
 
     # pydantic-ai emits instructions first, then registered functions in registration order.
-    assert full.index("SOUL: Deverino Primary") < full.index("## Workspace Context Map")
+    assert full.index("SOUL: Corvid Harness Primary") < full.index("## Workspace Context Map")
     assert full.index("## Workspace Context Map") < full.index("## Session State")
     assert full.index("Runtime STATE") < full.index("## Tool Result Policy")
 

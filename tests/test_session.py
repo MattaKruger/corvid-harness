@@ -1,4 +1,4 @@
-"""Public contract of :class:`deverino_v2.session.SessionCoordinator`.
+"""Public contract of :class:`corvid_harness.session.SessionCoordinator`.
 
 Two responsibilities are under test here. The turn stream — the node traversal this module
 took over from ``tui_turn.TurnRunner`` — and the session lifecycle the coordinator now owns:
@@ -25,11 +25,12 @@ from pydantic_ai.messages import NativeToolCallPart, NativeToolReturnPart
 from pydantic_ai.models.function import DeltaThinkingPart, DeltaToolCall, FunctionModel
 from pydantic_ai.usage import RunUsage, UsageLimits
 
-from deverino_v2.agent import build_agent
-from deverino_v2.deps import make_deps
-from deverino_v2.events import SessionStarted, StateAppended
-from deverino_v2.session import (
+from corvid_harness.agent import build_agent
+from corvid_harness.deps import make_deps
+from corvid_harness.events import SessionStarted, StateAppended
+from corvid_harness.session import (
     DerivedRefreshFailed,
+    DerivedRefreshFinished,
     DerivedRefreshStarted,
     ProseStarted,
     SessionCoordinator,
@@ -271,7 +272,14 @@ async def test_successful_turn_replays_log_refreshes_map_then_commits_history(tm
     assert seen[:2] == ["prior", "prior"]
     assert calls == ["primary", "distiller", "cartographer"]
     kinds = [type(event).__name__ for event in events]
-    assert kinds[-3:] == ["DerivedRefreshStarted", "DerivedRefreshFinished", "TurnCompleted"]
+    # Both derived stages run after the primary result: the context map, then dreaming.
+    assert kinds[-5:] == [
+        "DerivedRefreshStarted",
+        "DerivedRefreshFinished",
+        "DerivedRefreshStarted",
+        "DerivedRefreshFinished",
+        "TurnCompleted",
+    ]
     completed = events[-1]
     assert isinstance(completed, TurnCompleted)
     assert completed.output == "done"
@@ -334,15 +342,38 @@ async def test_refresh_failure_keeps_primary_result(tmp_path, monkeypatch):
     with agent.override(model=FunctionModel(stream_function=stream_fn)):
         events = await _collect(coordinator.run_turn("go"))
 
-    assert events[-2] == DerivedRefreshFailed("context_map", "RuntimeError")
+    assert DerivedRefreshFailed("context_map", "RuntimeError") in events
     completed = events[-1]
     assert isinstance(completed, TurnCompleted)
     assert completed.output == "done"
     assert coordinator.history == completed.history
 
 
+async def test_dreaming_failure_keeps_primary_result(tmp_path, monkeypatch):
+    deps = make_deps(tmp_path)
+    agent = build_agent(deps, model="test")
+    coordinator = SessionCoordinator(agent, deps, session_id="s")
+
+    async def fail(*_args, **_kwargs):
+        raise RuntimeError("consolidation unavailable")
+
+    monkeypatch.setattr(deps.consolidator, "consolidate", fail)
+
+    async def stream_fn(messages, _info) -> AsyncIterator[str]:
+        yield "done"
+
+    with agent.override(model=FunctionModel(stream_function=stream_fn)):
+        events = await _collect(coordinator.run_turn("go"))
+
+    assert DerivedRefreshFailed("dreaming", "RuntimeError") in events
+    assert DerivedRefreshFinished("context_map") in events
+    completed = events[-1]
+    assert isinstance(completed, TurnCompleted)
+    assert completed.output == "done"
+
+
 async def test_compaction_replaces_history_and_reports_the_change(tmp_path, monkeypatch):
-    from deverino_v2.config import settings
+    from corvid_harness.config import settings
 
     monkeypatch.setattr(settings, "history_compaction_keep_messages", 2)
     summaries: list[str] = []

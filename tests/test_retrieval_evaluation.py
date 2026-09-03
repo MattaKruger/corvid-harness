@@ -7,19 +7,19 @@ from pathlib import Path
 
 import pytest
 
-from deverino_v2.documents.chunking import CHUNKING_VERSION
-from deverino_v2.documents.manifest import CorpusManifest
-from deverino_v2.documents.models import PaperMetadata
-from deverino_v2.documents.parsing import PARSER_VERSION
-from deverino_v2.embeddings import FakeEmbedder
-from deverino_v2.retrieval import RetrievalService
-from deverino_v2.vespa.models import PaperResult, RankProfile, SearchHit
+from corvid_harness.documents.chunking import CHUNKING_VERSION
+from corvid_harness.documents.manifest import CorpusManifest
+from corvid_harness.documents.models import PaperMetadata
+from corvid_harness.documents.parsing import PARSER_VERSION
+from corvid_harness.embeddings import FakeEmbedder
+from corvid_harness.retrieval import RetrievalService
+from corvid_harness.vespa.models import PaperResult, RankProfile, SearchHit
 
 
 def _benchmark_api():
     try:
-        from deverino_v2.retrieval_evaluation.models import BenchmarkQuery
-        from deverino_v2.retrieval_evaluation.snapshot import CorpusSnapshotter
+        from corvid_harness.retrieval_evaluation.models import BenchmarkQuery
+        from corvid_harness.retrieval_evaluation.snapshot import CorpusSnapshotter
     except ModuleNotFoundError:
         pytest.fail("retrieval evaluation benchmark package is not available")
     return BenchmarkQuery, CorpusSnapshotter
@@ -27,21 +27,21 @@ def _benchmark_api():
 
 def _runner_api():
     try:
-        from deverino_v2.retrieval_evaluation.runner import BenchmarkRunner
+        from corvid_harness.retrieval_evaluation.runner import BenchmarkRunner
     except ModuleNotFoundError:
         pytest.fail("retrieval evaluation benchmark runner is not available")
     return BenchmarkRunner
 
 
 def _judgement_type():
-    from deverino_v2.retrieval_evaluation.models import Judgement
+    from corvid_harness.retrieval_evaluation.models import Judgement
 
     return Judgement
 
 
 def _label_renderer():
     try:
-        from deverino_v2.retrieval_evaluation.html import render_label_packet
+        from corvid_harness.retrieval_evaluation.html import render_label_packet
     except ModuleNotFoundError:
         pytest.fail("retrieval evaluation label packet renderer is not available")
     return render_label_packet
@@ -49,7 +49,7 @@ def _label_renderer():
 
 def _cli_api():
     try:
-        from deverino_v2.retrieval_evaluation.cli import parse_args, read_queries
+        from corvid_harness.retrieval_evaluation.cli import parse_args, read_queries
     except ModuleNotFoundError:
         pytest.fail("retrieval evaluation CLI is not available")
     return parse_args, read_queries
@@ -57,7 +57,7 @@ def _cli_api():
 
 def _pool_command():
     try:
-        from deverino_v2.retrieval_evaluation.cli import run_pool
+        from corvid_harness.retrieval_evaluation.cli import run_pool
     except ImportError:
         pytest.fail("retrieval evaluation pool command is not available")
     return run_pool
@@ -65,7 +65,7 @@ def _pool_command():
 
 def _accept_command():
     try:
-        from deverino_v2.retrieval_evaluation.cli import run_accept
+        from corvid_harness.retrieval_evaluation.cli import run_accept
     except ImportError:
         pytest.fail("retrieval evaluation accept command is not available")
     return run_accept
@@ -73,7 +73,7 @@ def _accept_command():
 
 def _score_command():
     try:
-        from deverino_v2.retrieval_evaluation.cli import run_score
+        from corvid_harness.retrieval_evaluation.cli import run_score
     except ImportError:
         pytest.fail("retrieval evaluation score command is not available")
     return run_score
@@ -137,7 +137,7 @@ def _service(count: int) -> RetrievalService:
 
 
 def _write_fed_manifest(workspace: Path) -> None:
-    manifest = CorpusManifest(workspace / "deverino" / "corpus")
+    manifest = CorpusManifest(workspace / "corvid-harness" / "corpus")
     first = manifest.add(PaperMetadata(paper_id="2401.00001", version=1, title="First"))
     second = manifest.add(PaperMetadata(paper_id="2401.00002", version=2, title="Second"))
     manifest.advance(first.key, "fed", chunk_count=2, parser="pymupdf4llm")
@@ -319,7 +319,7 @@ async def test_score_measures_versioned_paper_rankings(tmp_path: Path):
 async def test_score_rejects_a_changed_manifest_before_searching(tmp_path: Path):
     runner, pool = await _pool_for_labels(tmp_path)
     accepted = runner.accept_labels(pool, _labels(pool))
-    manifest_path = tmp_path / "deverino" / "corpus" / "manifest.jsonl"
+    manifest_path = tmp_path / "corvid-harness" / "corpus" / "manifest.jsonl"
     manifest_path.write_bytes(manifest_path.read_bytes() + b"\n")
 
     with pytest.raises(

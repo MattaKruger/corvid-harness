@@ -2,7 +2,7 @@
 
 import pytest
 
-from deverino_v2.config import settings
+from corvid_harness.config import settings
 
 
 @pytest.fixture(autouse=True)

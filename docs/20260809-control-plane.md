@@ -2,12 +2,12 @@
 
 **Status:** implemented (iteration 1) — all 6 phases landed. 34 tests pass; pyrefly clean.
 **Date:** 2026-08-09
-**Lives in:** `deverino-v2` (package `deverino_v2`).
+**Lives in:** `corvid-harness` (package `corvid_harness`).
 **Depends on:**
-- `deverino_v2/events/` (the event spine — to be enriched with a tool-failure flag)
-- `deverino_v2/prompts/enforcement.py` (`ToolPolicy` + `ToolFailed` hook — the stop-signal
+- `corvid_harness/events/` (the event spine — to be enriched with a tool-failure flag)
+- `corvid_harness/prompts/enforcement.py` (`ToolPolicy` + `ToolFailed` hook — the stop-signal
   reuses the same `tool_execute` wrap seam)
-- `deverino_v2/__init__.py` (`run_repl` — where `RunPaused` / `UsageLimitExceeded` are caught)
+- `corvid_harness/__init__.py` (`run_repl` — where `RunPaused` / `UsageLimitExceeded` are caught)
 **Feeds:**
 - Feature 3 (PEEK) — the control plane is the "spine" the context map hangs off; a paused
   run is a paused materialization, and the stop-signal is how human-in-loop pauses surface.

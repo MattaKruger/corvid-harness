@@ -11,7 +11,7 @@
 The rewrite proposal describes Feature 3 as a port of the old PEEK Distiller,
 Cartographer, embedding, materializer, CopT, and configuration machinery. That
 bundles several independent problems and preserves behavior that has not yet
-proved necessary in `deverino-v2`.
+proved necessary in `corvid-harness`.
 
 This design narrows Feature 3 to one user-visible outcome: before a primary-agent
 run, maintain a compact workspace-level orientation map from evidence already on
@@ -57,7 +57,7 @@ user-role context.
 
 ### Deep module
 
-`deverino_v2.context_map.ContextMap` owns pending-event selection, Distiller
+`corvid_harness.context_map.ContextMap` owns pending-event selection, Distiller
 execution, deterministic projection, budgeting, and request-context rendering. Its
 runtime interface stays small:
 

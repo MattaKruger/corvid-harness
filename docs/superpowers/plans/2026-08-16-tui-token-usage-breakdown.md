@@ -4,7 +4,7 @@
 
 **Goal:** Show the last completed turn's input, output, and total token counts in the TUI status row.
 
-**Architecture:** Keep `RunUsage` on the existing `TurnCompleted` event and retain `DeverinoTUI._last_usage` as the sole display state. Change only `_status_text()` and its public Textual tests. The usage group leads the one-line status so it survives narrow terminals; the remaining run metadata follows it. (Superseded in part by the TUI restyle: the elapsed-turn clock now precedes the usage group, costing it ~9 columns. The clock is the most glanceable field and both the Codex and Hermes TUIs lead their status line with it. The usage group still precedes `tools`/`offset`/`failures`, so it is the last of the metrics to truncate.)
+**Architecture:** Keep `RunUsage` on the existing `TurnCompleted` event and retain `CorvidHarnessTUI._last_usage` as the sole display state. Change only `_status_text()` and its public Textual tests. The usage group leads the one-line status so it survives narrow terminals; the remaining run metadata follows it. (Superseded in part by the TUI restyle: the elapsed-turn clock now precedes the usage group, costing it ~9 columns. The clock is the most glanceable field and both the Codex and Hermes TUIs lead their status line with it. The usage group still precedes `tools`/`offset`/`failures`, so it is the last of the metrics to truncate.)
 
 **Tech Stack:** Python 3.14, Pydantic AI 2.27, Textual 8.2.8, pytest, pytest-asyncio, Ruff, ty.
 
@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Preserve `TurnCompleted.usage: RunUsage` and the existing assignment in `DeverinoTUI._render_turn_event()`.
+- Preserve `TurnCompleted.usage: RunUsage` and the existing assignment in `CorvidHarnessTUI._render_turn_event()`.
 - Report the final `RunUsage` for the most recently completed agent turn. Do not show partial live usage.
 - Format the group as `last: input=<n> · output=<n> · total=<n>`.
 - When `UsageLimits.total_tokens_limit` is configured, append `/<limit>` to `total` only.
@@ -27,13 +27,13 @@
 
 | File | Responsibility |
 |---|---|
-| `src/deverino_v2/tui.py` | Formats and orders the completed-turn usage group in the Textual status row. |
+| `src/corvid_harness/tui.py` | Formats and orders the completed-turn usage group in the Textual status row. |
 | `tests/test_tui.py` | Verifies the status state and the rendered Textual surface expose the input/output/total breakdown. |
 
 ## Task 1: Render the completed-turn usage breakdown
 
 **Files:**
-- Modify: `src/deverino_v2/tui.py:301-315`
+- Modify: `src/corvid_harness/tui.py:301-315`
 - Modify: `tests/test_tui.py:583-612`
 
 **Interfaces:**
@@ -48,7 +48,7 @@
 # tests/test_tui.py
 async def test_tui_status_shows_last_completed_turn_token_breakdown(tmp_path):
     deps = make_deps(tmp_path)
-    app = DeverinoTUI(build_agent(deps, model="test"), deps, label="test")
+    app = CorvidHarnessTUI(build_agent(deps, model="test"), deps, label="test")
 
     async with app.run_test(size=(80, 24)) as pilot:
         await pilot.pause()
@@ -86,7 +86,7 @@ Expected: FAIL because `_status_text()` still emits `last-tokens=6,912` and does
 Replace the current pre-populated `parts` list with a usage-first list. Build the total string once so the optional budget suffix belongs only to `total`:
 
 ```python
-# src/deverino_v2/tui.py
+# src/corvid_harness/tui.py
 def _status_text(self) -> str:
     st = self.deps.state
     rc = self.deps.run_control
@@ -129,7 +129,7 @@ Run:
 
 ```bash
 uv run pytest tests/test_tui.py tests/test_tui_turn.py -q
-uv run ruff check src/deverino_v2/tui.py tests/test_tui.py
+uv run ruff check src/corvid_harness/tui.py tests/test_tui.py
 uv run ty check src
 ```
 
@@ -138,7 +138,7 @@ Expected: every command exits with status 0. The first command preserves the eve
 - [ ] **Step 6: Commit the focused change**
 
 ```bash
-git add src/deverino_v2/tui.py tests/test_tui.py
+git add src/corvid_harness/tui.py tests/test_tui.py
 git commit -m "Show TUI input and output tokens"
 ```
 

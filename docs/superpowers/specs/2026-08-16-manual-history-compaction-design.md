@@ -6,7 +6,7 @@ Approved for implementation on 2026-08-16.
 
 ## Problem
 
-A Deverino conversation can span multiple completed primary-agent runs. The REPL stores each `result.all_messages()` result in its local history, and the Textual TUI stores the same result in `DeverinoTUI.history`. Automatic `TieredCompaction` keeps the next primary request below a configured context target, yet an operator has no way to create a compact handoff at a deliberate boundary between runs.
+A Corvid Harness conversation can span multiple completed primary-agent runs. The REPL stores each `result.all_messages()` result in its local history, and the Textual TUI stores the same result in `CorvidHarnessTUI.history`. Automatic `TieredCompaction` keeps the next primary request below a configured context target, yet an operator has no way to create a compact handoff at a deliberate boundary between runs.
 
 That boundary is useful after a long investigation, before changing tasks, or when a concise record of selected evidence and decisions is more useful than a full transcript. The operation must replace the actual `ModelMessage` history that feeds the next run. It must not summarize a rendered transcript or become an ordinary agent prompt.
 
@@ -95,7 +95,7 @@ await compact_now(
 )
 ```
 
-`compact_now()` operates outside `Agent.run()` and returns a replacement `list[ModelMessage]`. Deverino assigns that list only after the await completes. The command does not implement a `RunContext`, token counter, transcript parser, summary agent, or tool-pair cutoff itself.
+`compact_now()` operates outside `Agent.run()` and returns a replacement `list[ModelMessage]`. Corvid Harness assigns that list only after the await completes. The command does not implement a `RunContext`, token counter, transcript parser, summary agent, or tool-pair cutoff itself.
 
 A direct `SummarizingCompaction` is required. Passing the automatic `TieredCompaction` to `compact_now()` would preserve its target-fraction trigger and leave below-target histories unchanged, which conflicts with an explicit compact request. The direct strategy summarizes whenever the harness can find a safe prefix, retains `history_compaction_keep_messages` recent messages, retains provider-valid tool-call/result structure, and incrementally updates an earlier harness summary.
 
@@ -137,9 +137,9 @@ The next primary prompt remains usable. The command has no fallback truncation p
 
 | File | Change |
 | --- | --- |
-| `src/deverino_v2/agent.py` | Extract the context-map stripping helper and construct the direct manual `SummarizingCompaction` strategy from existing settings. Keep `TieredCompaction` registration unchanged. |
-| `src/deverino_v2/__init__.py` | Recognize the command in `run_repl()`, resolve `agent.model`, strip transient maps, call `compact_now()`, replace history only on success, and print status. |
-| `src/deverino_v2/tui.py` | Recognize the command while idle, resolve selected/default model, strip transient maps, call `compact_now()`, replace `self.history` only on success, render status, and refresh `_last_usage` after a summary request. |
+| `src/corvid_harness/agent.py` | Extract the context-map stripping helper and construct the direct manual `SummarizingCompaction` strategy from existing settings. Keep `TieredCompaction` registration unchanged. |
+| `src/corvid_harness/__init__.py` | Recognize the command in `run_repl()`, resolve `agent.model`, strip transient maps, call `compact_now()`, replace history only on success, and print status. |
+| `src/corvid_harness/tui.py` | Recognize the command while idle, resolve selected/default model, strip transient maps, call `compact_now()`, replace `self.history` only on success, render status, and refresh `_last_usage` after a summary request. |
 | `tests/test_compaction.py` | Cover direct harness strategy, focus forwarding, context-map removal, no-op preservation, and failure preservation. |
 | `tests/test_smoke.py` | Cover REPL command dispatch with `FunctionModel`, including proof that `/compact` never reaches the primary agent. |
 | `tests/test_tui.py` | Cover the idle TUI command path, selected-model use, stored-history replacement, status output, and subsequent prompt usability. |

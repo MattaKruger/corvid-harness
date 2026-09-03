@@ -14,7 +14,7 @@ wheels/
 .env
 
 # Workspace runtime dir (logs + project-local skills)
-deverino/
+corvid-harness/
 .ruff_cache/
 
 # Generated retrieval evaluation artefacts (corpus-specific, not portable)

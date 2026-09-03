@@ -8,11 +8,11 @@ import zipfile
 import httpx
 import pytest
 
-from deverino_v2.documents.models import Chunk
-from deverino_v2.vespa.client import HttpVespaIndex, build_query_body
-from deverino_v2.vespa.corpus import DESIGN_DOCS, PAPERS
-from deverino_v2.vespa.deploy import APP_DIR, package
-from deverino_v2.vespa.models import (
+from corvid_harness.documents.models import Chunk
+from corvid_harness.vespa.client import HttpVespaIndex, build_query_body
+from corvid_harness.vespa.corpus import DESIGN_DOCS, PAPERS
+from corvid_harness.vespa.deploy import APP_DIR, package
+from corvid_harness.vespa.models import (
     DocFilters,
     DocResult,
     IndexedChunk,
@@ -161,7 +161,7 @@ async def test_feed_uses_a_derived_document_id_so_refeeding_overwrites():
     # POST, not PUT: PUT is /document/v1's partial-update verb and rejects a whole
     # document field by field.
     assert seen[0] == (
-        "POST http://localhost:8080/document/v1/deverino/paper_chunk/docid/2301.01234v2-0"
+        "POST http://localhost:8080/document/v1/corvid-harness/paper_chunk/docid/2301.01234v2-0"
     )
 
 
@@ -210,7 +210,7 @@ def test_fed_fields_carry_the_readable_identity():
 
 def _chunk_hit(paper: str, ordinal: int, relevance: float, title: str) -> dict:
     return {
-        "id": f"id:deverino:paper_chunk::{paper}v2-{ordinal}",
+        "id": f"id:corvid-harness:paper_chunk::{paper}v2-{ordinal}",
         "relevance": relevance,
         "fields": {
             "chunk_id": f"{paper}v2#{ordinal}",
@@ -368,7 +368,7 @@ def test_application_package_contains_the_schema_and_services():
 
 def test_schema_tensor_width_matches_the_configured_dimension():
     """A mismatch here is a feed-time rejection with an unhelpful message."""
-    from deverino_v2.config import Settings
+    from corvid_harness.config import Settings
 
     schema = (APP_DIR / "schemas" / "paper_chunk.sd").read_text(encoding="utf-8")
     dimension = Settings(_env_file=None).embedding_dimension
@@ -486,7 +486,7 @@ async def test_the_index_parses_groups_with_its_corpus_result_model():
 
 
 async def test_the_doc_corpus_feeds_to_its_own_document_type():
-    from deverino_v2.documents.design_docs import DocChunk
+    from corvid_harness.documents.design_docs import DocChunk
 
     seen: list[str] = []
 
@@ -518,7 +518,7 @@ async def test_the_doc_corpus_feeds_to_its_own_document_type():
 
     assert report.ok
     assert seen == [
-        "http://localhost:8090/document/v1/deverino/design_doc/docid/20260820-x-0"
+        "http://localhost:8090/document/v1/corvid-harness/design_doc/docid/20260820-x-0"
     ]
     fields = doc.to_fields()
     assert fields["doc_id"] == "20260820-x"
@@ -557,7 +557,7 @@ def test_design_doc_schema_indexes_the_section_path():
 
 def test_design_doc_schema_declares_every_field_the_feed_sends():
     """A field missing from the schema is a feed-time rejection naming neither side."""
-    from deverino_v2.documents.design_docs import DocChunk
+    from corvid_harness.documents.design_docs import DocChunk
 
     schema = (APP_DIR / "schemas" / "design_doc.sd").read_text(encoding="utf-8")
     doc = IndexedDesignDoc(
@@ -583,7 +583,7 @@ def test_design_doc_schema_declares_every_field_the_feed_sends():
 
 
 def test_design_doc_tensor_width_matches_the_configured_dimension():
-    from deverino_v2.config import Settings
+    from corvid_harness.config import Settings
 
     schema = (APP_DIR / "schemas" / "design_doc.sd").read_text(encoding="utf-8")
     dimension = Settings(_env_file=None).embedding_dimension

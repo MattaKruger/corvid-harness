@@ -1,0 +1,134 @@
+/* Styles for the Textual TUI (src/corvid_harness/tui.py).
+
+   Every colour resolves through a theme variable, so switching theme (ctrl+p ->
+   "Change theme") recolours the whole app and no Rich style string is hardcoded at a
+   call site. The four ``$dv-*`` variables are defined in
+   ``CorvidHarnessTUI.get_theme_variable_defaults`` and follow the palette in
+   openai/codex ``codex-rs/tui/styles.md``: one colour for the agent's own voice, one
+   for status, one for success, one for failure, and ``dim`` for everything secondary.
+   Nothing here reaches for ``$primary`` or ``$warning`` as a chrome colour — that guide
+   bans blue and yellow, having found neither contrasts reliably. They are still defined,
+   because Textual's own widgets derive from them (``$warning`` is what tints inline code,
+   ``$primary`` what colours a list bullet), and the rules below correct the two places
+   where that derivation lands somewhere this palette would not have put it: a markdown
+   heading, and a fence's near-invisible background.
+
+   Surfaces are ``CORVID_HARNESS_DARK``'s real dark neutrals, ``$background`` through
+   ``$dv-shadow``, because depth needs a tone between the page and the border and the ANSI
+   palette has exactly one. */
+
+Screen { layout: vertical; }
+
+/* No border: the header above and the status bar below already bound the column, and
+   ``$primary`` was the loudest border colour available on the largest region. The
+   scrollbar is narrowed and neutralised because Textual draws it from ``$primary``,
+   which on a card layout is the brightest thing on screen and sits right where the
+   cards' shadows fall. */
+#transcript {
+    height: 1fr;
+    padding: 0 1;
+    scrollbar-size-vertical: 1;
+    scrollbar-background: $background;
+    scrollbar-background-hover: $background;
+    scrollbar-background-active: $background;
+    scrollbar-color: $panel;
+    scrollbar-color-hover: $boost;
+    scrollbar-color-active: $dv-status;
+}
+
+/* The user's turn is the transcript's anchor, so it gets both of the loudest devices in
+   the column: Codex's backgrounded block, which only became possible once the surfaces
+   stopped being ``ansi_default``, and the left accent bar.
+
+   The tint alone is the lift; there is no drop shadow on a transcript card. A card here
+   is often a single row, and a one-row card's right shadow is one cell wide, which reads
+   as an artifact rather than depth. The right margin keeps the tint clear of the
+   scrollbar. */
+#transcript > .user {
+    color: $dv-user;
+    text-style: bold;
+    background: $surface;
+    border-left: thick $dv-user;
+    padding-left: 1;
+    margin: 1 2 1 0;
+}
+
+#transcript > .notice { color: $dv-agent; text-style: bold; margin-top: 1; }
+#transcript > .alert { color: $dv-fail; text-style: bold; margin-top: 1; }
+#transcript > .paused { color: $dv-status; text-style: bold; margin-top: 1; }
+#transcript > .cancelled { text-style: dim; margin-top: 1; }
+
+/* A tool call starts dim and is recoloured in place when its result lands, so the
+   transcript shows which calls succeeded without the reader parsing their output. */
+#transcript > .tool { text-style: dim; padding-left: 2; }
+#transcript > .tool.ok { color: $dv-user; text-style: none; }
+#transcript > .tool.fail { color: $dv-fail; text-style: none; }
+
+/* Indented under the call it belongs to. The descendant rule catches the body and
+   title inside the ``Collapsible`` a long result is retained behind.
+
+   Textual's own ``Collapsible`` ships ``background: $surface`` and a hardcoded
+   ``border-top: hkey ansi_blue`` above its contents (``_collapsible.py`` DEFAULT_CSS).
+   That rule is the single loudest line on screen and the whole reason this stylesheet
+   drops ``$primary``, so it is overridden rather than inherited. */
+#transcript > .result {
+    /* Without this the ``Collapsible`` sizes to its title and overhangs the viewport,
+       so clipping the title has nothing to clip against. */
+    width: 100%;
+    /* Margin, not padding: padding is painted in the widget's own background, which would
+       stretch the card back out to the full column width. */
+    margin: 0 2 1 4;
+    text-style: dim;
+    background: $surface;
+    border: none;
+}
+#transcript > .result > Contents { border: none; background: $surface; padding: 0 1; }
+#transcript > .result Static { text-style: dim; }
+/* A long result's preview is capped in characters, which still overruns a narrow
+   terminal; clip it at the edge instead of wrapping the title onto a second row. */
+#transcript > .result CollapsibleTitle {
+    /* ``width: auto`` upstream, so the title sizes to its own text and there is nothing
+       for the ellipsis to clip against. */
+    width: 1fr;
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
+}
+
+Markdown { margin: 0 0 1 0; }
+/* Upstream a fence is ``black 10%``, which over this page is all but invisible. Give it
+   the card tone the tool results use, so a code block reads as the same kind of object. */
+MarkdownFence { background: $surface; }
+/* Textual drives heading colour from ``$markdown-hN-*``, which every builtin theme
+   points at its primary — the last loud colour left on screen, and blue at that. Codex's
+   guide says a header is just bold, so that is all these are. */
+MarkdownH1, MarkdownH2, MarkdownH3, MarkdownH4, MarkdownH5, MarkdownH6 {
+    color: $foreground;
+    background: transparent;
+    text-style: bold;
+}
+
+#think { height: 1; padding: 0 1; color: $dv-status; text-style: dim italic; }
+
+/* Both of these draw a ``tall $border-blurred`` box by default, which at height 1
+   collapses into a pair of stray outlines across the row. The button's disabled rule
+   is ``!important`` upstream, so overriding it has to be too. */
+#controls { height: 1; }
+#model { width: 1fr; height: 1; text-style: dim; }
+#model SelectCurrent { border: none; background: transparent; }
+#model:focus { color: $dv-status; text-style: none; }
+#cancel { width: 10; height: 1; border: none !important; }
+/* Transparent while disabled: on a tinted layout the button's own surface reads as a
+   stray band in the chrome row, and a button you cannot press should not draw the eye. */
+#cancel { background: $panel; }
+#cancel:disabled { text-style: dim; background: transparent; }
+
+/* Metrics grow to fill; the model/session badge sits hard right, as in the Hermes TUI. */
+#statusbar { height: 1; }
+#status { width: 1fr; height: 1; padding: 0 1; color: $dv-status; }
+#session { width: auto; height: 1; padding: 0 1; text-style: dim; }
+
+/* The composer is the prompt's shadow: one cell wider and one taller, filled with the
+   shadow tone, so the framed box inside it sits proud of the page. */
+#composer { height: 6; padding: 0 1 1 0; background: $dv-shadow; }
+#prompt { height: 5; background: $surface; border: round $panel; }
+#prompt:focus { border: round $dv-status; }

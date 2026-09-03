@@ -1,4 +1,4 @@
-# Deverino Harness — Architecture Diagrams
+# Corvid Harness Harness — Architecture Diagrams
 
 Mermaid diagrams grounded in the actual codebase. Each diagram tells one story;
 node labels and edge intents map to real files, functions, and events.
@@ -18,7 +18,7 @@ and the filesystem. Grounded in `tui.py` / `agent.py` / `config.py`.
 graph TD
     User(("User"))
     TUI["TUI / REPL<br/>tui.py · run_repl"]
-    Harness["Deverino Harness<br/>(agent + capabilities + event spine)"]
+    Harness["Corvid Harness Harness<br/>(agent + capabilities + event spine)"]
     Provider["Model Provider<br/>Azure OpenAI | Anthropic<br/>config.py"]
     Workspace[("Workspace<br/>filesystem")]
     Shell["Shell<br/>subprocess"]
@@ -283,7 +283,7 @@ callable tools; they are served on demand via `read_skill`.
 
 ```mermaid
 graph TD
-    Roots["roots: system_skills/ · <workspace>/deverino/skills/"]
+    Roots["roots: system_skills/ · <workspace>/corvid-harness/skills/"]
     Glob["glob */SKILL.md<br/>sorted, first-wins"]
     Parse["parse_skill_frontmatter<br/>manifest.py"]
     Split{"type?"}

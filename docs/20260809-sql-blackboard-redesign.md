@@ -5,7 +5,7 @@
 ## 1. Purpose
 
 Persist the append-only event log in PostgreSQL for production while keeping
-SQLite as a fast test dialect. The design must not prevent multiple Deverino
+SQLite as a fast test dialect. The design must not prevent multiple Corvid Harness
 processes from sharing one PostgreSQL database in the future.
 
 The event log remains the source of truth. Blackboard memory, durable state,

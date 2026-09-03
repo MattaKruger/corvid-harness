@@ -20,7 +20,7 @@ Add `workspace_key: str = ""` to `BaseEvent`; add registered `ContextObservation
 
 ## Task 2: Add the deterministic projection
 
-Create `src/deverino_v2/context_map.py` with a `ContextMap` projection that inserts/replaces stable keys, removes `obsolete` keys, orders by fixed kind priority then key, greedily enforces one approximate global token budget, renders a `<context-map>` user-data block without source IDs, advances on valid empty batches, and reconstructs identically through replay. Add positive `Settings.context_map_token_budget` defaulting to 1024 plus `.env.example`. Test each behavior red-green. Commit as `Add deterministic context map projection`.
+Create `src/corvid_harness/context_map.py` with a `ContextMap` projection that inserts/replaces stable keys, removes `obsolete` keys, orders by fixed kind priority then key, greedily enforces one approximate global token budget, renders a `<context-map>` user-data block without source IDs, advances on valid empty batches, and reconstructs identically through replay. Add positive `Settings.context_map_token_budget` defaulting to 1024 plus `.env.example`. Test each behavior red-green. Commit as `Add deterministic context map projection`.
 
 ## Task 3: Add bounded context-map distillation
 

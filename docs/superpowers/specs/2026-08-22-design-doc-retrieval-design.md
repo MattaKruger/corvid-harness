@@ -246,7 +246,7 @@ section. The document chunker consumes `list[Section]` directly and there is no 
   `DOC_PARSER_VERSION` and `DOC_CHUNKING_VERSION`. The two version constants are separate
   from `PARSER_VERSION`/`CHUNKING_VERSION` so bumping the PDF path does not invalidate
   document vectors, or the reverse.
-* **`documents/ingest_docs.py`** plus a `deverino-ingest-docs` entry point, separate from
+* **`documents/ingest_docs.py`** plus a `corvid-harness-ingest-docs` entry point, separate from
   `ingest.py` rather than branching it: no fetch, no download, no PDF extraction.
 
 **Its own `embedding_input`, duplicating a one-line function.** Not laziness: the template
@@ -343,7 +343,7 @@ Unit tests, none needing Vespa running, which is what `build_query_body` was spl
 Ingest asserts on the published event sequence, since the behaviour is event-sourced.
 
 Then `uv run ruff check .` clean, `uv run ty check src` at zero, and the real path: Vespa
-up, host vLLM up, `python -m deverino_v2.vespa.deploy`, `deverino-ingest-docs`, and a TUI
+up, host vLLM up, `python -m corvid_harness.vespa.deploy`, `corvid-harness-ingest-docs`, and a TUI
 turn where the agent answers a design question by calling `search_docs`.
 
 ## Phasing

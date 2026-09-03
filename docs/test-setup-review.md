@@ -1,6 +1,6 @@
 # Test Setup Review: Gaps & Architectural Flaws
 
-*A structured analysis of the `deverino-v2` test suite — 398 tests across 24 test files.*
+*A structured analysis of the `corvid-harness` test suite — 398 tests across 24 test files.*
 
 ---
 

@@ -54,7 +54,7 @@ uuid4, one conversation per process.
 
 One parser, `_session_arg(prog)` (`__init__.py:119`), called from both `main()`s — `tui.main`
 imports it rather than growing a second one that drifts. The name is threaded as
-`session: str | None` through `chat()`/`run_tui()` to `run_repl` and `DeverinoTUI`, which
+`session: str | None` through `chat()`/`run_tui()` to `run_repl` and `CorvidHarnessTUI`, which
 resolve `session or str(uuid.uuid4())` at the point they already called `set_session`
 (`__init__.py:58`, `tui.py:155`).
 
@@ -64,7 +64,7 @@ tests and scripts drive directly (`tests/test_control.py:189`, `tests/test_smoke
 moving the call out would leave every one of those callers with no session set at all, which
 trades a loud missing flag for a silent empty key.
 
-Rejected: persisting a session id to a file under `deverino/`. It makes resumption implicit,
+Rejected: persisting a session id to a file under `corvid-harness/`. It makes resumption implicit,
 and two processes opened in the same workspace would silently share one conversation, which
 is worse than the current loss. Also rejected: deriving the session key from the workspace
 path. That is what `scope="workspace"` already is.

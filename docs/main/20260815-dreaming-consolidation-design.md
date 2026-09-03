@@ -1,8 +1,9 @@
-# Dreaming: Offline Memory Consolidation for Deverino
+# Dreaming: Offline Memory Consolidation for Corvid Harness
 
-**Status:** Design proposal
+**Status:** Phase 1 landed 2026-08-22. Sections corrected below where the
+implementation diverged from this proposal; specs 01 and 02 are superseded (see §6.6).
 
-**Date:** 2026-08-15
+**Date:** 2026-08-15 (implementation corrections 2026-08-22)
 
 **Source concepts:**
 - *MindMemOS: A Portable and Self-Evolving Memory Operating Layer for AI Agents*, arXiv:2608.12428v1, Kaichao Liang et al. — §3.4 Dreaming, §4.2 Dreaming Evaluation, §5.1 Dreaming case study
@@ -11,16 +12,16 @@
 **Related docs:**
 - `docs/20260815-mindmemos-memory-layer-spec.md` — original MindMemOS spec (Phases 1 & 2 built)
 - `docs/main/20260815-mindmemos-memory-layer-implementation-status.md` — full status and reusability audit
-- `src/deverino_v2/blackboard/agent_memory.py` — existing `AgentMemory` projection
-- `src/deverino_v2/events/base.py` — event hierarchy
-- `src/deverino_v2/context_map.py` — distiller pattern to copy (not re-build)
-- `src/deverino_v2/agent.py` — `before_run` hook where dreaming will attach
+- `src/corvid_harness/blackboard/agent_memory.py` — existing `AgentMemory` projection
+- `src/corvid_harness/events/base.py` — event hierarchy
+- `src/corvid_harness/context_map.py` — distiller pattern to copy (not re-build)
+- `src/corvid_harness/session.py` — `SessionCoordinator.run_turn`, where dreaming attaches
 
 ---
 
 ## 1. Executive Summary
 
-Consolidation (dreaming) is the largest measured gap in Deverino's memory layer. The MindMemOS paper reports +8pp accuracy improvement and ~20% active memory compression from offline consolidation.
+Consolidation (dreaming) is the largest measured gap in Corvid Harness's memory layer. The MindMemOS paper reports +8pp accuracy improvement and ~20% active memory compression from offline consolidation.
 
 **Reusability audit (every claim checked against codebase):** 5 of 7 components already exist and will be reused directly. The consolidation module itself is new (~200 lines), plus entity extraction (~20 lines), one small event type (~10 lines), and the two LLM prompt templates. No new `AgentMemory` methods, no new hook infrastructure.
 
@@ -28,7 +29,7 @@ Consolidation (dreaming) is the largest measured gap in Deverino's memory layer.
 
 ## 2. What Dreaming Does
 
-Dreaming is an **offline, asynchronous** consolidation pass run in the `before_run` agent hook (same hook as the context-map distiller). It:
+Dreaming is an **offline, asynchronous** consolidation pass run after each turn in `SessionCoordinator.run_turn`, immediately after the context-map refresh (§5.7). It:
 
 1. **Selects seeds** — unconsolidated memory add records within a configurable lookback window
 2. **Builds entity-centered clusters** — retrieves active memories sharing entity mentions
@@ -47,7 +48,7 @@ Every component in this design was checked against the codebase with `semble_sea
 
 1. **No new method on `AgentMemory`.** `search(MemorySearchRequest(query="", limit=None))` returns all active records — no `list_active` needed.
 2. **One new event type: `DreamingCompleted`.** This mirrors the distiller's `ContextMapDistilled` event (§4.2) and makes consolidation observable in the log from day one. Dreaming reuses `MemoryRecorded` (for consolidated records) and `MemorySuperseded` (for archiving) for the actual mutations. If typed relation edges are needed later, add a `MemoryRelation` event then.
-3. **No new hook infrastructure.** The `before_run` hook in `agent.py:256-261` already runs `context_map.refresh()` before each turn. Dreaming attaches in the same hook.
+3. **No new lifecycle infrastructure.** `SessionCoordinator.run_turn` already runs `context_map.refresh()` after each turn. Dreaming attaches at the same point.
 4. **No new projection.** Dreaming is a consumer and producer of events, not a projection. It reads `AgentMemory` (already folded) and writes new events through the bus.
 5. **Reuse the offset high-water mark.** `ContextMap.processed_through_offset` tracks which log events have been distilled. Dreaming uses the same pattern, stored on the consolidator object, not on `MemoryRecord`.
 6. **Reuse `_overlap()` for entity matching.** `agent_memory.py:268-273` computes word overlap between query and content. The entity overlap check is conceptually the same: intersect entity sets, return Jaccard or binary overlap.
@@ -59,14 +60,14 @@ Every component in this design was checked against the codebase with `semble_sea
 ### 4.1 Position
 
 ```text
-before_run hook (agent.py:256-261)         ← existing
+SessionCoordinator.run_turn (session.py)   ← existing
   ├── context_map.refresh()                ← existing
-  └── consolidator.consolidate()           ← NEW, same hook
+  └── consolidator.consolidate()           ← NEW, same post-turn stage
         ├── reads AgentMemory (existing)
         ├── reads records via search() (existing)
         ├── LLM detect → LLM plan entity clusters
         ├── writes via write()/supersede() (existing)
-        └── tracks progress via offset (pattern: ContextMap)
+        └── publishes DreamingCompleted, marks the log through it
 ```
 
 The consolidator is **not** a projection. It does not derive state from events. It reads the already-materialized `AgentMemory` read model, runs LLM calls against entity clusters, and publishes new events through the same `AgentMemory.write()` and `AgentMemory.supersede()` paths that skills use.
@@ -82,7 +83,7 @@ The consolidator is **not** a projection. It does not derive state from events. 
 | `_overlap()` | `agent_memory.py:268` | Adapted for entity-set overlap scoring |
 | `ContextMap.processed_through_offset` | `context_map.py:77` | Same pattern — offset-based dedup of processed records |
 | `ContextMap.refresh()` | `context_map.py:124` | Same call pattern — async, fail-open, independent limits |
-| `before_run` hook | `agent.py:256-261` | Existing attachment point; dreaming adds a second async call |
+| Post-turn derived stage | `session.py:283-311` | Existing attachment point; dreaming adds a second async call |
 | `UsageLimits` | `pydantic_ai.usage` | Same independent-limits pattern as distiller |
 | `DistilledBatch` output validator | `context_map.py:88-96` | Same pattern — output validates against evidence |
 
@@ -118,11 +119,17 @@ class DreamingConsolidator:
 
 **Why not a field on `MemoryRecord`?** Adding `consolidated: bool` to every record would require either a new event type or repurposing the existing `status` enum — neither is necessary. The offset approach is stateless in the record, survives replay (the consolidator starts at `-1` on restart and re-processes, which is idempotent), and matches the distiller pattern exactly.
 
+**Where the mark lands (correction):** the pass marks the log through the offset of the
+`DreamingCompleted` event it publishes, not through the last pending `MemoryRecorded` it
+read. A merge publishes its own `MemoryRecorded` *during* the pass, so a mark taken from
+the pending set would sit below consolidation's own output and feed it back as a seed on
+the next turn — LLM calls spent every turn to rediscover nothing.
+
 **Why re-processing is safe:** Dreaming's mutations are applied through the event log. If the consolidator processes the same cluster twice:
 1. First pass: archives M2, writes consolidated M3
 2. Second pass: cluster contains M1 (still active), M2 (already archived — excluded by `status == "active"`), M3 (active — no conflict) → no issues detected → no actions
 
-The only cost is unnecessary LLM calls. In practice the `before_run` hook runs once per turn, so re-processing only happens on restart, which is a cold-start event.
+The only cost is unnecessary LLM calls. In practice the pass runs once per turn, so re-processing only happens on restart, which is a cold-start event.
 
 ### 5.2 Entity Extraction
 
@@ -217,7 +224,20 @@ def _detection_prompt(self, cluster: list[MemoryRecord]) -> str:
     )
 ```
 
-**Matches distiller pattern:** The distiller uses `DistilledBatch` as structured output, `_DistillerDeps` to carry evidence constraints, and `@output_validator` to enforce source-event-id citations. Dreaming uses the same pattern: a Pydantic output model, a deps object for constraints, and `UsageLimits(request_limit=2)` per cluster.
+**Matches distiller pattern:** The distiller uses `DistilledBatch` as structured output, `_DistillerDeps` to carry evidence constraints, and `@output_validator` to enforce source-event-id citations. Dreaming uses the same pattern: a Pydantic output model and a deps object carrying the cluster's memory ids.
+
+**Both stages are confined to their cluster (added in implementation).** Each output
+validator rejects an `affected_memory_ids` entry the stage was not shown, exactly as the
+distiller rejects evidence outside the selected batch. Without it, one hallucinated UUID in
+a plan archives an unrelated memory — `_apply_actions()` repeats the check so a
+retry-exhausted plan cannot reach a foreign record either. The planner's validator also
+rejects `consolidated_content` over `AgentMemory.max_record_chars`, turning a hard
+`ValueError` from `write()` into a `ModelRetry` the model can act on.
+
+**The budget is per pass, not per call (added in implementation).** One `RunUsage` is
+shared by every stage of every cluster, so `UsageLimits(request_limit=4)` really does cap
+the pass; the first `UsageLimitExceeded` ends the pass and the remaining clusters wait for
+the next turn.
 
 **Key difference:** The detection pass does NOT apply temporal reasoning — it only identifies *that* a relationship exists. Temporal ordering is the planner's responsibility. This keeps detection model-agnostic (any model that can classify relationships works) while allowing the planner to apply different rules (newest-wins, stable-key-wins, user-correction-wins).
 
@@ -286,47 +306,45 @@ async def _apply_actions(self, actions: list[ConsolidationAction]) -> None:
 
 **What `supersede()` does:** Publishes `MemorySuperseded` via the bus. The `AgentMemory.apply()` projection folds it — `status` becomes `"obsolete"`, `superseded_by` points to the consolidated record. The old record stays in the log, replayable forever.
 
-### 5.7 Async Trigger
+### 5.7 Trigger
 
-Attaches in the existing `before_run` hook alongside the context-map distiller (`agent.py:256-261`):
+Attaches in `SessionCoordinator.run_turn` (`session.py:296-311`), directly after the
+context-map refresh:
 
 ```python
-def _agent_hooks(deps: Deps) -> Hooks:
-    hooks = Hooks()
-
-    @hooks.on.before_run
-    async def refresh(ctx: RunContext[Deps]) -> None:
-        # Existing distiller — unchanged
-        try:
-            await ctx.deps.context_map.refresh(ctx.model, _session_id(ctx))
-        except Exception:
-            _log.exception("context map refresh failed; using the last good map")
-
-        # NEW: dreaming consolidation — same fail-open pattern
-        if ctx.deps.consolidator is not None:
-            try:
-                limits = UsageLimits(request_limit=4)  # 2 per cluster, 2 clusters max
-                report = await ctx.deps.consolidator.consolidate(
-                    model=ctx.model,
-                    session_id=_session_id(ctx),
-                    usage_limits=limits,
-                )
-                if report.actions_taken:
-                    _log.info("dreaming: %s", report.summary())
-                # Publish DreamingCompleted event — observable, replayable, analogous to ContextMapDistilled
-                await ctx.deps.bus.publish(
-                    DreamingCompleted(
-                        session_id=_session_id(ctx),
-                        records_scanned=report.records_scanned,
-                        clusters_processed=report.clusters_processed,
-                        actions_taken=len(report.actions_taken),
-                    )
-                )
-            except Exception:
-                _log.exception("dreaming consolidation failed; continuing without it")
+# Dreaming consolidation — same fail-open pattern.
+if self._deps.consolidator is not None and run_model is not None:
+    yield DerivedRefreshStarted("dreaming")
+    try:
+        report = await self._deps.consolidator.consolidate(
+            model=run_model,
+            session_id=self._session_id,
+            usage_limits=UsageLimits(request_limit=MAX_LLM_REQUESTS_PER_PASS),
+        )
+        if report.actions_taken:
+            _log.info("dreaming: %s", report.summary())
+    except Exception as error:  # noqa: BLE001 — a failed pass never discards a turn
+        _log.exception("dreaming consolidation failed; continuing without it")
+        yield DerivedRefreshFailed("dreaming", type(error).__name__)
+    else:
+        yield DerivedRefreshFinished("dreaming")
 ```
 
-**Reused:** `before_run` hook, `_session_id()`, fail-open try/except, `UsageLimits`, `_log.exception`.
+**Corrected from this proposal.** The original text attached dreaming to `agent.py`'s
+`before_run` hook. Post-turn derived work moved to the session coordinator
+(`docs/20260821-session-coordinator-design.md`), and `session.py`'s module docstring
+records that replay and context-map refresh left `build_agent` with it. Two consequences:
+
+* Consolidation runs **after** the turn, not before it. Memories written during a turn are
+  consolidated at the end of that same turn instead of at the start of the next one.
+* `DreamingCompleted` is published inside `consolidate()`, not at the call site, so the
+  offset the bus assigns it can serve as the high-water mark (§5.1).
+
+The coordinator's `DerivedRefresh*` events carry `Literal["context_map", "dreaming"]`; the
+TUI renders the new stage with no change.
+
+**Reused:** the coordinator's post-turn stage, `_session_id`, fail-open try/except,
+`UsageLimits`, `_log.exception`.
 
 ### 5.8 ConsolidationReport
 
@@ -362,15 +380,23 @@ class ConsolidationReport:
 
 ## 6. Changes to Existing Code
 
-### 6.1 New file: `src/deverino_v2/consolidation.py`
+### 6.1 New file: `src/corvid_harness/consolidation.py`
 
-~200 lines. Contains:
+~420 lines. One flat module, matching `context_map.py` — the repo's other two-stage-LLM
+derived component. Contains:
 - `extract_entities()` — regex-based entity extraction (reusable by other components)
 - `_entity_overlap()` — entity-set intersection check (adapted from `_overlap()`)
-- `DetectedIssue`, `ConsolidationAction`, `ConsolidationReport` — output schemas
-- `DreamingConsolidator` class — orchestrator with `consolidate()`, `_pending_records()`, `_build_clusters()`, `_detect_issues()`, `_plan_actions()`, `_apply_actions()`
+- `DetectedIssue`, `DetectionResult`, `ConsolidationAction`, `PlanningResult` — Pydantic LLM
+  output schemas; `ConsolidationReport` — frozen dataclass
+- `DreamingConsolidator` class — orchestrator with `consolidate()`, `_build_clusters()`,
+  `_detect_issues()`, `_plan_actions()`, `_apply_actions()`
 
-### 6.2 New event: `DreamingCompleted` in `src/deverino_v2/events/base.py`
+**Model placement (correction).** Spec 01 proposed frozen dataclasses for all three types.
+The detection and planning types are LLM structured output — validated and serialized at a
+boundary — so they are Pydantic, per the repo's split. `ConsolidationReport` never crosses a
+serialization boundary and stays a frozen slotted dataclass.
+
+### 6.2 New event: `DreamingCompleted` in `src/corvid_harness/events/base.py`
 
 ~10 lines. Mirrors `ContextMapDistilled`:
 
@@ -385,7 +411,7 @@ class DreamingCompleted(BaseEvent):
 
 Registered in `events/__init__.py` and `events/base.py`'s `__all__` list. No projection consumes this event yet — it exists for observability and future consumers.
 
-### 6.3 Changes to `src/deverino_v2/deps.py`
+### 6.3 Changes to `src/corvid_harness/deps.py`
 
 Add the consolidator to `Deps`:
 
@@ -393,8 +419,11 @@ Add the consolidator to `Deps`:
 @dataclass(frozen=True, slots=True)
 class Deps:
     # ... existing fields ...
-    consolidator: DreamingConsolidator | None = None
+    consolidator: DreamingConsolidator
 ```
+
+The proposal made the field optional; nothing ever sets it to `None`, so it is required
+like every other projection and `run_turn` needs no guard.
 
 `make_deps()` creates it:
 
@@ -411,11 +440,12 @@ def make_deps(workspace: Path) -> Deps:
     )
 ```
 
-### 6.4 Changes to `src/deverino_v2/agent.py`
+### 6.4 Changes to `src/corvid_harness/session.py`
 
-Two changes:
-1. Import `DreamingConsolidator` and `UsageLimits` (or confirm they're already available)
-2. Add the dreaming call in `_agent_hooks().refresh` after the context-map refresh (see §5.7)
+Three changes (`agent.py` is untouched):
+1. Import `MAX_LLM_REQUESTS_PER_PASS` from `consolidation`
+2. Add the dreaming call after the context-map refresh in `run_turn` (see §5.7)
+3. Widen `DerivedRefreshStarted/Finished/Failed.name` to `Literal["context_map", "dreaming"]`
 
 ### 6.5 No changes to these files (reuse confirmed)
 
@@ -423,8 +453,20 @@ Two changes:
 |---|---|
 | `blackboard/agent_memory.py` | `search()` returns all active records with empty query; `write()`/`supersede()` handle all mutation |
 | `blackboard/permissions.py` | Dreaming is a harness component, not a skill — no permission gate needed |
-| `__init__.py` | The `before_run` hook in `agent.py` handles all pre-turn work |
+| `agent.py` / `__init__.py` | The coordinator owns post-turn derived work |
 | `config.py` | Settings are added with the feature; no new settings in Phase 1 (hardcoded constants are fine) |
+
+### 6.6 Superseded specs
+
+`20260815-dreaming-consolidation-spec-01-dataclasses.md` and
+`-spec-02-entity-extraction.md` describe a `consolidation/` package (`models.py`,
+`extraction.py`) with a test file each. Superseded: the whole component is one
+`consolidation.py` with one test module, matching `context_map.py`. The types and functions
+those specs define are otherwise implemented as written, except for the model placement
+noted in §6.1 and the entity regex, whose inner character class is `[a-zA-Z]` rather than
+`[a-z]` so an internal capital does not split a mention ("The Fairly OddParents" is one
+entity, as spec 02's own first test requires).
+`-spec-03-dreaming-completed-event.md` is implemented as written.
 
 ---
 
@@ -452,6 +494,12 @@ Two changes:
 5. **Replay** — write conflicting records, run consolidation, restart with a fresh `AgentMemory` over the same log, verify the post-consolidation state is identical
 
 ### 7.3 Test Pattern (no live provider required)
+
+As built, `tests/test_consolidation.py` constructs the store, bus, blackboard, and
+consolidator directly (no fixtures) and hands `FunctionModel` a handler that dispatches on
+the stage marker in the prompt. `TextPart`-carried JSON drives the structured `output_type`
+under `FunctionModel`, as in `tests/test_context_map.py`. The sketch below is the original
+proposal; the shipped tests follow it.
 
 ```python
 async def test_dreaming_resolves_simple_conflict():
@@ -510,7 +558,7 @@ Move to `Settings` when tuning shows that different workspaces need different va
 |---|---|---|
 | Entity extraction false positives | Unrelated records grouped, triggering spurious LLM calls | Detection LLM validates each cluster before acting; cost bounded by `MAX_CLUSTER_SIZE` |
 | LLM hallucinates conflicts | Legitimate records archived incorrectly | Conservative planner: when uncertain → no-op. Temporal rule (newer wins) is deterministic. |
-| Budget exhaustion mid-pass | Some clusters skipped | Fail-open per cluster; next `before_run` hook will process remaining unconsolidated records |
+| Budget exhaustion mid-pass | Some clusters skipped | One shared `RunUsage` caps the pass; the pass stops on `UsageLimitExceeded` and the next turn processes the remaining records |
 | User wanted the archived record | Wrong record archived, | Archival is reversible: the old record exists in the log. A "restore" skill can re-activate it by writing a new `MemoryRecorded` with the old content. |
 | Timestamps not comparable across sessions | Events from different sessions have non-comparable `created_at` | Consolidation only clusters records within `workspace` scope. Cross-session consolidation is out of scope for Phase 1. |
 | Consolidated records lack provenance | Reader can't tell which sources a merged record came from | `MemorySuperseded.superseded_by` on each source record points to the new record. Future: add typed relation events. |
@@ -537,12 +585,15 @@ Move to `Settings` when tuning shows that different workspaces need different va
 
 ## 11. Definition of Done
 
-1. `src/deverino_v2/consolidation.py` exists with `DreamingConsolidator`, `extract_entities()`, `_entity_overlap()`, and the two LLM prompt templates
-2. `DreamingCompleted` event is registered in `src/deverino_v2/events/base.py` and exported from `events/__init__.py`
+1. `src/corvid_harness/consolidation.py` exists with `DreamingConsolidator`, `extract_entities()`, `_entity_overlap()`, and the two LLM prompt templates
+2. `DreamingCompleted` event is registered in `src/corvid_harness/events/base.py` and exported from `events/__init__.py`
 3. All mutations reuse `AgentMemory.write()` and `AgentMemory.supersede()` — no other new event types
-4. The consolidator runs in the `before_run` hook (`agent.py`) alongside the context-map distiller
+4. The consolidator runs in `SessionCoordinator.run_turn` alongside the context-map refresh
 5. All tests pass with a `FunctionModel` — no live provider required
 6. A failed cluster does not abort the pass; a failed pass does not abort the primary turn
 7. Running consolidation twice with no new records produces zero new actions (idempotent)
-8. SQL replay after consolidation reproduces identical `AgentMemory` state to in-memory replay
-9. Full suite, ruff, and pyrefly pass (known Vespa test failure reported)
+8. Replay after consolidation reproduces identical `AgentMemory` state. Verified in-memory
+   (`test_replay_reproduces_the_post_consolidation_state`); the SQL variant is not covered,
+   since it needs a live Postgres and exercises the same projection contract
+9. Full suite, ruff, and `ty check src` pass (548 passed, 5 skipped; no new lint or type
+   findings)

@@ -1,6 +1,6 @@
 # Architecture Diagrams Design Document
 
-**Audience:** Solo developer (Deverino harness)  
+**Audience:** Solo developer (Corvid Harness harness)  
 **Tooling:** Mermaid (text-based, version-control friendly)  
 **Purpose:** Provide clear, maintainable visual references for harness architecture, data flow, and runtime behavior.
 
@@ -8,7 +8,7 @@
 
 ## 1. Overview
 
-This document defines how to create, maintain, and evolve architecture diagrams for the Deverino harness. Diagrams are:
+This document defines how to create, maintain, and evolve architecture diagrams for the Corvid Harness harness. Diagrams are:
 - **Embedded in Markdown** — live in the codebase, versioned with code.
 - **Text-based** — Mermaid syntax, no external files or tools needed.
 - **Minimal but precise** — show structure and relationships; hide implementation detail.

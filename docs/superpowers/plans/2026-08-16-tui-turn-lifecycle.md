@@ -4,7 +4,7 @@
 
 **Goal:** Keep the Textual transcript scrollable during an agent turn and add safe user cancellation without changing completed-turn conversation semantics.
 
-**Architecture:** `TurnRunner` in `tui_turn.py` owns Pydantic AI iteration and translates framework events into a small typed event stream. `DeverinoTUI` remains the Textual adapter, runs the runner in an async worker, owns the explicit visible turn state, and renders turn events with the established markdown pacing and transcript policy.
+**Architecture:** `TurnRunner` in `tui_turn.py` owns Pydantic AI iteration and translates framework events into a small typed event stream. `CorvidHarnessTUI` remains the Textual adapter, runs the runner in an async worker, owns the explicit visible turn state, and renders turn events with the established markdown pacing and transcript policy.
 
 **Tech Stack:** Python 3.14, Pydantic AI 2.27, pydantic-ai-harness, Textual 8.2.8, pytest, pytest-asyncio, Ruff, ty.
 
@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Preserve `deverino-tui` and the `deverino_v2.tui` import path.
+- Preserve `corvid-harness-tui` and the `corvid_harness.tui` import path.
 - Keep the sole agent construction path in `build_agent()` and pass the existing `Agent[Deps, str]` and `Deps` into the TUI turn runner.
 - Retain `Agent.iter()` because the TUI needs Pydantic AI node and stream events.
 - Import cancellation primitives as `from pydantic_ai import CancellationToken, RunCancelled`.
@@ -31,21 +31,21 @@
 
 | File | Responsibility |
 |---|---|
-| `src/deverino_v2/tui_turn.py` | Framework-free `TurnRunner`, typed turn events, Pydantic AI node traversal, expected terminal outcomes. |
-| `src/deverino_v2/tui.py` | Textual widgets, worker lifecycle, visible turn state, cancellation controls, and turn-event rendering. |
+| `src/corvid_harness/tui_turn.py` | Framework-free `TurnRunner`, typed turn events, Pydantic AI node traversal, expected terminal outcomes. |
+| `src/corvid_harness/tui.py` | Textual widgets, worker lifecycle, visible turn state, cancellation controls, and turn-event rendering. |
 | `tests/test_tui_turn.py` | `TurnRunner` contract tests driven by `FunctionModel`; no Textual test app. |
 | `tests/test_tui.py` | Public Textual interaction tests, including active-stream scrolling and cancellation. |
 
 ## Task 1: Add the framework-free turn runner
 
 **Files:**
-- Create: `src/deverino_v2/tui_turn.py`
+- Create: `src/corvid_harness/tui_turn.py`
 - Create: `tests/test_tui_turn.py`
 
 **Interfaces:**
 - Consumes: `Agent[Deps, str]`, `Deps`, `UsageLimits`, selected `Model | None`, prior `Sequence[ModelMessage]`, and `CancellationToken`.
 - Produces: `TurnRunner.run` as `AsyncIterator[TurnEvent]`.
-- Later task dependency: `DeverinoTUI` consumes every concrete `TurnEvent` through a single renderer method.
+- Later task dependency: `CorvidHarnessTUI` consumes every concrete `TurnEvent` through a single renderer method.
 
 - [ ] **Step 1: Write the failing completed-stream event test**
 
@@ -76,12 +76,12 @@ async def test_runner_emits_text_and_completed_history(tmp_path: Path) -> None:
 
 Run: `uv run pytest tests/test_tui_turn.py::test_runner_emits_text_and_completed_history -q`
 
-Expected: FAIL because `deverino_v2.tui_turn` does not exist.
+Expected: FAIL because `corvid_harness.tui_turn` does not exist.
 
 - [ ] **Step 2: Define the event vocabulary and public runner interface**
 
 ```python
-# src/deverino_v2/tui_turn.py
+# src/corvid_harness/tui_turn.py
 from __future__ import annotations
 
 from collections.abc import AsyncIterator, Sequence
@@ -215,25 +215,25 @@ Expected: PASS.
 Run:
 
 ```bash
-uv run ruff check src/deverino_v2/tui_turn.py tests/test_tui_turn.py
-uv run ty check src/deverino_v2/tui_turn.py
+uv run ruff check src/corvid_harness/tui_turn.py tests/test_tui_turn.py
+uv run ty check src/corvid_harness/tui_turn.py
 ```
 
 Expected: both commands exit 0.
 
 ```bash
-git add src/deverino_v2/tui_turn.py tests/test_tui_turn.py
+git add src/corvid_harness/tui_turn.py tests/test_tui_turn.py
 git commit -m "Extract TUI turn runner"
 ```
 
 ## Task 2: Move the TUI onto a worker-backed turn lifecycle
 
 **Files:**
-- Modify: `src/deverino_v2/tui.py:53-108,160-507`
+- Modify: `src/corvid_harness/tui.py:53-108,160-507`
 - Modify: `tests/test_tui.py:82-324,424-633`
 
 **Interfaces:**
-- Consumes: `TurnRunner` and all `TurnEvent` types from `deverino_v2.tui_turn`.
+- Consumes: `TurnRunner` and all `TurnEvent` types from `corvid_harness.tui_turn`.
 - Produces: responsive public submission and cancellation behavior with one active turn.
 - Later task dependency: public Textual tests drive `Ctrl+Enter`, Escape, and the cancel button instead of `_execute()`.
 
@@ -428,14 +428,14 @@ Run:
 
 ```bash
 uv run pytest tests/test_tui_turn.py tests/test_tui.py -q
-uv run ruff check src/deverino_v2/tui.py src/deverino_v2/tui_turn.py tests/test_tui.py tests/test_tui_turn.py
-uv run ty check src/deverino_v2/tui.py src/deverino_v2/tui_turn.py
+uv run ruff check src/corvid_harness/tui.py src/corvid_harness/tui_turn.py tests/test_tui.py tests/test_tui_turn.py
+uv run ty check src/corvid_harness/tui.py src/corvid_harness/tui_turn.py
 ```
 
 Expected: all commands exit 0.
 
 ```bash
-git add src/deverino_v2/tui.py src/deverino_v2/tui_turn.py tests/test_tui.py tests/test_tui_turn.py
+git add src/corvid_harness/tui.py src/corvid_harness/tui_turn.py tests/test_tui.py tests/test_tui_turn.py
 git commit -m "Keep TUI responsive during agent turns"
 ```
 
@@ -466,7 +466,7 @@ Expected: all commands exit 0. If an unrelated baseline failure occurs, record i
 Start:
 
 ```bash
-uv run deverino-tui
+uv run corvid-harness-tui
 ```
 
 Use a prompt that produces a streamed multi-paragraph response. While output is arriving:

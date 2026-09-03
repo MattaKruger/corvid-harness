@@ -14,11 +14,11 @@ from pydantic_ai.messages import ModelRequest, SystemPromptPart, ToolCallPart, U
 from pydantic_ai.models.function import FunctionModel
 from pydantic_ai.usage import UsageLimits
 
-from deverino_v2 import context_map as context_map_module
-from deverino_v2.agent import build_agent
-from deverino_v2.context_map import ContextMap
-from deverino_v2.deps import make_deps
-from deverino_v2.events import (
+from corvid_harness import context_map as context_map_module
+from corvid_harness.agent import build_agent
+from corvid_harness.context_map import ContextMap
+from corvid_harness.deps import make_deps
+from corvid_harness.events import (
     AssistantResponded,
     ContextMapDistilled,
     ContextObservation,
@@ -31,7 +31,7 @@ from deverino_v2.events import (
     ToolCalled,
     ToolReturned,
 )
-from deverino_v2.session import DerivedRefreshFailed, SessionCoordinator, TurnCompleted
+from corvid_harness.session import DerivedRefreshFailed, SessionCoordinator, TurnCompleted
 
 
 async def _collect(stream) -> list[object]:
@@ -624,7 +624,7 @@ def _captured_maps(messages) -> list[str]:
         for part in getattr(message, "parts", [])
         if isinstance(part, UserPromptPart)
         for content in ([part.content] if isinstance(part.content, str) else part.content)
-        if isinstance(content, TextContent) and content.metadata == "deverino_v2.context_map"
+        if isinstance(content, TextContent) and content.metadata == "corvid_harness.context_map"
     ]
 
 
@@ -732,7 +732,7 @@ def test_runtime_injects_one_delimited_user_context_map_without_source_ids(tmp_p
         for part in getattr(message, "parts", [])
         if isinstance(part, UserPromptPart)
         for content in ([part.content] if isinstance(part.content, str) else part.content)
-        if isinstance(content, TextContent) and content.metadata == "deverino_v2.context_map"
+        if isinstance(content, TextContent) and content.metadata == "corvid_harness.context_map"
     ]
     assert [content.content for content in marked] == [deps.context_map.render()]
     assert marked[0].content.startswith("<context-map>\n")
@@ -770,7 +770,7 @@ def test_runtime_replaces_context_map_across_turns(tmp_path):
                 for part in getattr(message, "parts", [])
                 if isinstance(part, UserPromptPart)
                 for content in ([part.content] if isinstance(part.content, str) else part.content)
-                if isinstance(content, TextContent) and content.metadata == "deverino_v2.context_map"
+                if isinstance(content, TextContent) and content.metadata == "corvid_harness.context_map"
             )
         )
         return ModelResponse(parts=[TextPart(content="ok")])
@@ -786,7 +786,7 @@ def test_runtime_replaces_context_map_across_turns(tmp_path):
 def test_runtime_strips_marked_sequence_content_without_touching_other_content(tmp_path):
     """Merged user parts must lose only the previous context-map TextContent item."""
     deps = make_deps(tmp_path)
-    stale = TextContent("<context-map>stale</context-map>", metadata="deverino_v2.context_map")
+    stale = TextContent("<context-map>stale</context-map>", metadata="corvid_harness.context_map")
     retained = TextContent("retain", metadata="other")
     history = [
         ModelRequest(parts=[UserPromptPart(content=["earlier user text", stale, retained])]),
@@ -813,7 +813,7 @@ def test_runtime_strips_marked_sequence_content_without_touching_other_content(t
     assert retained in user_content
     assert "earlier user text" in user_content
     assert not any(
-        isinstance(content, TextContent) and content.metadata == "deverino_v2.context_map" for content in user_content
+        isinstance(content, TextContent) and content.metadata == "corvid_harness.context_map" for content in user_content
     )
 
 
@@ -843,7 +843,7 @@ def test_runtime_replaces_context_map_between_model_requests(tmp_path):
                 for part in getattr(message, "parts", [])
                 if isinstance(part, UserPromptPart)
                 for content in ([part.content] if isinstance(part.content, str) else part.content)
-                if isinstance(content, TextContent) and content.metadata == "deverino_v2.context_map"
+                if isinstance(content, TextContent) and content.metadata == "corvid_harness.context_map"
             )
         )
         if len(marker_counts) == 1:
@@ -877,7 +877,7 @@ def test_runtime_anchors_the_context_map_to_the_user_turn(tmp_path):
 
     def has_map(message: ModelRequest) -> bool:
         return any(
-            isinstance(content, TextContent) and content.metadata == "deverino_v2.context_map"
+            isinstance(content, TextContent) and content.metadata == "corvid_harness.context_map"
             for part in message.parts
             if isinstance(part, UserPromptPart) and not isinstance(part.content, str)
             for content in part.content
@@ -932,7 +932,7 @@ def test_runtime_refresh_failure_uses_the_last_good_map(tmp_path):
             for part in getattr(message, "parts", [])
             if isinstance(part, UserPromptPart)
             for content in ([part.content] if isinstance(part.content, str) else part.content)
-            if isinstance(content, TextContent) and content.metadata == "deverino_v2.context_map"
+            if isinstance(content, TextContent) and content.metadata == "corvid_harness.context_map"
         )
         return ModelResponse(parts=[TextPart(content="ok")])
 
@@ -944,7 +944,7 @@ def test_runtime_refresh_failure_uses_the_last_good_map(tmp_path):
     completed = events[-1]
     assert isinstance(completed, TurnCompleted)
     assert completed.output == "ok"
-    assert isinstance(events[-2], DerivedRefreshFailed)
+    assert any(isinstance(event, DerivedRefreshFailed) for event in events)
     assert primary_maps == [deps.context_map.render()]
     assert deps.context_map.processed_through_offset == 0
 
@@ -1317,13 +1317,13 @@ async def test_refresh_logs_the_published_context_map_summary(caplog):
             ]
         )
 
-    with caplog.at_level(logging.INFO, logger="deverino_v2.context_map"):
+    with caplog.at_level(logging.INFO, logger="corvid_harness.context_map"):
         await context_map.refresh(FunctionModel(model), "s")
 
     messages = [
         record.getMessage()
         for record in caplog.records
-        if record.name == "deverino_v2.context_map" and record.getMessage().startswith("context map refresh succeeded")
+        if record.name == "corvid_harness.context_map" and record.getMessage().startswith("context map refresh succeeded")
     ]
     assert len(messages) == 1
     assert "offsets=0-0" in messages[0]
@@ -1428,7 +1428,7 @@ async def test_projection_advances_on_valid_empty_batches():
 
 
 async def test_projection_ignores_non_distilled_events_and_source_ids_are_not_rendered():
-    from deverino_v2.events import SessionStarted
+    from corvid_harness.events import SessionStarted
 
     projection = ContextMap()
     source_id = uuid.uuid4()
@@ -1474,7 +1474,7 @@ async def test_projection_replay_reconstructs_identically():
 
 
 def test_context_map_token_budget_is_positive_and_defaults_to_1024(monkeypatch):
-    from deverino_v2.config import Settings
+    from corvid_harness.config import Settings
 
     monkeypatch.delenv("CONTEXT_MAP_TOKEN_BUDGET", raising=False)
     assert Settings(_env_file=None).context_map_token_budget == 1024

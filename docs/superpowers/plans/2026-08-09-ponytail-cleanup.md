@@ -10,7 +10,7 @@
 
 ## Global Constraints
 
-- Preserve the public CLI commands `deverino-v2` and `deverino-tui`.
+- Preserve the public CLI commands `corvid-harness` and `corvid-harness-tui`.
 - Preserve PostgreSQL production storage and SQLite storage-contract testing.
 - Preserve `EventBus.replay()` as the only startup replay path.
 - Preserve event types, SQL schema, database-owned offset allocation, blackboard memory/state semantics, skill permissions, and progressive capability loading.
@@ -27,32 +27,32 @@
 
 ### Delete
 
-- `src/deverino_v2/blackboard/protocols.py` — unused structural interfaces.
-- `src/deverino_v2/blackboard/session.py` — session projection with no production reader.
+- `src/corvid_harness/blackboard/protocols.py` — unused structural interfaces.
+- `src/corvid_harness/blackboard/session.py` — session projection with no production reader.
 
 ### Modify
 
-- `src/deverino_v2/blackboard/__init__.py` — export only concrete, used blackboard types.
-- `src/deverino_v2/blackboard/facade.py` — own only memory and state projections.
-- `src/deverino_v2/blackboard/memory.py` — remove replay-era alias, offset, and rebuild API.
-- `src/deverino_v2/blackboard/permissions.py` — remove the unused session repository grant.
-- `src/deverino_v2/blackboard/state.py` — use `dataclasses.replace()` for immutable updates.
-- `src/deverino_v2/blackboard/state_repo.py` — remove replay-era offset/rebuild API and use `StatePayload()` directly.
-- `src/deverino_v2/control/pause.py` — keep only live event application state.
-- `src/deverino_v2/events/projections.py` — remove the duplicate direct-store rebuild method.
-- `src/deverino_v2/storage/event_store.py` — remove the obsolete protocol reference.
-- `src/deverino_v2/skills/context.py` — remove `SkillResult` and `SkillStatus`.
-- `src/deverino_v2/skills/manifest.py` — stop storing inert version metadata.
-- `src/deverino_v2/skills/personas.py` — stop storing inert version metadata.
-- `src/deverino_v2/skills/registry.py` — remove the fake async discovery façade and `SkillResult` adapter.
-- `src/deverino_v2/skills/capability.py` — inline two one-line `Tool` factories.
-- `src/deverino_v2/skills/system_skills/delegate_task/SKILL.md` — describe the direct return contract.
-- `src/deverino_v2/skills/system_skills/delegate_task/skill.py` — return its JSON string directly.
-- `src/deverino_v2/skills/__init__.py` — remove deleted exports and stale API prose.
-- `src/deverino_v2/deps.py` — inline one-use composition helpers.
-- `src/deverino_v2/log.py` — keep one crash-logging path.
-- `src/deverino_v2/__init__.py` — stop installing the duplicate exception hook.
-- `src/deverino_v2/tui.py` — remove the duplicate exception hook and unused `tui()` wrapper.
+- `src/corvid_harness/blackboard/__init__.py` — export only concrete, used blackboard types.
+- `src/corvid_harness/blackboard/facade.py` — own only memory and state projections.
+- `src/corvid_harness/blackboard/memory.py` — remove replay-era alias, offset, and rebuild API.
+- `src/corvid_harness/blackboard/permissions.py` — remove the unused session repository grant.
+- `src/corvid_harness/blackboard/state.py` — use `dataclasses.replace()` for immutable updates.
+- `src/corvid_harness/blackboard/state_repo.py` — remove replay-era offset/rebuild API and use `StatePayload()` directly.
+- `src/corvid_harness/control/pause.py` — keep only live event application state.
+- `src/corvid_harness/events/projections.py` — remove the duplicate direct-store rebuild method.
+- `src/corvid_harness/storage/event_store.py` — remove the obsolete protocol reference.
+- `src/corvid_harness/skills/context.py` — remove `SkillResult` and `SkillStatus`.
+- `src/corvid_harness/skills/manifest.py` — stop storing inert version metadata.
+- `src/corvid_harness/skills/personas.py` — stop storing inert version metadata.
+- `src/corvid_harness/skills/registry.py` — remove the fake async discovery façade and `SkillResult` adapter.
+- `src/corvid_harness/skills/capability.py` — inline two one-line `Tool` factories.
+- `src/corvid_harness/skills/system_skills/delegate_task/SKILL.md` — describe the direct return contract.
+- `src/corvid_harness/skills/system_skills/delegate_task/skill.py` — return its JSON string directly.
+- `src/corvid_harness/skills/__init__.py` — remove deleted exports and stale API prose.
+- `src/corvid_harness/deps.py` — inline one-use composition helpers.
+- `src/corvid_harness/log.py` — keep one crash-logging path.
+- `src/corvid_harness/__init__.py` — stop installing the duplicate exception hook.
+- `src/corvid_harness/tui.py` — remove the duplicate exception hook and unused `tui()` wrapper.
 - `tests/test_blackboard.py`, `tests/test_control.py`, `tests/test_events.py` — assert replay through `EventBus`, not per-projection rebuild APIs.
 - `tests/test_logging.py` — cover the retained logger only.
 - `tests/test_skills.py` — use the smaller skill contract and remove duplicate scenarios.
@@ -64,16 +64,16 @@
 
 **Files:**
 
-- Delete: `src/deverino_v2/blackboard/protocols.py`
-- Delete: `src/deverino_v2/blackboard/session.py`
-- Modify: `src/deverino_v2/blackboard/__init__.py`
-- Modify: `src/deverino_v2/blackboard/facade.py`
-- Modify: `src/deverino_v2/blackboard/memory.py`
-- Modify: `src/deverino_v2/blackboard/permissions.py`
-- Modify: `src/deverino_v2/blackboard/state_repo.py`
-- Modify: `src/deverino_v2/control/pause.py`
-- Modify: `src/deverino_v2/events/projections.py`
-- Modify: `src/deverino_v2/storage/event_store.py`
+- Delete: `src/corvid_harness/blackboard/protocols.py`
+- Delete: `src/corvid_harness/blackboard/session.py`
+- Modify: `src/corvid_harness/blackboard/__init__.py`
+- Modify: `src/corvid_harness/blackboard/facade.py`
+- Modify: `src/corvid_harness/blackboard/memory.py`
+- Modify: `src/corvid_harness/blackboard/permissions.py`
+- Modify: `src/corvid_harness/blackboard/state_repo.py`
+- Modify: `src/corvid_harness/control/pause.py`
+- Modify: `src/corvid_harness/events/projections.py`
+- Modify: `src/corvid_harness/storage/event_store.py`
 - Modify: `tests/test_blackboard.py`
 - Modify: `tests/test_control.py`
 - Modify: `tests/test_events.py`
@@ -184,7 +184,7 @@ Expected: tests PASS; `rg` returns no source or test matches.
 - [ ] **Step 8: Commit**
 
 ```bash
-git add src/deverino_v2/blackboard src/deverino_v2/control/pause.py src/deverino_v2/events/projections.py src/deverino_v2/storage/event_store.py tests/test_blackboard.py tests/test_control.py tests/test_events.py
+git add src/corvid_harness/blackboard src/corvid_harness/control/pause.py src/corvid_harness/events/projections.py src/corvid_harness/storage/event_store.py tests/test_blackboard.py tests/test_control.py tests/test_events.py
 git commit -m "Remove duplicate projection lifecycle"
 ```
 
@@ -194,8 +194,8 @@ git commit -m "Remove duplicate projection lifecycle"
 
 **Files:**
 
-- Modify: `src/deverino_v2/blackboard/state.py`
-- Modify: `src/deverino_v2/blackboard/state_repo.py`
+- Modify: `src/corvid_harness/blackboard/state.py`
+- Modify: `src/corvid_harness/blackboard/state_repo.py`
 - Modify: `tests/test_blackboard.py`
 
 **Interfaces:**
@@ -257,7 +257,7 @@ Run:
 
 ```bash
 uv run pytest tests/test_blackboard.py tests/test_prompts.py tests/test_storage.py -q
-uv run ruff check src/deverino_v2/blackboard/state.py src/deverino_v2/blackboard/state_repo.py tests/test_blackboard.py
+uv run ruff check src/corvid_harness/blackboard/state.py src/corvid_harness/blackboard/state_repo.py tests/test_blackboard.py
 rg -n 'StatePayload\.(empty|from_dict)|\.to_dict\(\)|_str_list|_str_dict' src tests
 ```
 
@@ -266,7 +266,7 @@ Expected: tests and Ruff PASS; `rg` returns no matches.
 - [ ] **Step 6: Commit**
 
 ```bash
-git add src/deverino_v2/blackboard/state.py src/deverino_v2/blackboard/state_repo.py tests/test_blackboard.py
+git add src/corvid_harness/blackboard/state.py src/corvid_harness/blackboard/state_repo.py tests/test_blackboard.py
 git commit -m "Simplify durable state updates"
 ```
 
@@ -276,11 +276,11 @@ git commit -m "Simplify durable state updates"
 
 **Files:**
 
-- Modify: `src/deverino_v2/skills/context.py`
-- Modify: `src/deverino_v2/skills/registry.py`
-- Modify: `src/deverino_v2/skills/__init__.py`
-- Modify: `src/deverino_v2/skills/system_skills/delegate_task/SKILL.md`
-- Modify: `src/deverino_v2/skills/system_skills/delegate_task/skill.py`
+- Modify: `src/corvid_harness/skills/context.py`
+- Modify: `src/corvid_harness/skills/registry.py`
+- Modify: `src/corvid_harness/skills/__init__.py`
+- Modify: `src/corvid_harness/skills/system_skills/delegate_task/SKILL.md`
+- Modify: `src/corvid_harness/skills/system_skills/delegate_task/skill.py`
 - Modify: `tests/test_skills.py`
 
 **Interfaces:**
@@ -352,7 +352,7 @@ Run:
 
 ```bash
 uv run pytest tests/test_skills.py tests/test_smoke.py -q
-uv run ruff check src/deverino_v2/skills tests/test_skills.py
+uv run ruff check src/corvid_harness/skills tests/test_skills.py
 rg -n 'SkillResult|SkillStatus|result\.(content|status|artifacts)' src tests
 ```
 
@@ -361,7 +361,7 @@ Expected: tests and Ruff PASS; `rg` returns no matches.
 - [ ] **Step 7: Commit**
 
 ```bash
-git add src/deverino_v2/skills tests/test_skills.py
+git add src/corvid_harness/skills tests/test_skills.py
 git commit -m "Return skill results directly"
 ```
 
@@ -371,10 +371,10 @@ git commit -m "Return skill results directly"
 
 **Files:**
 
-- Modify: `src/deverino_v2/skills/manifest.py`
-- Modify: `src/deverino_v2/skills/personas.py`
-- Modify: `src/deverino_v2/skills/registry.py`
-- Modify: `src/deverino_v2/skills/capability.py`
+- Modify: `src/corvid_harness/skills/manifest.py`
+- Modify: `src/corvid_harness/skills/personas.py`
+- Modify: `src/corvid_harness/skills/registry.py`
+- Modify: `src/corvid_harness/skills/capability.py`
 - Modify: `tests/test_skills.py`
 
 **Interfaces:**
@@ -429,7 +429,7 @@ Run:
 
 ```bash
 uv run pytest tests/test_skills.py -q
-uv run ruff check src/deverino_v2/skills tests/test_skills.py
+uv run ruff check src/corvid_harness/skills tests/test_skills.py
 rg -n 'discover_async|_read_skill_tool|_list_personas_tool|manifest\.version|version: str' src tests
 ```
 
@@ -438,7 +438,7 @@ Expected: tests and Ruff PASS; `rg` returns no implementation matches. YAML fixt
 - [ ] **Step 6: Commit**
 
 ```bash
-git add src/deverino_v2/skills tests/test_skills.py
+git add src/corvid_harness/skills tests/test_skills.py
 git commit -m "Trim skill registry compatibility seams"
 ```
 
@@ -448,10 +448,10 @@ git commit -m "Trim skill registry compatibility seams"
 
 **Files:**
 
-- Modify: `src/deverino_v2/deps.py`
-- Modify: `src/deverino_v2/log.py`
-- Modify: `src/deverino_v2/__init__.py`
-- Modify: `src/deverino_v2/tui.py`
+- Modify: `src/corvid_harness/deps.py`
+- Modify: `src/corvid_harness/log.py`
+- Modify: `src/corvid_harness/__init__.py`
+- Modify: `src/corvid_harness/tui.py`
 - Modify: `tests/test_logging.py`
 - Modify: `tests/test_smoke.py`
 - Modify: `tests/test_tui.py`
@@ -498,7 +498,7 @@ run_control = RunControl()
 skills = SkillRegistry(
     roots=[
         Path(__file__).parent / "skills" / "system_skills",
-        workspace / "deverino" / "skills",
+        workspace / "corvid-harness" / "skills",
     ]
 )
 skills.discover()
@@ -522,7 +522,7 @@ def tui(inputs: Iterable[str] | None = None) -> None:
     run_tui()
 ```
 
-Remove `Iterable` if no other use remains and remove `tui` from `__all__`. Keep `run_tui()` and the `deverino-tui` entry point unchanged.
+Remove `Iterable` if no other use remains and remove `tui` from `__all__`. Keep `run_tui()` and the `corvid-harness-tui` entry point unchanged.
 
 - [ ] **Step 5: Verify**
 
@@ -530,7 +530,7 @@ Run:
 
 ```bash
 uv run pytest tests/test_smoke.py tests/test_logging.py tests/test_tui.py -q
-uv run ruff check src/deverino_v2/deps.py src/deverino_v2/log.py src/deverino_v2/__init__.py src/deverino_v2/tui.py tests/test_logging.py
+uv run ruff check src/corvid_harness/deps.py src/corvid_harness/log.py src/corvid_harness/__init__.py src/corvid_harness/tui.py tests/test_logging.py
 rg -n '_make_tool_policy|_make_run_control|_make_skills|_make_event_store|_skill_roots|install_excepthook|def tui\(' src tests
 ```
 
@@ -539,7 +539,7 @@ Expected: tests and Ruff PASS; `rg` returns no matches.
 - [ ] **Step 6: Commit**
 
 ```bash
-git add src/deverino_v2/deps.py src/deverino_v2/log.py src/deverino_v2/__init__.py src/deverino_v2/tui.py tests/test_logging.py tests/test_smoke.py tests/test_tui.py
+git add src/corvid_harness/deps.py src/corvid_harness/log.py src/corvid_harness/__init__.py src/corvid_harness/tui.py tests/test_logging.py tests/test_smoke.py tests/test_tui.py
 git commit -m "Flatten runtime composition"
 ```
 
@@ -629,7 +629,7 @@ Expected: all available tests PASS, Ruff passes, and Git reports no whitespace e
 Run:
 
 ```bash
-TEST_DATABASE_URL=postgresql+asyncpg://deverino:deverino@localhost:55432/deverino_test uv run pytest tests/test_postgres_storage.py -q
+TEST_DATABASE_URL=postgresql+asyncpg://corvid-harness:corvid-harness@localhost:55432/corvid_harness_test uv run pytest tests/test_postgres_storage.py -q
 ```
 
 Expected: `3 passed`. This cleanup does not alter schema or SQL behavior, but the live gate protects the composition changes in `make_deps()`.

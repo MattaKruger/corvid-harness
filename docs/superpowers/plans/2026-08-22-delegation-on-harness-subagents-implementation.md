@@ -34,7 +34,7 @@ model is `status='completed' summary='...'` rather than today's `json.dumps(...,
 `_convention_folder` (`subagents/_disk.py`) falls back to `<root>/.claude/<leaf>` when
 `<root>/.agents/` is absent, for the project root and then the home root. This repo has a
 populated `.claude/agents/`, so the default would enlist every Claude Code sub-agent as a
-deverino delegate. `agent_folders` must always be an explicit path sequence.
+corvid-harness delegate. `agent_folders` must always be an explicit path sequence.
 
 **G3. Disk agents are built with `deps_type=object`.** This strengthens decision 1 beyond what
 the design doc claims. A disk-built child is not merely handed deps its tools ignore; it is
@@ -68,7 +68,7 @@ One accepted wart: a workspace persona shadowing a bundled one emits a `warnings
 
 ## Task 1 — the read-only repository toolset
 
-New `src/deverino_v2/delegation.py`:
+New `src/corvid_harness/delegation.py`:
 
 ```python
 """Policy-bounded delegation built on the harness sub-agent capability.
@@ -124,7 +124,7 @@ Leaves the tree green: nothing is deleted yet.
 Atomic. The skill tool and the capability tool are both named `delegate_task`, so they cannot
 coexist.
 
-Add to `src/deverino_v2/delegation.py`:
+Add to `src/corvid_harness/delegation.py`:
 
 ```python
 _BUNDLED_PERSONAS = Path(__file__).parent / "personas"
@@ -135,13 +135,13 @@ def delegation_capability(workspace: Path) -> SubAgents[Deps]:
 
     ``agent_folders`` is always an explicit sequence: the ``'agents'`` convention default
     resolves to ``.claude/agents/`` when ``.agents/`` is absent, which would enlist this
-    repo's Claude Code sub-agents as deverino delegates.
+    repo's Claude Code sub-agents as corvid-harness delegates.
     """
     return SubAgents(
         agents=_personas(workspace),
         # Explicit roster only. The ``'agents'`` convention default resolves to
         # ``.claude/agents/`` when ``.agents/`` is absent, which would enlist this repo's
-        # Claude Code sub-agents as deverino delegates (G2).
+        # Claude Code sub-agents as corvid-harness delegates (G2).
         agent_folders=None,
         # No per-delegate ``usage_limits``: it would set ``usage=None`` and drop the child out
         # of the session ceiling (decision 3, ``subagents/_toolset.py:311``).
@@ -156,7 +156,7 @@ Persona loading, replacing `personas.py`:
 def _personas(workspace: Path) -> list[SubAgent[Deps]]:
     """Workspace personas first, then bundled ones, first name wins."""
     seen: dict[str, SubAgent[Deps]] = {}
-    for root in (workspace / "deverino" / "personas", _BUNDLED_PERSONAS):
+    for root in (workspace / "corvid-harness" / "personas", _BUNDLED_PERSONAS):
         if not root.is_dir():
             continue
         for path in sorted(root.glob("*.md")):
@@ -189,11 +189,11 @@ Wire into `build_agent` (`agent.py:404`), after the skill catalog:
     capabilities.append(delegation_capability(deps.workspace))
 ```
 
-Deleted in this task: `src/deverino_v2/skills/delegation.py`, `src/deverino_v2/skills/delegated_repo.py`,
-`src/deverino_v2/skills/system_skills/delegate_task/` (skill.py, SKILL.md), and the bulk of
+Deleted in this task: `src/corvid_harness/skills/delegation.py`, `src/corvid_harness/skills/delegated_repo.py`,
+`src/corvid_harness/skills/system_skills/delegate_task/` (skill.py, SKILL.md), and the bulk of
 `tests/test_delegation.py`.
 
-Moved: the five persona files to `src/deverino_v2/personas/`, with frontmatter converted to
+Moved: the five persona files to `src/corvid_harness/personas/`, with frontmatter converted to
 the three keys the harness parser reads.
 
 ```markdown
@@ -227,7 +227,7 @@ second source that can disagree.
 | `skills/capability.py` | drop `list_personas`; `_catalog_description` returns `skills_catalog` alone |
 | `skills/catalog.py` | drop the `delegate_task` / `list_personas` bullet from `SKILL_USAGE_INSTRUCTIONS` |
 | `skills/__init__.py` | drop `PersonaManifest`, `ResolvedPersona`, `persona_catalog_text`, `resolve_persona`, `list_personas` from imports and `__all__` |
-| `skills/context.py` | docstring reference to `<workspace>/deverino/personas/` |
+| `skills/context.py` | docstring reference to `<workspace>/corvid-harness/personas/` |
 | `log.py` | docstring mentions `personas/` beside `skills/`; still true, leave |
 
 `tests/test_skills.py` will have persona-catalog assertions to remove.

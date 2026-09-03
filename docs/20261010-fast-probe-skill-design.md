@@ -171,7 +171,7 @@ using it anywhere. Sub-millisecond for typical snippets.
 structured errors.
 
 The snippet is written into a temp file that imports from the workspace (so `from
-deverino_v2.skills import SkillContext` resolves). The temp file sits inside the workspace
+corvid_harness.skills import SkillContext` resolves). The temp file sits inside the workspace
 tree to ensure `ty` picks up the workspace's `pyproject.toml`, `.venv`, and type stubs.
 
 ```python
@@ -268,10 +268,10 @@ hash. If the agent wants to persist an edit, it uses `write_file` or `edit_file`
 
 | File | Responsibility |
 |---|---|
-| `src/deverino_v2/skills/system_skills/fast_probe/SKILL.md` | Tool manifest (name, description, parameters, type: skill) |
-| `src/deverino_v2/skills/system_skills/fast_probe/skill.py` | `execute(ctx, arguments)` — dispatch by mode, temp file lifecycle, structured result |
-| `src/deverino_v2/skills/system_skills/fast_probe/_ty_check.py` | `ty` output parser: parse CLI output into structured `{file, line, col, rule, message}` dicts |
-| `src/deverino_v2/skills/system_skills/fast_probe/_temp.py` | Temp file lifecycle: `write_temp`, `safe_restore`, `cleanup_temp_dir` |
+| `src/corvid_harness/skills/system_skills/fast_probe/SKILL.md` | Tool manifest (name, description, parameters, type: skill) |
+| `src/corvid_harness/skills/system_skills/fast_probe/skill.py` | `execute(ctx, arguments)` — dispatch by mode, temp file lifecycle, structured result |
+| `src/corvid_harness/skills/system_skills/fast_probe/_ty_check.py` | `ty` output parser: parse CLI output into structured `{file, line, col, rule, message}` dicts |
+| `src/corvid_harness/skills/system_skills/fast_probe/_temp.py` | Temp file lifecycle: `write_temp`, `safe_restore`, `cleanup_temp_dir` |
 | `tests/test_fast_probe.py` | Contract tests for `_ty_check` parser, `_temp` lifecycle, all probe modes |
 | `evals/datasets/fast-probe.yaml` | (Deferred) evaluation cases |
 
@@ -289,7 +289,7 @@ No changes to: `events/`, `context_map.py`, `config.py`, `agent.py`, `deps.py`.
 ### Import-resolve mode tests
 
 - `import os` resolves to stdlib.
-- `from deverino_v2.skills import SkillContext` resolves to workspace.
+- `from corvid_harness.skills import SkillContext` resolves to workspace.
 - `import nonexistent_module_xyz` returns `valid=False`.
 - `from os import path` resolves with name.
 - `from os import nonexistent_name` returns `valid=False`.
@@ -323,7 +323,7 @@ Add evaluation cases once the probe is live, measuring:
 
 ### Phase 1: Core probe infrastructure
 
-1. Create `src/deverino_v2/skills/system_skills/fast_probe/` directory.
+1. Create `src/corvid_harness/skills/system_skills/fast_probe/` directory.
 2. Write `SKILL.md` with `mode` discriminator, `snippet`/`file` parameters.
 3. Implement `_temp.py` — `write_temp`, `safe_restore`, `cleanup_temp_dir`.
 4. Implement `skill.py` `execute()` dispatcher — mode dispatch, temp file lifecycle skeleton,

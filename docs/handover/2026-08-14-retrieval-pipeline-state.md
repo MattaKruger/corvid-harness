@@ -10,7 +10,7 @@ PDF → PyMuPDF extraction → section-aware chunks → local Qwen3 embeddings �
 rank profiles → a `search_papers` system skill.
 
 ```
-src/deverino_v2/
+src/corvid_harness/
   documents/   arxiv.py · parsing.py · chunking.py · manifest.py · ingest.py · models.py
   embeddings/  base.py (Embedder protocol) · vllm.py · fake.py
   vespa/       client.py · deploy.py · models.py · app/schemas/paper_chunk.sd
@@ -27,13 +27,13 @@ model-selector work. Splitting that into two commits is the first job of the nex
 
 | Thing | State |
 |---|---|
-| Vespa | `deverino-v2-vespa-1`, ports **8090** query / **19081** config. Schema deployed. |
-| Postgres | `deverino-v2-postgres-1`, port 55432 |
+| Vespa | `corvid-harness-vespa-1`, ports **8090** query / **19081** config. Schema deployed. |
+| Postgres | `corvid-harness-postgres-1`, port 55432 |
 | vLLM | `~/.local/share/vllm-mlx/venv`, serving Qwen3-Embedding-0.6B-8bit on port **8010** |
-| Corpus | 87 papers, all parsed, in `deverino/corpus/` (gitignored) |
+| Corpus | 87 papers, all parsed, in `corvid-harness/corpus/` (gitignored) |
 | Ingestion | running at the time of writing; **3,967 chunks** is the full total |
 
-Ports are 8090/19081 rather than Vespa's defaults because a v1-harness `deverino-vespa-1`
+Ports are 8090/19081 rather than Vespa's defaults because a v1-harness `corvid-harness-vespa-1`
 container holds 8080/19071. vLLM is on 8010 because two of the user's python processes hold
 8000; `Settings.vllm_base_url` still defaults to 8000, so the env override is required.
 
@@ -44,7 +44,7 @@ DEST=~/.local/share/vllm-mlx
   --embedding-model mlx-community/Qwen3-Embedding-0.6B-8bit --port 8010
 
 # resume or re-run ingestion (idempotent; every completed stage is skipped)
-VLLM_BASE_URL=http://localhost:8010 uv run deverino-ingest --pdf-dir deverino/papers
+VLLM_BASE_URL=http://localhost:8010 uv run corvid-harness-ingest --pdf-dir corvid-harness/papers
 
 # progress
 curl -s -G http://localhost:8090/search/ \
@@ -53,7 +53,7 @@ curl -s -G http://localhost:8090/search/ \
 ```
 
 `manifest.save()` fires per phase, not per paper, so the manifest's `stage` field lags a
-running phase. The live signals are `ls deverino/corpus/parsed | wc -l` during extraction
+running phase. The live signals are `ls corvid-harness/corpus/parsed | wc -l` during extraction
 and the Vespa count during feeding.
 
 ## The one thing not done
@@ -97,7 +97,7 @@ tunable from measured results rather than baked in.
 ## Deliberate deviations from the handover
 
 No `DocumentSourceRepo`, no Postgres tables, no Alembic revision. Vespa is the chunk store;
-PDFs and parsed markdown are files under `<workspace>/deverino/corpus/`; the manifest is
+PDFs and parsed markdown are files under `<workspace>/corvid-harness/corpus/`; the manifest is
 JSONL. Add SQL when a second consumer needs the corpus.
 
 Six events, not nine: `CorpusSnapshotCreated`, `DocumentsFetched`, `DocumentsParsed`,

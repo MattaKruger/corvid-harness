@@ -22,30 +22,30 @@ This document is a design proposal only. It does not authorize implementation.
 ## Existing implementation and boundary
 
 `ContextMap` currently creates one nested PydanticAI agent that returns final
-`ContextObservation` values (`src/deverino_v2/context_map.py:70-105`). The same call therefore
+`ContextObservation` values (`src/corvid_harness/context_map.py:70-105`). The same call therefore
 both interprets evidence and decides how the current map changes.
 
 `refresh()` reads workspace-scoped events after `processed_through_offset`, selects eligible
 `ToolReturned`, `StateAppended`, `FactSet`, and `SummarySet` evidence, invokes the nested agent,
-and publishes a `ContextMapDistilled` event (`src/deverino_v2/context_map.py:144-193`). The
+and publishes a `ContextMapDistilled` event (`src/corvid_harness/context_map.py:144-193`). The
 current evidence selection is FIFO and bounded at 50 events or 20,000 characters
-(`src/deverino_v2/context_map.py:37-39,217-243`).
+(`src/corvid_harness/context_map.py:37-39,217-243`).
 
 The projection already has stable-key replacement and deletion semantics:
 
 - A normal observation replaces the entry with the same key.
 - An observation with `kind="obsolete"` removes the key.
 - The projection reapplies the token budget after each distilled event
-  (`src/deverino_v2/context_map.py:117-130`).
+  (`src/corvid_harness/context_map.py:117-130`).
 
 Rendering is deterministic: observations are ordered by `_KIND_PRIORITY` and key, then greedily
-kept within the configured token budget (`src/deverino_v2/context_map.py:261-281`). The default
-budget is 1,024 tokens (`src/deverino_v2/config.py:63`; construction in
-`src/deverino_v2/deps.py:99`).
+kept within the configured token budget (`src/corvid_harness/context_map.py:261-281`). The default
+budget is 1,024 tokens (`src/corvid_harness/config.py:63`; construction in
+`src/corvid_harness/deps.py:99`).
 
 The runtime refreshes before a run and injects the last good map as transient user content. A
 refresh failure is deliberately fail-open: the primary run continues with the previous map
-(`src/deverino_v2/agent.py:322-351`). The event bus remains the source of truth and projections
+(`src/corvid_harness/agent.py:322-351`). The event bus remains the source of truth and projections
 must be wired through the single composition root (`CLAUDE.md:71-100`).
 
 ## Reference design: PEEK
@@ -63,13 +63,13 @@ not as a transcript or answer store. Its update policy has three separable modul
    highest-value map sections until lower-value entries are removed.
 
 PEEK's Distiller examines a trajectory because orientation knowledge is distinct from
-question-specific work. Deverino's available evidence is the event stream rather than a
+question-specific work. Corvid Harness's available evidence is the event stream rather than a
 single RLM trajectory, but the separation still applies: evidence interpretation and map edit
 planning are different model responsibilities.
 
 This is a lifecycle adaptation rather than a direct implementation of PEEK's online loop.
-PEEK updates after an agent task completes, while Deverino currently refreshes before the
-primary run (`src/deverino_v2/agent.py:322-331`). The first implementation keeps that
+PEEK updates after an agent task completes, while Corvid Harness currently refreshes before the
+primary run (`src/corvid_harness/agent.py:322-331`). The first implementation keeps that
 pre-run hook: evidence produced by run N is incorporated for run N+1. A post-run refresh is
 out of scope because it would require new lifecycle handling for failed, paused, and
 interrupted runs.
@@ -148,9 +148,9 @@ Contract rules:
 - `DELETE` requires selected-evidence source IDs from the relevant harmful or stale tag and
   targets an existing key.
 - Observations retain the existing key, kind, summary, and source-event validation rules
-  (`src/deverino_v2/events/base.py:210-228`).
+  (`src/corvid_harness/events/base.py:210-228`).
 - The Cartographer may not cite source event IDs outside the selected evidence batch. The
-  existing distiller source validator establishes the pattern (`src/deverino_v2/context_map.py:107-115`).
+  existing distiller source validator establishes the pattern (`src/corvid_harness/context_map.py:107-115`).
 - Operation count and candidate length must be bounded before application.
 - The Cartographer should emit the minimal edit set and prefer `REPLACE` over `DELETE` plus
   `ADD` when identity is unchanged.
@@ -180,7 +180,7 @@ It should:
 The processed offset must advance only after the complete Distiller → Cartographer →
 validation → publication sequence succeeds. If either model call or validation fails, no
 partial event is published and the old map remains usable. This preserves the current
-fail-open runtime behavior (`src/deverino_v2/agent.py:326-331`) without silently losing
+fail-open runtime behavior (`src/corvid_harness/agent.py:326-331`) without silently losing
 unprocessed evidence.
 
 For compatibility, deletion can initially be translated into the existing
@@ -193,12 +193,12 @@ requirements justify it.
 
 The Cartographer may receive the configured budget and current usage as context, but it is not
 the final budget authority. The existing deterministic bounding logic remains authoritative
-(`src/deverino_v2/context_map.py:261-269`).
+(`src/corvid_harness/context_map.py:261-269`).
 
-The first version should not introduce PEEK's accumulated per-item score model. Deverino has no
+The first version should not introduce PEEK's accumulated per-item score model. Corvid Harness has no
 current score persistence, recency field, or map-item age model, and adding those would expand
 the change beyond a Cartographer. Continue to order by the existing kind priority and key
-(`src/deverino_v2/context_map.py:27-36,271-275`).
+(`src/corvid_harness/context_map.py:27-36,271-275`).
 
 A future Evictor could add per-item utility scores and age-based tie-breaking, but that is a
 separate design decision. The PEEK result supports separating edit planning from eviction; it
@@ -207,7 +207,7 @@ does not require importing its scoring machinery into this implementation.
 ## Refresh and cost control
 
 Each evidence batch would require two structured model stages instead of one. The current
-nested distiller uses `UsageLimits(request_limit=2)` (`src/deverino_v2/context_map.py:164-170`).
+nested distiller uses `UsageLimits(request_limit=2)` (`src/corvid_harness/context_map.py:164-170`).
 The implementation must define whether that limit is:
 
 - two requests per stage,
@@ -237,11 +237,11 @@ the existing pre-run refresh latency.
 The pre-run refresh latency this section allowed turned out to dominate the first response of
 every process. Measured on the durable log: replaying 4,606 events costs 0.09s and wiring
 `make_deps` costs 0.26s, while one evidence batch costs a median of 4s, a p90 of 20s and a
-worst observed 137s over 337 logged batches (`deverino/logs/deverino.log`). Because
+worst observed 137s over 337 logged batches (`corvid-harness/logs/corvid-harness.log`). Because
 `processed_through_offset` survives a restart, a resuming process drained up to four of those
 batches before its first token, so the first response paid for the previous session's evidence.
 
-`_context_map_hooks` now attaches `refresh` as `after_run` (`src/deverino_v2/agent.py`).
+`_context_map_hooks` now attaches `refresh` as `after_run` (`src/corvid_harness/agent.py`).
 Evidence is selected from the same offsets in the same FIFO order and the same events are
 published, so the map any later turn reads is unchanged. Two consequences are accepted:
 
@@ -273,7 +273,7 @@ The deterministic application layer is retained; only edit planning is model-ass
 Rejected for this proposal. It is the current design and provides no explicit boundary between
 what was learned and how the map is edited. PEEK's ablation reports a lower-performing
 monolithic update than its separated pipeline (arXiv:2605.19932v1, §4.5). That result is
-external evidence, not a guarantee for Deverino, so implementation must include a local
+external evidence, not a guarantee for Corvid Harness, so implementation must include a local
 regression/evaluation path.
 
 ### Persist a new operation event immediately
@@ -313,7 +313,7 @@ require changing that decision.
 7. **Map semantics:** the Cartographer receives the active bounded projection and must preserve the
    context map as transferable workspace orientation knowledge, not a conversation summarizer or
    answer cache.
-8. **PEEK fidelity:** Deverino adopts the Distiller–Cartographer separation and orientation-cache
+8. **PEEK fidelity:** Corvid Harness adopts the Distiller–Cartographer separation and orientation-cache
    semantics, but retains event evidence, pre-run timing, and deterministic kind-priority bounding
    instead of PEEK's trajectory loop and utility-scored Evictor.
 
@@ -366,7 +366,7 @@ Add or extend context-map evaluation cases that distinguish:
 
 The local result should report map quality, stale-fact retirement, duplicate rate, rendered
 budget, refresh requests, and primary-run continuity. PEEK's reported ablation is a motivation
-for this comparison, not a substitute for a Deverino measurement
+for this comparison, not a substitute for a Corvid Harness measurement
 (arXiv:2605.19932v1, §4.5).
 
 ## Implementation phases

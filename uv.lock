@@ -413,7 +413,7 @@ wheels = [
 ]
 
 [[package]]
-name = "deverino-v2"
+name = "corvid-harness"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [

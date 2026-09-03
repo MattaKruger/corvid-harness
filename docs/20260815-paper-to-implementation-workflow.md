@@ -20,7 +20,7 @@ That is the whole surface. Three gaps sit between it and an implementation.
 
 **1.1 — No way to read a paper.** `CorpusManifest.read_parsed` (`documents/manifest.py:159`)
 returns the full `ParsedDocument` for any paper that reached the `parsed` stage, cached at
-`<workspace>/deverino/corpus/parsed/<versioned_id>.json`. Its only callers are
+`<workspace>/corvid-harness/corpus/parsed/<versioned_id>.json`. Its only callers are
 `documents/ingest.py:172` and `:194`, both inside the resume check. Nothing above the
 pipeline reads it. The agent can see two 400-char passages from a paper and cannot see the
 method section they came from.
@@ -259,7 +259,7 @@ written at step 6 says what a paper claims, marked as a research lead, and never
 repo has adopted it.
 
 The procedure reads the *current workspace's* conventions files rather than hardcoding
-deverino's. The corpus and the harness travel together, and a workflow that only works in one
+corvid-harness's. The corpus and the harness travel together, and a workflow that only works in one
 repo is a workflow with a hidden dependency on this one.
 
 ## 6. Rejected

@@ -2,7 +2,7 @@
 
 ## Goal
 
-Provide a single-command local PostgreSQL 18 database for Deverino development
+Provide a single-command local PostgreSQL 18 database for Corvid Harness development
 and storage contract testing.
 
 ## Design
@@ -10,7 +10,7 @@ and storage contract testing.
 Add `compose.yaml` with one `postgres` service:
 
 - official `postgres:18-alpine` image;
-- database, user, and password defaults of `deverino`;
+- database, user, and password defaults of `corvid-harness`;
 - host port `${POSTGRES_PORT:-55432}` mapped to PostgreSQL port `5432`;
 - named volume mounted at `/var/lib/postgresql`, the PostgreSQL 18 image's
   version-aware data root;
@@ -18,14 +18,14 @@ Add `compose.yaml` with one `postgres` service:
 - restart policy `unless-stopped`.
 
 Update `.env.example` so its sample `DATABASE_URL` matches the Compose defaults.
-Developers still apply Alembic migrations explicitly before starting Deverino.
+Developers still apply Alembic migrations explicitly before starting Corvid Harness.
 
 ## Commands
 
 ```bash
 docker compose up -d postgres
-DATABASE_URL=postgresql+asyncpg://deverino:deverino@localhost:55432/deverino \
-  uv run alembic -c src/deverino_v2/storage/migrations/alembic.ini upgrade head
+DATABASE_URL=postgresql+asyncpg://corvid_harness:corvid_harness@localhost:55432/corvid_harness \
+  uv run alembic -c src/corvid_harness/storage/migrations/alembic.ini upgrade head
 docker compose down
 ```
 
@@ -34,7 +34,7 @@ docker compose down
 
 ## Scope
 
-The Compose project does not containerize Deverino, run migrations automatically,
+The Compose project does not containerize Corvid Harness, run migrations automatically,
 add a database UI, or introduce new application dependencies.
 
 ## Verification

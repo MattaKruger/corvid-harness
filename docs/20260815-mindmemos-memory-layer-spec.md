@@ -1,4 +1,4 @@
-# MindMemOS-Inspired Memory Layer for Deverino
+# MindMemOS-Inspired Memory Layer for Corvid Harness
 
 **Status:** Proposed implementation specification
 
@@ -11,14 +11,14 @@ implementation sequence needed to continue this work in a later session.
 **Source concept:** *MindMemOS: A Portable and Self-Evolving Memory Operating Layer for AI
 Agents*, arXiv:2608.12428v1, Kaichao Liang et al. Section 2 below summarises what the paper
 actually specifies, drawn from the indexed corpus via `RetrievalService`. This document is a
-Deverino-specific design; it does not claim the paper's implementation details match this
+Corvid Harness-specific design; it does not claim the paper's implementation details match this
 repository.
 
 ---
 
 ## 1. Executive summary
 
-Deverino already has the substrate a MindMemOS-like layer needs: an append-only event log as
+Corvid Harness already has the substrate a MindMemOS-like layer needs: an append-only event log as
 the source of truth, bus publication and replay, derived projections (`SessionState`,
 `RunControl`, blackboard state, `ContextMap`), a workspace-scoped bounded context map, a
 skill registry with manifests and permitted blackboard views, tool-call and tool-result
@@ -75,7 +75,7 @@ and plugins, so memory optimises independently of the application runtime.
 an entity, a property of that entity, and a temporal reference for *when the information
 held*. The graph carries semantic relations between entities and temporal relations between
 successive records of the same entity–property pair. The paper says that reference covers when
-information is valid, observed, *or* recorded; narrowing it to valid time is a Deverino
+information is valid, observed, *or* recorded; narrowing it to valid time is a Corvid Harness
 decision, and it is load-bearing (see §5.1).
 
 **Two write policies, not one.** MindVanilla (§3.1) is schema-free: turn-aware chunking, then
@@ -157,9 +157,9 @@ Recheck these against source before coding if the repository has moved.
 
 ### 4.1 Composition root
 
-Active package `src/deverino_v2/`, Python 3.14. Project skills live in
-`<workspace>/deverino/skills/`; bundled system skills in
-`src/deverino_v2/skills/system_skills/`. `Deps` (`deps.py:29`) is the single injection seam,
+Active package `src/corvid_harness/`, Python 3.14. Project skills live in
+`<workspace>/corvid-harness/skills/`; bundled system skills in
+`src/corvid_harness/skills/system_skills/`. `Deps` (`deps.py:29`) is the single injection seam,
 a frozen slotted dataclass carrying `workspace`, `bus`, `state`, `tool_policy`,
 `run_control`, `skills`, `blackboard`, `context_map`, and `retrieval`. `make_deps`
 (`deps.py:52`) is the one composition root. A memory projection and facade become new fields
@@ -714,7 +714,7 @@ skill's own memory call fails loud rather than swallowing.
 
 ## 14. Conclusion
 
-MindMemOS is inspiration for a layered memory subsystem, not a reason to replace Deverino's
+MindMemOS is inspiration for a layered memory subsystem, not a reason to replace Corvid Harness's
 event-sourced context map. The evolution is additive:
 
 ```text

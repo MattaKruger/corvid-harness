@@ -2,21 +2,21 @@
 
 **Status:** implemented (Feature 4 complete)
 **Date:** 2026-08-09
-**Lives in:** `deverino-v2` (package `deverino_v2`), Python 3.14
+**Lives in:** `corvid-harness` (package `corvid_harness`), Python 3.14
 **Parent:** `docs/20260809-feature-4-skill-registry.md` (Feature 4 design — this doc
 specifies Phase 4d only; the parent has the full feature design, the resolved open
 questions, and the phased landing).
 **Depends on (landed):**
-- `deverino_v2/skills/registry.py` — `SkillRegistry.knowledge(name)` already resolves a
+- `corvid_harness/skills/registry.py` — `SkillRegistry.knowledge(name)` already resolves a
   knowledge skill by name (or alias) and returns its manifest or `None`; `catalog_text()`
   already lists knowledge skills with a pointer to `read_skill`; `_knowledge: dict[str, SkillManifest]`
   holds the discovered knowledge skills.
-- `deverino_v2/skills/manifest.py` — `SkillManifest.body` carries the raw markdown body
+- `corvid_harness/skills/manifest.py` — `SkillManifest.body` carries the raw markdown body
   (parsed in 4a; `type: knowledge` skills produce no tool).
-- `deverino_v2/skills/capability.py` — `SkillCatalog(registry)` (4b) owns the deferred
+- `corvid_harness/skills/capability.py` — `SkillCatalog(registry)` (4b) owns the deferred
   `Capability(id="skills", defer_loading=True, tools=registry.build_tools())`. 4d adds
   `read_skill` to that same `tools` list.
-- `deverino_v2/skills/catalog.py` — `SKILL_USAGE_INSTRUCTIONS` already tells the model
+- `corvid_harness/skills/catalog.py` — `SKILL_USAGE_INSTRUCTIONS` already tells the model
   knowledge skills are "NOT tools" and to call `read_skill(name)`.
 
 > **Implementation note (found + fixed in 4d):** the spec's "Depends on (landed)" claim

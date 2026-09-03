@@ -8,11 +8,11 @@ import pytest
 from pydantic_ai import Agent, ModelResponse, TextPart, ToolCallPart
 from pydantic_ai.models.function import FunctionModel
 
-from deverino_v2.agent import build_agent
-from deverino_v2.blackboard import MemoryWriteRequest
-from deverino_v2.deps import Deps, make_deps
-from deverino_v2.events import MemoryRecorded, ToolReturned
-from deverino_v2.skills import SkillRegistry, parse_skill_frontmatter
+from corvid_harness.agent import build_agent
+from corvid_harness.blackboard import MemoryWriteRequest
+from corvid_harness.deps import Deps, make_deps
+from corvid_harness.events import MemoryRecorded, ToolReturned
+from corvid_harness.skills import SkillRegistry, parse_skill_frontmatter
 
 # --- Frontmatter parsing ------------------------------------------------------
 #
@@ -268,8 +268,8 @@ def test_catalog_text_lists_callables_and_knowledge(tmp_path: Path):
 
 
 def _write_project_skill(workspace: Path, name: str, *, type: str = "tool", **extra: str) -> None:
-    """Write a skill under ``<workspace>/deverino/skills/<name>/`` (the project root)."""
-    skills_root = workspace / "deverino" / "skills"
+    """Write a skill under ``<workspace>/corvid-harness/skills/<name>/`` (the project root)."""
+    skills_root = workspace / "corvid-harness" / "skills"
     _write_skill(skills_root, name, type=type, **extra)
 
 
@@ -329,7 +329,7 @@ def test_skill_catalog_absent_when_no_skills(tmp_path: Path):
     with empty/absent roots. We assert the skip predicate (``is_empty``) the capability
     wiring uses, plus that a capability built from an empty registry advertises no tools.
     """
-    from deverino_v2.skills import SkillRegistry
+    from corvid_harness.skills import SkillRegistry
 
     empty = SkillRegistry(roots=[tmp_path / "nonexistent"])
     empty.discover()
@@ -373,7 +373,7 @@ def _write_full_skill(
 
 def test_skill_importer_supports_sibling_relative_imports(tmp_path: Path):
     """Skill entrypoints may import helper modules beside ``skill.py``."""
-    from deverino_v2.skills.registry import _import_skill_module
+    from corvid_harness.skills.registry import _import_skill_module
 
     skill_dir = _write_full_skill(
         tmp_path / "skills",
@@ -398,7 +398,7 @@ def test_skill_importer_supports_sibling_relative_imports(tmp_path: Path):
 _ECHO_SKILL_PY = '''\
 from __future__ import annotations
 from typing import Any
-from deverino_v2.skills import SkillContext
+from corvid_harness.skills import SkillContext
 
 async def execute(ctx: SkillContext, arguments: dict[str, Any]) -> str:
     """Echo the message back, recording the skill name + run id."""
@@ -409,7 +409,7 @@ async def execute(ctx: SkillContext, arguments: dict[str, Any]) -> str:
 
 def test_skill_execution_end_to_end(tmp_path: Path):
     """The tool closure imports ``skill.py`` and calls ``execute``."""
-    skills_root = tmp_path / "deverino" / "skills"
+    skills_root = tmp_path / "corvid-harness" / "skills"
     _write_full_skill(
         skills_root,
         "echo",
@@ -452,7 +452,7 @@ def test_skill_execution_end_to_end(tmp_path: Path):
 
 def test_skill_execution_sync_execute_also_works(tmp_path: Path):
     """``execute`` may be sync; the closure awaits only coroutines."""
-    skills_root = tmp_path / "deverino" / "skills"
+    skills_root = tmp_path / "corvid-harness" / "skills"
     _write_full_skill(
         skills_root,
         "sync_echo",
@@ -460,7 +460,7 @@ def test_skill_execution_sync_execute_also_works(tmp_path: Path):
         skill_py=(
             "from __future__ import annotations\n"
             "from typing import Any\n"
-            "from deverino_v2.skills import SkillContext\n\n"
+            "from corvid_harness.skills import SkillContext\n\n"
             "def execute(ctx: SkillContext, arguments: dict[str, Any]) -> str:\n"
             "    return \"sync:\" + arguments.get('message','')\n"
         ),
@@ -494,7 +494,7 @@ def test_skill_execution_sync_execute_also_works(tmp_path: Path):
 
 def test_skill_execution_receives_skill_context(tmp_path: Path):
     """``execute`` receives a SkillContext with workspace/run_id/arguments from Deps."""
-    skills_root = tmp_path / "deverino" / "skills"
+    skills_root = tmp_path / "corvid-harness" / "skills"
     _write_full_skill(
         skills_root,
         "probe",
@@ -502,7 +502,7 @@ def test_skill_execution_receives_skill_context(tmp_path: Path):
         skill_py=(
             "from __future__ import annotations\n"
             "from typing import Any\n"
-            "from deverino_v2.skills import SkillContext\n\n"
+            "from corvid_harness.skills import SkillContext\n\n"
             "async def execute(ctx: SkillContext, arguments: dict[str, Any]) -> str:\n"
             "    return f\"ws={ctx.workspace.name}|run={bool(ctx.run_id)}|args={arguments['q']}\"\n"
         ),
@@ -539,8 +539,8 @@ def test_skill_execution_receives_skill_context(tmp_path: Path):
 _AGENT_MEMORY_SKILL_PY = '''\
 from __future__ import annotations
 from typing import Any
-from deverino_v2.blackboard import MemorySearchRequest, MemoryWriteRequest
-from deverino_v2.skills import SkillContext
+from corvid_harness.blackboard import MemorySearchRequest, MemoryWriteRequest
+from corvid_harness.skills import SkillContext
 
 async def execute(ctx: SkillContext, arguments: dict[str, Any]) -> str:
     """Write when granted, then read back — reporting whichever half is refused."""
@@ -558,7 +558,7 @@ async def execute(ctx: SkillContext, arguments: dict[str, Any]) -> str:
 def _run_agent_memory_skill(tmp_path: Path, permissions: str):
     """Drive the skill through the registry closure — the path production uses."""
     _write_full_skill(
-        tmp_path / "deverino" / "skills",
+        tmp_path / "corvid-harness" / "skills",
         "remember",
         parameters='{"type": "object", "properties": {"content": {"type": "string"}}, "required": ["content"]}',
         skill_py=_AGENT_MEMORY_SKILL_PY,
@@ -626,7 +626,7 @@ def test_skill_agent_memory_read_is_refused_without_a_grant(tmp_path: Path):
 
 def test_repeated_skill_call_executes_twice(tmp_path: Path):
     """Skill calls with identical arguments execute twice without a configured limit."""
-    skills_root = tmp_path / "deverino" / "skills"
+    skills_root = tmp_path / "corvid-harness" / "skills"
     _write_full_skill(
         skills_root,
         "echo",
@@ -666,7 +666,7 @@ def test_repeated_skill_call_executes_twice(tmp_path: Path):
 
 def _write_knowledge_skill(workspace: Path, name: str, *, body: str, **extra: str) -> None:
     """Write a ``type: knowledge`` SKILL.md under the project skills root."""
-    skills_root = workspace / "deverino" / "skills"
+    skills_root = workspace / "corvid-harness" / "skills"
     skill_dir = skills_root / name
     skill_dir.mkdir(parents=True)
     _RAW = {"aliases", "parameters", "auto_invokable"}
@@ -910,8 +910,8 @@ def _deps_with_skills(deps: Deps, registry: SkillRegistry) -> Deps:
 
 def _search_ctx(deps: Deps, retrieval, **arguments):
     """Build a search_papers SkillContext over a supplied retrieval service."""
-    from deverino_v2.blackboard.permissions import SkillBlackboard, SkillPermissions
-    from deverino_v2.skills import SkillContext
+    from corvid_harness.blackboard.permissions import SkillBlackboard, SkillPermissions
+    from corvid_harness.skills import SkillContext
 
     perms = SkillPermissions.from_mapping({"memory": "read_write", "state": "read"})
     deps.blackboard.set_session("t")
@@ -945,7 +945,7 @@ class _StubRetrieval:
 
 
 def _paper_result(title: str, relevance: float = 0.9):
-    from deverino_v2.vespa.models import PaperResult, SearchHit
+    from corvid_harness.vespa.models import PaperResult, SearchHit
 
     hit = SearchHit(
         chunk_id="2301.01234v2#3",
@@ -969,7 +969,7 @@ def _paper_result(title: str, relevance: float = 0.9):
 
 async def test_search_papers_renders_titles_not_bare_identifiers(tmp_path: Path):
     """A result a model can reason about names the paper, not just its arXiv id."""
-    from deverino_v2.skills.system_skills.search_papers.skill import execute
+    from corvid_harness.skills.system_skills.search_papers.skill import execute
 
     deps = make_deps(tmp_path)
     retrieval = _StubRetrieval([_paper_result("Retrieval Over Scientific Abstracts")])
@@ -984,7 +984,7 @@ async def test_search_papers_renders_titles_not_bare_identifiers(tmp_path: Path)
 
 
 async def test_search_papers_passes_mode_filters_and_top_k_through(tmp_path: Path):
-    from deverino_v2.skills.system_skills.search_papers.skill import execute
+    from corvid_harness.skills.system_skills.search_papers.skill import execute
 
     deps = make_deps(tmp_path)
     retrieval = _StubRetrieval([_paper_result("A Paper")])
@@ -1001,7 +1001,7 @@ async def test_search_papers_passes_mode_filters_and_top_k_through(tmp_path: Pat
 
 
 async def test_search_papers_rejects_an_unknown_mode(tmp_path: Path):
-    from deverino_v2.skills.system_skills.search_papers.skill import execute
+    from corvid_harness.skills.system_skills.search_papers.skill import execute
 
     deps = make_deps(tmp_path)
     ctx = _search_ctx(deps, _StubRetrieval())
@@ -1015,7 +1015,7 @@ async def test_search_papers_rejects_an_unknown_mode(tmp_path: Path):
 async def test_search_papers_says_the_corpus_is_empty_rather_than_the_field_is(
     tmp_path: Path,
 ):
-    from deverino_v2.skills.system_skills.search_papers.skill import execute
+    from corvid_harness.skills.system_skills.search_papers.skill import execute
 
     deps = make_deps(tmp_path)
 
@@ -1026,7 +1026,7 @@ async def test_search_papers_says_the_corpus_is_empty_rather_than_the_field_is(
 
 async def test_search_papers_survives_an_unreachable_index(tmp_path: Path):
     """An index that is down is an answer to relay, not an exception to raise at the model."""
-    from deverino_v2.skills.system_skills.search_papers.skill import execute
+    from corvid_harness.skills.system_skills.search_papers.skill import execute
 
     deps = make_deps(tmp_path)
     retrieval = _StubRetrieval(error=ConnectionError("connection refused"))
@@ -1034,14 +1034,14 @@ async def test_search_papers_survives_an_unreachable_index(tmp_path: Path):
     result = await execute(_search_ctx(deps, retrieval), {"query": "x"})
 
     assert "could not be reached" in result
-    assert "deverino-ingest" in result
+    assert "corvid-harness-ingest" in result
 
 
 async def test_search_papers_warns_that_vector_ranking_never_returns_nothing(
     tmp_path: Path,
 ):
     """ANN always returns its k nearest, so weak matches must be labelled as weak."""
-    from deverino_v2.skills.system_skills.search_papers.skill import execute
+    from corvid_harness.skills.system_skills.search_papers.skill import execute
 
     deps = make_deps(tmp_path)
     retrieval = _StubRetrieval([_paper_result("An Unrelated Paper", relevance=0.11)])
@@ -1061,7 +1061,7 @@ async def test_search_papers_scopes_a_query_to_named_papers(tmp_path: Path):
     id, so passing the versioned form through unchanged matched nothing against a real
     corpus. The skill strips the version, and this asserts the form that reaches the index.
     """
-    from deverino_v2.skills.system_skills.search_papers.skill import execute
+    from corvid_harness.skills.system_skills.search_papers.skill import execute
 
     deps = make_deps(tmp_path)
     retrieval = _StubRetrieval([_paper_result("A Paper")])
@@ -1078,7 +1078,7 @@ async def test_search_papers_scopes_a_query_to_named_papers(tmp_path: Path):
 
 async def test_search_papers_accepts_a_bare_paper_id_unchanged(tmp_path: Path):
     """Stripping must not eat an id that never carried a version."""
-    from deverino_v2.skills.system_skills.search_papers.skill import execute
+    from corvid_harness.skills.system_skills.search_papers.skill import execute
 
     deps = make_deps(tmp_path)
     retrieval = _StubRetrieval([_paper_result("A Paper")])
@@ -1093,7 +1093,7 @@ async def test_search_papers_accepts_a_bare_paper_id_unchanged(tmp_path: Path):
 
 async def test_search_papers_sends_no_filters_when_none_are_given(tmp_path: Path):
     """An empty QueryFilters would put an empty where-clause on every plain search."""
-    from deverino_v2.skills.system_skills.search_papers.skill import execute
+    from corvid_harness.skills.system_skills.search_papers.skill import execute
 
     deps = make_deps(tmp_path)
     retrieval = _StubRetrieval([_paper_result("A Paper")])
@@ -1123,9 +1123,9 @@ def _corpus(tmp_path: Path, *, sections=None, versions=(2,), abstract="An abstra
     the title so the render-side strip has something to remove. An empty path means the
     title-only section every real paper opens with.
     """
-    from deverino_v2.documents.ingest import corpus_root
-    from deverino_v2.documents.manifest import CorpusManifest
-    from deverino_v2.documents.models import PaperMetadata, ParsedDocument, Section
+    from corvid_harness.documents.ingest import corpus_root
+    from corvid_harness.documents.manifest import CorpusManifest
+    from corvid_harness.documents.models import PaperMetadata, ParsedDocument, Section
 
     pairs = sections or [("", "Title block."), ("1 Introduction", "Intro.")]
     manifest = CorpusManifest(corpus_root(tmp_path))
@@ -1155,8 +1155,8 @@ def _corpus(tmp_path: Path, *, sections=None, versions=(2,), abstract="An abstra
 
 
 def _read_paper_ctx(deps: Deps, **arguments):
-    from deverino_v2.blackboard.permissions import SkillBlackboard, SkillPermissions
-    from deverino_v2.skills import SkillContext
+    from corvid_harness.blackboard.permissions import SkillBlackboard, SkillPermissions
+    from corvid_harness.skills import SkillContext
 
     return SkillContext(
         workspace=deps.workspace,
@@ -1174,7 +1174,7 @@ def _read_paper_ctx(deps: Deps, **arguments):
 
 async def test_read_paper_outline_strips_the_shared_title_prefix(tmp_path: Path):
     """An outline of 36 lines each carrying a 70-char title prefix is unreadable."""
-    from deverino_v2.skills.system_skills.read_paper.skill import execute
+    from corvid_harness.skills.system_skills.read_paper.skill import execute
 
     deps = make_deps(tmp_path)
     _corpus(tmp_path, sections=[("", "Title block."), ("3 Method > 3.1 Memory", "Mem.")])
@@ -1191,7 +1191,7 @@ async def test_read_paper_outline_strips_the_shared_title_prefix(tmp_path: Path)
 
 async def test_read_paper_outline_disambiguates_repeated_paths(tmp_path: Path):
     """85 sections in 8 corpus papers share a path; without this they are unreachable."""
-    from deverino_v2.skills.system_skills.read_paper.skill import execute
+    from corvid_harness.skills.system_skills.read_paper.skill import execute
 
     deps = make_deps(tmp_path)
     _corpus(tmp_path, sections=[("D Reference > }", "First."), ("D Reference > }", "Second.")])
@@ -1202,7 +1202,7 @@ async def test_read_paper_outline_disambiguates_repeated_paths(tmp_path: Path):
 
 
 async def test_read_paper_resolves_a_bare_id_and_states_the_version(tmp_path: Path):
-    from deverino_v2.skills.system_skills.read_paper.skill import execute
+    from corvid_harness.skills.system_skills.read_paper.skill import execute
 
     deps = make_deps(tmp_path)
     _corpus(tmp_path)
@@ -1213,7 +1213,7 @@ async def test_read_paper_resolves_a_bare_id_and_states_the_version(tmp_path: Pa
 
 
 async def test_read_paper_lists_versions_rather_than_guessing(tmp_path: Path):
-    from deverino_v2.skills.system_skills.read_paper.skill import execute
+    from corvid_harness.skills.system_skills.read_paper.skill import execute
 
     deps = make_deps(tmp_path)
     _corpus(tmp_path, versions=(1, 2))
@@ -1226,7 +1226,7 @@ async def test_read_paper_lists_versions_rather_than_guessing(tmp_path: Path):
 
 
 async def test_read_paper_reports_an_unknown_paper_without_raising(tmp_path: Path):
-    from deverino_v2.skills.system_skills.read_paper.skill import execute
+    from corvid_harness.skills.system_skills.read_paper.skill import execute
 
     deps = make_deps(tmp_path)
     _corpus(tmp_path)
@@ -1238,8 +1238,8 @@ async def test_read_paper_reports_an_unknown_paper_without_raising(tmp_path: Pat
 
 
 async def test_read_paper_reports_a_missing_parse_and_points_at_the_index(tmp_path: Path):
-    from deverino_v2.documents.ingest import corpus_root
-    from deverino_v2.skills.system_skills.read_paper.skill import execute
+    from corvid_harness.documents.ingest import corpus_root
+    from corvid_harness.skills.system_skills.read_paper.skill import execute
 
     deps = make_deps(tmp_path)
     _corpus(tmp_path)
@@ -1252,14 +1252,14 @@ async def test_read_paper_reports_a_missing_parse_and_points_at_the_index(tmp_pa
 
 
 async def test_read_paper_requires_a_paper_id(tmp_path: Path):
-    from deverino_v2.skills.system_skills.read_paper.skill import execute
+    from corvid_harness.skills.system_skills.read_paper.skill import execute
 
     with pytest.raises(ValueError, match="paper_id"):
         await execute(_read_paper_ctx(make_deps(tmp_path)), {"paper_id": " "})
 
 
 async def test_read_paper_reads_a_section_by_exact_path(tmp_path: Path):
-    from deverino_v2.skills.system_skills.read_paper.skill import execute
+    from corvid_harness.skills.system_skills.read_paper.skill import execute
 
     deps = make_deps(tmp_path)
     _corpus(tmp_path, sections=[("", "Title."), ("3 Method > 3.1 Memory", "Slots evict on age.")])
@@ -1273,7 +1273,7 @@ async def test_read_paper_reads_a_section_by_exact_path(tmp_path: Path):
 
 
 async def test_read_paper_matches_a_section_by_case_insensitive_suffix(tmp_path: Path):
-    from deverino_v2.skills.system_skills.read_paper.skill import execute
+    from corvid_harness.skills.system_skills.read_paper.skill import execute
 
     deps = make_deps(tmp_path)
     _corpus(tmp_path, sections=[("", "Title."), ("3 Method > 3.1 Memory", "Slots evict on age.")])
@@ -1287,7 +1287,7 @@ async def test_read_paper_matches_a_section_by_case_insensitive_suffix(tmp_path:
 
 async def test_read_paper_lists_candidates_rather_than_picking_one(tmp_path: Path):
     """Suffix collisions occur in 11 of 87 corpus papers; guessing would be silent."""
-    from deverino_v2.skills.system_skills.read_paper.skill import execute
+    from corvid_harness.skills.system_skills.read_paper.skill import execute
 
     deps = make_deps(tmp_path)
     _corpus(
@@ -1305,7 +1305,7 @@ async def test_read_paper_lists_candidates_rather_than_picking_one(tmp_path: Pat
 
 async def test_read_paper_reaches_a_disambiguated_section(tmp_path: Path):
     """The path the outline printed is the path that reads it, repeats included."""
-    from deverino_v2.skills.system_skills.read_paper.skill import execute
+    from corvid_harness.skills.system_skills.read_paper.skill import execute
 
     deps = make_deps(tmp_path)
     _corpus(tmp_path, sections=[("D Reference > }", "First."), ("D Reference > }", "Second.")])
@@ -1319,7 +1319,7 @@ async def test_read_paper_reaches_a_disambiguated_section(tmp_path: Path):
 
 
 async def test_read_paper_reports_an_unknown_section(tmp_path: Path):
-    from deverino_v2.skills.system_skills.read_paper.skill import execute
+    from corvid_harness.skills.system_skills.read_paper.skill import execute
 
     deps = make_deps(tmp_path)
     _corpus(tmp_path)
@@ -1334,7 +1334,7 @@ async def test_read_paper_reports_an_unknown_section(tmp_path: Path):
 
 async def test_read_paper_caps_a_runaway_section(tmp_path: Path):
     """The largest section in the corpus is 96,562 chars, about 24k tokens in one return."""
-    from deverino_v2.skills.system_skills.read_paper.skill import _SECTION_CHARS, execute
+    from corvid_harness.skills.system_skills.read_paper.skill import _SECTION_CHARS, execute
 
     deps = make_deps(tmp_path)
     _corpus(tmp_path, sections=[("", "Title."), ("3 Method", "x" * (_SECTION_CHARS + 500))])
@@ -1416,8 +1416,8 @@ def test_read_skill_serves_the_paper_workflow(tmp_path: Path):
 
 def _paper_memory_ctx(deps, **arguments):
     """Build a paper_memory SkillContext with the skill's permitted blackboard view."""
-    from deverino_v2.blackboard.permissions import SkillBlackboard, SkillPermissions
-    from deverino_v2.skills import SkillContext
+    from corvid_harness.blackboard.permissions import SkillBlackboard, SkillPermissions
+    from corvid_harness.skills import SkillContext
 
     deps.blackboard.set_session("t")
     return SkillContext(
@@ -1444,7 +1444,7 @@ def test_paper_memory_manifest_grants_agent_memory_write(tmp_path):
 
 
 async def test_paper_memory_records_then_lists_the_lead(tmp_path):
-    from deverino_v2.skills.system_skills.paper_memory.skill import execute
+    from corvid_harness.skills.system_skills.paper_memory.skill import execute
 
     deps = make_deps(tmp_path)
     result = await execute(
@@ -1469,7 +1469,7 @@ async def test_paper_memory_records_then_lists_the_lead(tmp_path):
 
 
 async def test_paper_memory_reports_a_bad_id_instead_of_raising(tmp_path):
-    from deverino_v2.skills.system_skills.paper_memory.skill import execute
+    from corvid_harness.skills.system_skills.paper_memory.skill import execute
 
     deps = make_deps(tmp_path)
     result = await execute(
@@ -1485,7 +1485,7 @@ async def test_paper_memory_reports_a_bad_id_instead_of_raising(tmp_path):
 
 
 async def test_paper_memory_says_so_when_nothing_matches(tmp_path):
-    from deverino_v2.skills.system_skills.paper_memory.skill import execute
+    from corvid_harness.skills.system_skills.paper_memory.skill import execute
 
     deps = make_deps(tmp_path)
     result = await execute(_paper_memory_ctx(deps), {"topic": "memory-design"})
@@ -1494,7 +1494,7 @@ async def test_paper_memory_says_so_when_nothing_matches(tmp_path):
 
 def test_paper_memory_records_a_lead_through_a_real_agent_run(tmp_path: Path):
     """End to end: the tool is reachable and the write lands on the log as MemoryRecorded."""
-    from deverino_v2.events import MemoryRecorded
+    from corvid_harness.events import MemoryRecorded
 
     deps = make_deps(tmp_path)
     agent = build_agent(deps, model="test")
@@ -1583,7 +1583,7 @@ def test_record_finding_manifest_resolves(tmp_path: Path):
 # skip when it is not. That is weaker than a shipped-skill test, and it is the honest shape
 # for a file the repository does not carry.
 
-_REMEMBER_DIR = Path(__file__).resolve().parents[1] / "deverino" / "skills" / "remember"
+_REMEMBER_DIR = Path(__file__).resolve().parents[1] / "corvid-harness" / "skills" / "remember"
 _needs_remember = pytest.mark.skipif(
     not (_REMEMBER_DIR / "skill.py").is_file(), reason="project-local skill not in this workspace"
 )
@@ -1591,8 +1591,8 @@ _needs_remember = pytest.mark.skipif(
 
 def _remember_ctx(deps, **arguments):
     """Build a remember SkillContext with the skill's permitted blackboard view."""
-    from deverino_v2.blackboard.permissions import SkillBlackboard, SkillPermissions
-    from deverino_v2.skills import SkillContext
+    from corvid_harness.blackboard.permissions import SkillBlackboard, SkillPermissions
+    from corvid_harness.skills import SkillContext
 
     deps.blackboard.set_session("t")
     return SkillContext(
@@ -1612,7 +1612,7 @@ def _remember_ctx(deps, **arguments):
 
 
 def _remember_execute():
-    from deverino_v2.skills.registry import _import_skill_module
+    from corvid_harness.skills.registry import _import_skill_module
 
     return _import_skill_module("skill", _REMEMBER_DIR).execute
 
@@ -1678,7 +1678,7 @@ def test_the_two_services_address_different_vespa_document_types(tmp_path: Path)
 
 
 def test_the_design_doc_embedder_uses_its_own_query_instruction(tmp_path: Path):
-    from deverino_v2.embeddings.vllm import (
+    from corvid_harness.embeddings.vllm import (
         DESIGN_DOC_QUERY_INSTRUCTION,
         PAPER_QUERY_INSTRUCTION,
     )
@@ -1694,9 +1694,9 @@ def test_the_design_doc_embedder_uses_its_own_query_instruction(tmp_path: Path):
 
 def test_search_docs_ships_as_a_system_skill_tool():
     """The system-skill root is what `make_deps` registers, so discovery is the contract."""
-    import deverino_v2.skills
+    import corvid_harness.skills
 
-    system_root = Path(deverino_v2.skills.__file__).parent / "system_skills"
+    system_root = Path(corvid_harness.skills.__file__).parent / "system_skills"
     registry = SkillRegistry(roots=[system_root])
     registry.discover()
 

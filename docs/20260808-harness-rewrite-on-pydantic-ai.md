@@ -2,19 +2,19 @@
 
 **Status:** in progress — foundation + prompt composition + control plane + TUI + Feature 4a/4b/4c landed (iteration 7)
 **Date:** 2026-08-08 (drafted) · 2026-08-09 (foundation implemented) · 2026-08-09 (Feature 5 skeleton) · 2026-08-09 (control plane) · 2026-08-09 (TUI) · 2026-08-09 (Feature 4a) · 2026-08-09 (Feature 4b) · 2026-08-09 (Feature 4c)
-**Lives in:** a fresh repo, `deverino-v2` (package `deverino_v2`, Python 3.14). The old
+**Lives in:** a fresh repo, `corvid-harness` (package `corvid_harness`, Python 3.14). The old
 `harness_poc/*` code is reference-only and not on the import path.
 **Resolved decisions** (see [Open questions](#open-questions-to-iterate)):
-- Package location → **fresh repo** `deverino-v2` (was Open Q1).
+- Package location → **fresh repo** `corvid-harness` (was Open Q1).
 - Adopt `pydantic-ai-harness` **now** — version-compat confirmed: `pydantic-ai v2.27.0` +
   `pydantic-ai-harness v0.18.1` (`pydantic-ai-slim>=2.18.0` satisfied) (was Open Q4).
-- Name/codename → **deverino-v2** / `deverino` (was Open Q6).
+- Name/codename → **corvid-harness** / `corvid-harness` (was Open Q6).
 
 ### What is implemented so far
 
 The original Phase 0 did too much; we started from `pydantic-ai-harness` and landed the
 **event spine** + the **one `Agent[Deps]` path** + a conversational REPL, deferring the
-blackboard and everything downstream. Concretely, in `src/deverino_v2/`:
+blackboard and everything downstream. Concretely, in `src/corvid_harness/`:
 
 - **Event-sourced spine** (`events/`): one typed, immutable `BaseEvent` hierarchy (pydantic,
   `frozen=True`) with a `type` discriminator + `register_event` registry; concrete events
@@ -69,12 +69,12 @@ blackboard and everything downstream. Concretely, in `src/deverino_v2/`:
 - **Event-spine enrichment**: `ToolReturned.failed: bool`; the enforcement hook publishes a
   failed `ToolReturned` when it raises `ToolFailed`, so the log stays the source of truth for
   the failure count.
-- **TUI** (`tui.py`): a Textual app driving `agent.iter()`. `DeverinoTUI(App)` with a Header, a
+- **TUI** (`tui.py`): a Textual app driving `agent.iter()`. `CorvidHarnessTUI(App)` with a Header, a
   `RichLog` transcript, a live-stream `Static`, an `Input`, and a status `Static`. `_execute`
   streams `PartStartEvent`/`PartDeltaEvent` (`TextPartDelta`/`ThinkingPartDelta`) to the live
   stream and `FunctionToolCallEvent`/`FunctionToolResultEvent` to the transcript; the final
   output lands at the `EndNode`. `RunPaused`/`UsageLimitExceeded` are caught. `run_tui(model=, session=)` +
-  `main()`; the `deverino-tui` console script in `pyproject.toml`. `textual==8.2.8` added. 3
+  `main()`; the `corvid-harness-tui` console script in `pyproject.toml`. `textual==8.2.8` added. 3
   headless tests via `app.run_test()` with `FunctionModel(stream_function=...)`.
 - **Feature 4a — Skill registry parser + registry** (`skills/`): one frontmatter parser
   (`parse_skill_frontmatter`) + one manifest (`SkillManifest`, frozen `kw_only` dataclass) +
@@ -92,7 +92,7 @@ blackboard and everything downstream. Concretely, in `src/deverino_v2/`:
   tools=registry.build_tools())`. Wired into `build_agent` (skipped when the registry is
   empty, so an empty workspace advertises no pointless `load_capability`) and into `Deps`
   (new `skills: SkillRegistry` field; `make_deps` constructs from system +
-  `<workspace>/deverino/skills/` roots and discovers synchronously). Progressive disclosure
+  `<workspace>/corvid-harness/skills/` roots and discovers synchronously). Progressive disclosure
   verified: the base agent sees the catalog description in instructions + `load_capability`
   only; after `load_capability("skills")` the skill tools appear. Uses the `Capability`
   convenience helper (not `AbstractCapability`) — the installed API's `Capability` already
@@ -109,7 +109,7 @@ blackboard and everything downstream. Concretely, in `src/deverino_v2/`:
   (`importlib.util` by file path, unique module name), calls `execute(skill_ctx, args)`,
   `await`s if needed, and stringifies the returned value for the model. `delegate_task`
   uses `SkillContext`: persona + objective + context, `DelegatedTaskOutput`
-  structured output, persona loaded from `<workspace>/deverino/personas/`, a minimal
+  structured output, persona loaded from `<workspace>/corvid-harness/personas/`, a minimal
   sub-agent (`Agent(output_type=..., retries={"output": 2})`, no full `build_agent`),
   `execute` is **async** (`await agent.run`) — cutting the old sync-over-async `run_sync`
   inside a tool handler. The blackboard memory write is deferred (Feature 2). See
@@ -183,7 +183,7 @@ These findings drive the design decisions below.
 | Monolithic 1,273-line `BlackboardDatabase` spanning 6+ domains; fragile `__getattr__` permission proxy keyed off a hardcoded `_WRITE_METHODS` set | `core/storage/database.py`, `blackboard_proxy.py` |
 | PEEK: the Distiller Agent (`output_type=DistilledBatch`) is clean and worth keeping; 3 embedding stacks + materializer hidden behind a *skill* indirection + CopT gate logic split 3 ways | `core/context_map/*` |
 | Skill compiler's `SkillBundle` output never feeds tool schemas (tools come from raw `SKILL.md` frontmatter); duplicated frontmatter parsers; sync-over-async | `core/skills/skill_compiler.py`, `core/runtime/pydantic_runtime.py` |
-| ACDL: only the `S:` system-prompt block executes; the turn-loop grammar (`RoleFrag`, `ForEach`, `ACTION_RECORD`, `GoalLoop`) is parsed but never run | `core/acdl/*`, `deverino_react.acdl` |
+| ACDL: only the `S:` system-prompt block executes; the turn-loop grammar (`RoleFrag`, `ForEach`, `ACTION_RECORD`, `GoalLoop`) is parsed but never run | `core/acdl/*`, `corvid_harness_react.acdl` |
 | `v2` over-engineered: deps-less sub-agent with a module-global `_skill_runner`, duplicated monolithic-vs-event-driven orchestrator, hand-rolled thread pool, `dict`/JSON plumbing | `harness_poc/v2/*` |
 
 ## Principles
@@ -229,7 +229,7 @@ graph TD
 
 **Goal:** one typed, append-only event log that is the source of truth, with subscribed projections.
 
-**Landed** (`src/deverino_v2/events/`):
+**Landed** (`src/corvid_harness/events/`):
 - Single `BaseEvent` hierarchy (pydantic, `frozen=True`), one `EVENT_REGISTRY`,
   `register_event`/`deserialize_event` for serialization. Concrete events: `SessionStarted`,
   `ToolCalled`, `ToolReturned`, `AssistantResponded`.
@@ -293,7 +293,7 @@ graph TD
 **Goal:** keep the *concept* of data-driven prompt composition + the *concept* of enforcement;
 drop the custom DSL machinery.
 
-**Landed** (`src/deverino_v2/prompts/`):
+**Landed** (`src/corvid_harness/prompts/`):
 - Removed the lexer/parser/executor (~1,000 lines) and the never-executed turn-loop grammar.
   The `.acdl` file is now documentation of intent, not an executable artifact.
 - The system prompt is **data**: an ordered list of `PromptBlock`s — `StaticBlock(name, text)`
@@ -384,11 +384,11 @@ Reviewed Feature 5 against the `building-pydantic-ai-agents` + `pydantic-ai-harn
 
 ## Package / layout
 
-**Resolved:** fresh repo `deverino-v2`, package `deverino_v2` (src layout, `uv`). Current
+**Resolved:** fresh repo `corvid-harness`, package `corvid_harness` (src layout, `uv`). Current
 layout:
 
 ```
-src/deverino_v2/
+src/corvid_harness/
   config.py          # Settings (pydantic-settings) — PROVIDER + AZURE_OPENAI_* / ANTHROPIC_* +
                      #   UsageLimits (max_request_limit/max_total_tokens/max_tool_calls) + usage_limits()
   deps.py            # Deps(workspace, bus, state, tool_policy, run_control) + make_deps() wiring factory
@@ -443,7 +443,7 @@ tests/
 ## Open questions (to iterate)
 
 1. ~~Package location: fresh parallel `harness/` vs `harness_poc/v3/`?~~ → **resolved:**
-   fresh repo `deverino-v2`.
+   fresh repo `corvid-harness`.
 2. ~~Skill compiler seam: wire `SkillBundle` into tool schemas, or drop the LLM pipeline?~~
    → **resolved:** cut the LLM compiler pipeline; keep a **deterministic** frontmatter → `Tool`
    mapper (one frontmatter parser, one alias resolver, pydantic args). The seam is documented
@@ -464,7 +464,7 @@ tests/
    modeled as distinct event types (`StateChangeProposed` → `Accepted`/`Rejected`) with a
    pending-state projection — not the old blob ceremony. YAGNI until a consumer asks.
 6. ~~What should the new harness be **called** (package name / codename), given `v2` is
-   taken?~~ → **resolved:** `deverino-v2` / package `deverino_v2` / agent name `deverino`.
+   taken?~~ → **resolved:** `corvid-harness` / package `corvid_harness` / agent name `corvid-harness`.
 
 ### Next-up candidates (pick one to continue)
 

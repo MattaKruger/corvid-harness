@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import pytest
 
-from deverino_v2.blackboard import (
+from corvid_harness.blackboard import (
     Blackboard,
     MemorySearchRequest,
     MemoryWriteRequest,
@@ -17,7 +17,7 @@ from deverino_v2.blackboard import (
     SkillPermissions,
     StatePayload,
 )
-from deverino_v2.events import (
+from corvid_harness.events import (
     EventBus,
     EventStore,
     MemoryRecorded,

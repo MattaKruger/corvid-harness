@@ -29,11 +29,11 @@
 
 | File | Responsibility |
 |---|---|
-| `src/deverino_v2/session.py` | Process-local coordinator, transient `SessionEvent` types, event replay, history, primary streaming, context-map refresh, compaction. |
-| `src/deverino_v2/agent.py` | Primary-agent-only hooks: lifecycle publication and context-map request injection. Removes event replay and post-run refresh. |
-| `src/deverino_v2/__init__.py` | REPL adapter over `SessionCoordinator`; preserves command-line session behavior and output wording. |
-| `src/deverino_v2/tui.py` | Textual rendering adapter over coordinator events; owns widgets and selected model only. |
-| `src/deverino_v2/tui_turn.py` | Delete after moving its events and streaming logic to `session.py`. |
+| `src/corvid_harness/session.py` | Process-local coordinator, transient `SessionEvent` types, event replay, history, primary streaming, context-map refresh, compaction. |
+| `src/corvid_harness/agent.py` | Primary-agent-only hooks: lifecycle publication and context-map request injection. Removes event replay and post-run refresh. |
+| `src/corvid_harness/__init__.py` | REPL adapter over `SessionCoordinator`; preserves command-line session behavior and output wording. |
+| `src/corvid_harness/tui.py` | Textual rendering adapter over coordinator events; owns widgets and selected model only. |
+| `src/corvid_harness/tui_turn.py` | Delete after moving its events and streaming logic to `session.py`. |
 | `tests/test_session.py` | Public coordinator contract tests. |
 | `tests/test_smoke.py` | Update replay and context-map integration tests to use the coordinator. |
 | `tests/test_control.py` | Update REPL pause and budget tests through the coordinator-backed REPL. |
@@ -44,7 +44,7 @@
 ## Interfaces
 
 ```python
-# src/deverino_v2/session.py
+# src/corvid_harness/session.py
 class SessionCoordinator:
     def __init__(
         self,
@@ -106,15 +106,15 @@ class CompactionResult:
 
 `compact()` takes the model per call because the frontend owns model selection. With no model supplied and no `agent.model`, it raises `RuntimeError("no active model")`, which both frontends render through their existing `history compaction failed: {exc}` string.
 
-`limits` is exposed because `DeverinoTUI._status_text()` renders `total_tokens_limit`, and `tests/test_tui.py::test_tui_status_shows_configured_total_token_limit` overrides it.
+`limits` is exposed because `CorvidHarnessTUI._status_text()` renders `total_tokens_limit`, and `tests/test_tui.py::test_tui_status_shows_configured_total_token_limit` overrides it.
 
 ---
 
 ### Task 1: Create the coordinator and move lifecycle boundaries
 
 **Files:**
-- Create: `src/deverino_v2/session.py`
-- Modify: `src/deverino_v2/agent.py`
+- Create: `src/corvid_harness/session.py`
+- Modify: `src/corvid_harness/agent.py`
 - Create: `tests/test_session.py`
 - Modify: `tests/test_smoke.py:110-140`
 
@@ -175,7 +175,7 @@ Run:
 uv run pytest tests/test_session.py -q
 ```
 
-Expected: collection fails because `deverino_v2.session` does not exist.
+Expected: collection fails because `corvid_harness.session` does not exist.
 
 - [ ] **Step 3: Implement `session.py`**
 
@@ -216,7 +216,7 @@ Implement `compact()` with `compact_history(list(self._history), model=model, fo
 
 - [ ] **Step 4: Make primary hooks primary-only**
 
-In `src/deverino_v2/agent.py`:
+In `src/corvid_harness/agent.py`:
 
 - delete `_event_replay_hooks()` and remove it from the capability list;
 - split `_context_map_hooks()` into `_context_map_injection_hooks()` containing only `before_model_request` injection;
@@ -241,8 +241,8 @@ Run:
 
 ```bash
 uv run pytest tests/test_session.py tests/test_smoke.py tests/test_context_map.py -q
-uv run ruff check src/deverino_v2/session.py src/deverino_v2/agent.py tests/test_session.py tests/test_smoke.py tests/test_context_map.py
-uv run ty check src/deverino_v2/session.py src/deverino_v2/agent.py
+uv run ruff check src/corvid_harness/session.py src/corvid_harness/agent.py tests/test_session.py tests/test_smoke.py tests/test_context_map.py
+uv run ty check src/corvid_harness/session.py src/corvid_harness/agent.py
 ```
 
 Expected: all selected tests pass, Ruff is clean, and Ty reports no diagnostics.
@@ -250,14 +250,14 @@ Expected: all selected tests pass, Ruff is clean, and Ty reports no diagnostics.
 - [ ] **Step 6: Commit the coordinator core**
 
 ```bash
-git add src/deverino_v2/session.py src/deverino_v2/agent.py tests/test_session.py tests/test_smoke.py tests/test_context_map.py
+git add src/corvid_harness/session.py src/corvid_harness/agent.py tests/test_session.py tests/test_smoke.py tests/test_context_map.py
 git commit -m "Add session coordinator core"
 ```
 
 ### Task 2: Migrate the REPL to the coordinator
 
 **Files:**
-- Modify: `src/deverino_v2/__init__.py:38-154`
+- Modify: `src/corvid_harness/__init__.py:38-154`
 - Modify: `tests/test_smoke.py:177-281`
 - Modify: `tests/test_control.py:197-255`
 
@@ -309,7 +309,7 @@ Expected: the new test fails until `run_repl()` routes turns through `SessionCoo
 
 In `run_repl()`:
 
-1. instantiate one `SessionCoordinator(agent, deps, session_id=session, limits=usage_limits())` before processing inputs — pass the limits explicitly so `tests/test_control.py::test_repl_surfaces_usage_limit_exceeded`, which patches the module-level `deverino_v2.usage_limits`, keeps its seam;
+1. instantiate one `SessionCoordinator(agent, deps, session_id=session, limits=usage_limits())` before processing inputs — pass the limits explicitly so `tests/test_control.py::test_repl_surfaces_usage_limit_exceeded`, which patches the module-level `corvid_harness.usage_limits`, keeps its seam;
 2. replace the local `history` and `limits` variables with coordinator operations;
 3. on `/compact`, call `asyncio.run(coordinator.compact(compact_focus(prompt)))` and print the existing changed/unchanged wording from the returned `CompactionResult`;
 4. for ordinary input, consume `coordinator.run_turn(prompt)` through an async helper passed to `asyncio.run()`;
@@ -324,8 +324,8 @@ Run:
 
 ```bash
 uv run pytest tests/test_smoke.py tests/test_control.py tests/test_compaction.py -q
-uv run ruff check src/deverino_v2/__init__.py tests/test_smoke.py tests/test_control.py
-uv run ty check src/deverino_v2/__init__.py
+uv run ruff check src/corvid_harness/__init__.py tests/test_smoke.py tests/test_control.py
+uv run ty check src/corvid_harness/__init__.py
 ```
 
 Expected: all selected tests pass and static checks are clean.
@@ -333,19 +333,19 @@ Expected: all selected tests pass and static checks are clean.
 - [ ] **Step 5: Commit the REPL migration**
 
 ```bash
-git add src/deverino_v2/__init__.py tests/test_smoke.py tests/test_control.py
+git add src/corvid_harness/__init__.py tests/test_smoke.py tests/test_control.py
 git commit -m "Route REPL turns through coordinator"
 ```
 
 ### Task 3: Migrate the TUI and remove `TurnRunner`
 
 **Files:**
-- Modify: `src/deverino_v2/tui.py:100-125,289-337,538-664`
-- Delete: `src/deverino_v2/tui_turn.py`
+- Modify: `src/corvid_harness/tui.py:100-125,289-337,538-664`
+- Delete: `src/corvid_harness/tui_turn.py`
 - Modify: `tests/test_tui.py`
 
 **Interfaces:**
-- Consumes: `SessionCoordinator`, `SessionEvent`, and `CompactionResult` from `deverino_v2.session`.
+- Consumes: `SessionCoordinator`, `SessionEvent`, and `CompactionResult` from `corvid_harness.session`.
 - Produces: a TUI that renders coordinator events and delegates all session state to the coordinator.
 
 - [ ] **Step 1: Write failing TUI migration tests**
@@ -358,7 +358,7 @@ Add this regression test beside `test_cancelled_turn_does_not_replace_completed_
 async def test_tui_reads_history_from_coordinator_after_completion(tmp_path):
     deps = make_deps(tmp_path)
     agent = build_agent(deps, model="test")
-    app = DeverinoTUI(agent, deps, label="test")
+    app = CorvidHarnessTUI(agent, deps, label="test")
 
     with agent.override(model=_stream_from(["complete"])):
         async with app.run_test(size=(80, 24)) as pilot:
@@ -387,7 +387,7 @@ Expected: failures reference the missing `_coordinator` attribute and the still-
 
 - [ ] **Step 3: Replace TUI run ownership**
 
-In `DeverinoTUI.__init__`:
+In `CorvidHarnessTUI.__init__`:
 
 - create `self._coordinator = SessionCoordinator(agent, deps, session_id=session, limits=usage_limits())`;
 - remove `self.history`, `self._limits`, and `self._runner`; `_status_text()` reads
@@ -408,8 +408,8 @@ Run:
 
 ```bash
 uv run pytest tests/test_tui.py -q
-uv run ruff check src/deverino_v2/tui.py src/deverino_v2/session.py tests/test_tui.py
-uv run ty check src/deverino_v2/tui.py src/deverino_v2/session.py
+uv run ruff check src/corvid_harness/tui.py src/corvid_harness/session.py tests/test_tui.py
+uv run ty check src/corvid_harness/tui.py src/corvid_harness/session.py
 ```
 
 Expected: the full TUI suite passes. Cancellation preserves rendered partial prose and coordinator history. One active turn remains enforced by the existing UI state guard.
@@ -417,8 +417,8 @@ Expected: the full TUI suite passes. Cancellation preserves rendered partial pro
 - [ ] **Step 5: Commit the TUI migration**
 
 ```bash
-git add src/deverino_v2/tui.py src/deverino_v2/session.py tests/test_tui.py tests/test_session.py
-git rm src/deverino_v2/tui_turn.py tests/test_tui_turn.py
+git add src/corvid_harness/tui.py src/corvid_harness/session.py tests/test_tui.py tests/test_session.py
+git rm src/corvid_harness/tui_turn.py tests/test_tui_turn.py
 git commit -m "Route TUI turns through coordinator"
 ```
 

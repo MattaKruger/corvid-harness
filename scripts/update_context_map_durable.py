@@ -17,10 +17,10 @@ sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
 from pydantic_ai.models import Model
 
-from deverino_v2.agent import build_agent
-from deverino_v2.config import settings
-from deverino_v2.deps import make_deps
-from deverino_v2.events import StateAppended
+from corvid_harness.agent import build_agent
+from corvid_harness.config import settings
+from corvid_harness.deps import make_deps
+from corvid_harness.events import StateAppended
 
 
 async def main() -> None:

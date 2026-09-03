@@ -20,14 +20,14 @@ from pydantic_evals.evaluators import (
     TrajectoryMatch,
 )
 
-from deverino_v2.evals.cli import run
-from deverino_v2.evals.context_map_models import (
+from corvid_harness.evals.cli import run
+from corvid_harness.evals.context_map_models import (
     ContextMapEvalInput,
     ContextMapEvalTurn,
     EvidenceSpec,
 )
-from deverino_v2.evals.context_map_runner import make_context_map_eval_task
-from deverino_v2.evals.evaluators import (
+from corvid_harness.evals.context_map_runner import make_context_map_eval_task
+from corvid_harness.evals.evaluators import (
     TURN_EVALUATORS,
     EventSequence,
     HasObservation,
@@ -38,8 +38,8 @@ from deverino_v2.evals.evaluators import (
     ToolResultsContain,
     ToolReturnMatchesCall,
 )
-from deverino_v2.evals.models import EvalEvent, EvalInput, EvalTurn
-from deverino_v2.evals.runner import configure_tracing, make_eval_task
+from corvid_harness.evals.models import EvalEvent, EvalInput, EvalTurn
+from corvid_harness.evals.runner import configure_tracing, make_eval_task
 
 
 def test_tool_return_matches_call_explains_missing_return():
@@ -175,7 +175,7 @@ async def test_eval_task_scores_response_trajectory_arguments_events_and_budgets
         ]
     )
     model = FunctionModel(lambda _messages, _info: next(responses))
-    monkeypatch.setattr("deverino_v2.evals.runner.build_model", lambda _provider: model)
+    monkeypatch.setattr("corvid_harness.evals.runner.build_model", lambda _provider: model)
 
     dataset = Dataset[EvalInput, EvalTurn, None](
         name="agent-turns",
@@ -235,7 +235,7 @@ async def test_eval_task_preserves_large_tool_arguments(
         ]
     )
     monkeypatch.setattr(
-        "deverino_v2.evals.runner.build_model",
+        "corvid_harness.evals.runner.build_model",
         lambda _provider: FunctionModel(lambda _messages, _info: next(responses)),
     )
 
@@ -320,7 +320,7 @@ async def test_tool_use_dataset_passes_with_scripted_function_model(
         return next(scripted_responses)
 
     monkeypatch.setattr(
-        "deverino_v2.evals.runner.build_model",
+        "corvid_harness.evals.runner.build_model",
         lambda _provider: FunctionModel(scripted_model),
     )
     dataset = Dataset[EvalInput, EvalTurn, None].from_file(
@@ -517,7 +517,7 @@ async def test_delegation_dataset_passes_with_scripted_function_model(
         return next(delegated if info.output_tools else primary)
 
     monkeypatch.setattr(
-        "deverino_v2.evals.runner.build_model",
+        "corvid_harness.evals.runner.build_model",
         lambda _provider: FunctionModel(scripted_model),
     )
     dataset = Dataset[EvalInput, EvalTurn, None].from_file(
@@ -592,10 +592,10 @@ cases:
         ]
     )
     monkeypatch.setattr(
-        "deverino_v2.evals.runner.build_model",
+        "corvid_harness.evals.runner.build_model",
         lambda _provider: FunctionModel(lambda _messages, _info: next(responses)),
     )
-    monkeypatch.setattr("deverino_v2.evals.cli.configured_providers", lambda: ["azure"])
+    monkeypatch.setattr("corvid_harness.evals.cli.configured_providers", lambda: ["azure"])
 
     assert run([str(dataset), "--provider", "azure"]) == 1
     assert "event_sequence" in capsys.readouterr().out
@@ -638,7 +638,7 @@ async def test_context_map_eval_task_isolates_cases_and_advances_past_the_seed(
     monkeypatch: pytest.MonkeyPatch,
 ):
     monkeypatch.setattr(
-        "deverino_v2.evals.context_map_runner.build_model",
+        "corvid_harness.evals.context_map_runner.build_model",
         lambda _provider: FunctionModel(
             lambda _messages, _info: ModelResponse(parts=[TextPart(content='{"observations": []}')])
         ),
@@ -695,7 +695,7 @@ async def test_context_map_eval_compares_pipelines_and_reports_refresh_metrics(
         return ModelResponse(parts=[TextPart(content='{"operations":[]}')])
 
     monkeypatch.setattr(
-        "deverino_v2.evals.context_map_runner.build_model",
+        "corvid_harness.evals.context_map_runner.build_model",
         lambda _provider: FunctionModel(model),
     )
     task = make_context_map_eval_task("azure")
@@ -842,12 +842,12 @@ cases:
     )
 
     monkeypatch.setattr(
-        "deverino_v2.evals.context_map_runner.build_model",
+        "corvid_harness.evals.context_map_runner.build_model",
         lambda _provider: FunctionModel(
             lambda _messages, _info: ModelResponse(parts=[TextPart(content='{"observations": []}')])
         ),
     )
-    monkeypatch.setattr("deverino_v2.evals.context_map_cli.configured_providers", lambda: ["azure"])
+    monkeypatch.setattr("corvid_harness.evals.context_map_cli.configured_providers", lambda: ["azure"])
     # Rich's table wraps a cell across multiple rendered rows once its content exceeds the
     # detected console width, and each wrapped row also carries the neighboring columns'
     # continuation content — so a plain whitespace-strip of the captured text does not
@@ -856,7 +856,7 @@ cases:
     # the first place, which removes the dependency on the ambient terminal width outright.
     monkeypatch.setenv("COLUMNS", "200")
 
-    from deverino_v2.evals.context_map_cli import run as context_map_run
+    from corvid_harness.evals.context_map_cli import run as context_map_run
 
     assert context_map_run([str(dataset), "--provider", "azure"]) == 1
     output = capsys.readouterr().out
@@ -922,12 +922,12 @@ cases:
         )
 
     monkeypatch.setattr(
-        "deverino_v2.evals.context_map_runner.build_model",
+        "corvid_harness.evals.context_map_runner.build_model",
         lambda _provider: FunctionModel(model),
     )
-    monkeypatch.setattr("deverino_v2.evals.context_map_cli.configured_providers", lambda: ["azure"])
+    monkeypatch.setattr("corvid_harness.evals.context_map_cli.configured_providers", lambda: ["azure"])
 
-    from deverino_v2.evals.context_map_cli import run as context_map_run
+    from corvid_harness.evals.context_map_cli import run as context_map_run
 
     assert context_map_run([str(dataset), "--provider", "azure", "--show-error-stacktrace"]) == 1
     captured = capsys.readouterr()
@@ -1004,7 +1004,7 @@ async def test_backlog_exceeds_cap_case_resolves_the_dispute_once_the_backlog_dr
         )
 
     monkeypatch.setattr(
-        "deverino_v2.evals.context_map_runner.build_model",
+        "corvid_harness.evals.context_map_runner.build_model",
         lambda _provider: FunctionModel(model),
     )
 
@@ -1071,7 +1071,7 @@ async def test_dispute_resolution_evaluators_accept_stable_key_replacement(
         )
 
     monkeypatch.setattr(
-        "deverino_v2.evals.context_map_runner.build_model",
+        "corvid_harness.evals.context_map_runner.build_model",
         lambda _provider: FunctionModel(model),
     )
 
@@ -1124,7 +1124,7 @@ async def test_kind_classification_case_yields_schema_and_insight_kinds(
         )
 
     monkeypatch.setattr(
-        "deverino_v2.evals.context_map_runner.build_model",
+        "corvid_harness.evals.context_map_runner.build_model",
         lambda _provider: FunctionModel(model),
     )
 
@@ -1187,7 +1187,7 @@ async def test_budget_projection_drops_constant_kind_but_keeps_dispute_kind(
         )
 
     monkeypatch.setattr(
-        "deverino_v2.evals.context_map_runner.build_model",
+        "corvid_harness.evals.context_map_runner.build_model",
         lambda _provider: FunctionModel(model),
     )
 

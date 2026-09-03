@@ -24,7 +24,7 @@ run appends to the durable log alongside real sessions.
 Two ways out. In a script, override the setting before building deps:
 
 ```python
-from deverino_v2.config import settings
+from corvid_harness.config import settings
 
 settings.database_url = ""  # in-memory EventStore
 ```
@@ -33,15 +33,15 @@ Or point `DATABASE_URL` at a throwaway database. Setting it to empty does not wo
 
 ## Path 1 — 60 seconds, no model, no database
 
-Save as `drive.py` anywhere and run it with `uv run --project /path/to/deverino-v2 python drive.py`:
+Save as `drive.py` anywhere and run it with `uv run --project /path/to/corvid-harness python drive.py`:
 
 ```python
 import asyncio
 from pathlib import Path
 
-from deverino_v2.blackboard import MemorySearchRequest, MemoryWriteRequest
-from deverino_v2.config import settings
-from deverino_v2.deps import make_deps
+from corvid_harness.blackboard import MemorySearchRequest, MemoryWriteRequest
+from corvid_harness.config import settings
+from corvid_harness.deps import make_deps
 
 
 async def main():
@@ -92,7 +92,7 @@ list.
 
 ## Path 2 — through a real skill
 
-The end a model actually sees. Two files under `<workspace>/deverino/skills/remember/`.
+The end a model actually sees. Two files under `<workspace>/corvid-harness/skills/remember/`.
 
 `SKILL.md`:
 
@@ -127,8 +127,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from deverino_v2.blackboard import MemorySearchRequest, MemoryWriteRequest
-from deverino_v2.skills import SkillContext
+from corvid_harness.blackboard import MemorySearchRequest, MemoryWriteRequest
+from corvid_harness.skills import SkillContext
 
 
 async def execute(ctx: SkillContext, arguments: dict[str, Any]) -> str:
@@ -145,7 +145,7 @@ async def execute(ctx: SkillContext, arguments: dict[str, Any]) -> str:
     return "Remembered. Currently held:\n" + "\n".join(lines)
 ```
 
-Then `uv run deverino-v2` in that workspace and ask it to remember something. The model has
+Then `uv run corvid-harness` in that workspace and ask it to remember something. The model has
 to call `load_capability(skills)` before the skill is callable, which it does on its own once
 the catalog mentions it.
 
@@ -175,10 +175,10 @@ from pathlib import Path
 from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart
 from pydantic_ai.models.function import FunctionModel
 
-from deverino_v2.agent import build_agent
-from deverino_v2.config import settings
-from deverino_v2.deps import make_deps
-from deverino_v2.events import ToolReturned
+from corvid_harness.agent import build_agent
+from corvid_harness.config import settings
+from corvid_harness.deps import make_deps
+from corvid_harness.events import ToolReturned
 
 settings.database_url = ""
 deps = make_deps(Path("."))
@@ -226,22 +226,22 @@ written in one process is there in the next one.
 
 `run_repl` (`__init__.py:30`) takes `inputs: Iterable[str]`, so the conversational core is
 drivable without stdin, with the real agent, the real hooks, and the real durable store.
-`chat()` just wraps it in an input loop, which also means `echo "…" | uv run deverino-v2`
+`chat()` just wraps it in an input loop, which also means `echo "…" | uv run corvid-harness`
 works for a quick live turn.
 
 Use a throwaway database rather than the real log:
 
 ```bash
-docker compose exec -T postgres psql -U deverino -c "CREATE DATABASE memdemo;"
-DATABASE_URL=postgresql+asyncpg://deverino:deverino@localhost:55432/memdemo \
-  uv run alembic -c src/deverino_v2/storage/migrations/alembic.ini upgrade head
+docker compose exec -T postgres psql -U corvid-harness -c "CREATE DATABASE memdemo;"
+DATABASE_URL=postgresql+asyncpg://corvid-harness:corvid-harness@localhost:55432/memdemo \
+  uv run alembic -c src/corvid_harness/storage/migrations/alembic.ini upgrade head
 ```
 
 Then run a script that calls `run_repl` with the scripted model from Path 2, and finish it
 with a dump of what memory holds:
 
 ```python
-from deverino_v2 import run_repl
+from corvid_harness import run_repl
 
 with agent.override(model=FunctionModel(model)):
     run_repl(agent, deps, inputs=["remember this"])
@@ -273,7 +273,7 @@ results, by design
 Pass a name and the conversation is resumable:
 
 ```bash
-uv run deverino-v2 --session conv-a      # or deverino-tui --session conv-a
+uv run corvid-harness --session conv-a      # or corvid-harness-tui --session conv-a
 ```
 
 In a script, `run_repl(agent, deps, inputs=[...], session="conv-a")`. The same name in a
@@ -284,7 +284,7 @@ name.
 Drop the database when you're done:
 
 ```bash
-docker compose exec -T postgres psql -U deverino -c "DROP DATABASE memdemo;"
+docker compose exec -T postgres psql -U corvid-harness -c "DROP DATABASE memdemo;"
 ```
 
 ## Checking the permission gate
@@ -323,7 +323,7 @@ rebuild it exactly. Against PostgreSQL:
 
 ```bash
 docker compose up -d postgres
-uv run alembic -c src/deverino_v2/storage/migrations/alembic.ini upgrade head
+uv run alembic -c src/corvid_harness/storage/migrations/alembic.ini upgrade head
 ```
 
 then run Path 1 without the `settings.database_url = ""` line, twice. The second run's

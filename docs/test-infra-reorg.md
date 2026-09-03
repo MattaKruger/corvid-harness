@@ -37,10 +37,10 @@ Every test file maps to one or more source modules. Below is the as-is layout wi
 
 ## 2. Proposed Source-Mirror Layout
 
-Align `tests/` to mirror `src/deverino_v2/`. Each source sub-package gets its own test sub-package. Integration tests stay flat.
+Align `tests/` to mirror `src/corvid_harness/`. Each source sub-package gets its own test sub-package. Integration tests stay flat.
 
 ```
-src/deverino_v2/
+src/corvid_harness/
     __init__.py
     agent.py
     config.py
@@ -195,7 +195,7 @@ tests/
 
 ### Rationale
 
-- **1:1 mirror** — every `src/deverino_v2/<pkg>/<module>.py` has a corresponding `tests/<pkg>/test_<module>.py`. No ambiguity about where a test belongs.
+- **1:1 mirror** — every `src/corvid_harness/<pkg>/<module>.py` has a corresponding `tests/<pkg>/test_<module>.py`. No ambiguity about where a test belongs.
 - **Integration stays flat** — cross-cutting concerns (compaction, smoke, TUI agent wiring) stay in `tests/`. They test the composed system, not a single module.
 - **Discoverable** — `pytest tests/blackboard/` runs all blackboard tests. `pytest tests/` runs everything.
 - **No `__init__.py` in test packages** — keeps them out of `sys.modules` and avoids import side-effects.

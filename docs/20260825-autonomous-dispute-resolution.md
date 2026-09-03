@@ -68,8 +68,8 @@ BaseEvent.type is correctly required. All concrete event subclasses
 Literal[...] fields. The "type mismatch" dispute was based on incomplete
 inspection of how Pydantic defaults work.
 
-Verified at: src/deverino_v2/events/base.py:35 (BaseEvent.type: str)
-and src/deverino_v2/events/base.py:83-108 (concrete subclasses with defaults)
+Verified at: src/corvid_harness/events/base.py:35 (BaseEvent.type: str)
+and src/corvid_harness/events/base.py:83-108 (concrete subclasses with defaults)
 """
 
 await ctx.deps.blackboard.state.append("notes", findings)
@@ -140,8 +140,8 @@ You don't need to wait until the end of a run to record findings. As soon as you
 Turn 1:
 - User provides task
 - Agent sees [baseevent-type-field] and [capability-api-correction] disputes in context-map
-- Agent reads src/deverino_v2/events/base.py to understand BaseEvent.type
-- Agent reads src/deverino_v2/agent.py:276 to see how Capability is used
+- Agent reads src/corvid_harness/events/base.py to understand BaseEvent.type
+- Agent reads src/corvid_harness/agent.py:276 to see how Capability is used
 - Agent runs: python -c "from pydantic_ai.capabilities import AbstractCapability, Capability; print(Capability.__mro__)"
 - Agent records: await ctx.deps.blackboard.state.append("notes", "[false_positive] capability-api-correction: ...")
 - Agent records: await ctx.deps.blackboard.state.append("notes", "[confirmed] baseevent-type-field: ...")

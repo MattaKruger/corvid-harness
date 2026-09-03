@@ -1,6 +1,6 @@
 """Headless smoke tests for the Textual TUI over ``agent.iter()``.
 
-Drives :class:`DeverinoTUI` with a :class:`FunctionModel` (no real provider call)
+Drives :class:`CorvidHarnessTUI` with a :class:`FunctionModel` (no real provider call)
 via Textual's ``run_test()`` pilot and calls :meth:`_execute` directly — that
 exercises the native ``agent.iter()`` event-stream rendering (text deltas, tool
 call/result events, final output) without flaky keypress input.
@@ -36,13 +36,13 @@ from textual.widget import Widget
 from textual.widgets import Collapsible, Markdown, Select, Static, TextArea
 from textual.widgets.markdown import MarkdownBlock, MarkdownStream
 
-from deverino_v2 import session, tui
-from deverino_v2.agent import build_agent
-from deverino_v2.config import settings
-from deverino_v2.deps import make_deps
-from deverino_v2.events import ContextMapDistilled, ContextObservation, StateAppended
-from deverino_v2.session import SessionCoordinator
-from deverino_v2.tui import DEVERINO_DARK, DeverinoTUI, TurnState
+from corvid_harness import session, tui
+from corvid_harness.agent import build_agent
+from corvid_harness.config import settings
+from corvid_harness.deps import make_deps
+from corvid_harness.events import ContextMapDistilled, ContextObservation, StateAppended
+from corvid_harness.session import SessionCoordinator
+from corvid_harness.tui import CORVID_HARNESS_DARK, CorvidHarnessTUI, TurnState
 
 pytestmark = pytest.mark.asyncio
 
@@ -72,7 +72,7 @@ def _stream_from(
     return FunctionModel(stream_function=stream_fn)
 
 
-def _transcript_text(app: DeverinoTUI) -> str:
+def _transcript_text(app: CorvidHarnessTUI) -> str:
     """Everything the conversation column shows, in order.
 
     ``get_selection(SELECT_ALL)`` is Textual's own text extraction (``widget.py:4213``), so
@@ -99,7 +99,7 @@ async def _paced_out(pilot, block: Markdown, source: str, *, limit: float = 2.0)
         await pilot.pause(tui._TICK)
 
 
-async def _submit(app: DeverinoTUI, pilot, prompt: str) -> None:
+async def _submit(app: CorvidHarnessTUI, pilot, prompt: str) -> None:
     app.query_one("#prompt", TextArea).text = prompt
     app.post_message(events.Key("ctrl+enter", None))
     await pilot.pause()
@@ -110,7 +110,7 @@ async def _submit(app: DeverinoTUI, pilot, prompt: str) -> None:
 
 
 async def _drive(agent, deps, prompt: str) -> str:
-    app = DeverinoTUI(agent, deps, label="test")
+    app = CorvidHarnessTUI(agent, deps, label="test")
     async with app.run_test(size=(80, 24)) as pilot:
         await pilot.pause()
         await _submit(app, pilot, prompt)
@@ -127,10 +127,10 @@ def _app_with_held_stream(tmp_path, entered: asyncio.Event, release: asyncio.Eve
         yield "finished"
 
     agent = build_agent(deps, model="test")
-    return DeverinoTUI(agent, deps, label="test"), agent, FunctionModel(stream_function=stream_fn)
+    return CorvidHarnessTUI(agent, deps, label="test"), agent, FunctionModel(stream_function=stream_fn)
 
 
-async def _settle_cancelled(app: DeverinoTUI, pilot) -> None:
+async def _settle_cancelled(app: CorvidHarnessTUI, pilot) -> None:
     deadline = time.monotonic() + 5
     while app._turn_state is not TurnState.IDLE and time.monotonic() < deadline:
         await pilot.pause()
@@ -177,7 +177,7 @@ async def test_transcript_scrolls_while_sync_skill_tool_is_running(tmp_path, mon
     event loop is pinned until release, so the wheel handler cannot run within 100 ms
     of the tool starting.
     """
-    skill_dir = tmp_path / "deverino" / "skills" / "blocking"
+    skill_dir = tmp_path / "corvid-harness" / "skills" / "blocking"
     skill_dir.mkdir(parents=True)
     skill_dir.joinpath("SKILL.md").write_text(
         "---\n"
@@ -191,7 +191,7 @@ async def test_transcript_scrolls_while_sync_skill_tool_is_running(tmp_path, mon
 
     deps = make_deps(tmp_path)
     agent = build_agent(deps, model="test")
-    app = DeverinoTUI(agent, deps, label="test")
+    app = CorvidHarnessTUI(agent, deps, label="test")
 
     started: dict[str, float] = {}
     handled: dict[str, float] = {}
@@ -225,11 +225,11 @@ async def test_transcript_scrolls_while_sync_skill_tool_is_running(tmp_path, mon
         release.wait()
         return "blocking-tool-finished"
 
-    fake_module = types.ModuleType("deverino_fake_blocking_skill")
+    fake_module = types.ModuleType("corvid_harness_fake_blocking_skill")
     # setattr, not assignment: ModuleType has no static `execute` attribute for ty to check.
     setattr(fake_module, "execute", blocking_execute)  # noqa: B010
     monkeypatch.setattr(
-        "deverino_v2.skills.registry._import_skill_module",
+        "corvid_harness.skills.registry._import_skill_module",
         lambda module_name, skill_dir: fake_module,
     )
 
@@ -359,7 +359,7 @@ async def test_tool_retry_exhaustion_renders_recoverable_model_error(tmp_path):
         # Raw empty-string arguments never satisfy the schema, so retries exhaust.
         yield {0: DeltaToolCall(name="remember", json_args="", tool_call_id="x")}
 
-    app = DeverinoTUI(agent, deps, label="test")
+    app = CorvidHarnessTUI(agent, deps, label="test")
     with agent.override(model=FunctionModel(stream_function=stream_fn)):
         async with app.run_test(size=(80, 24)) as pilot:
             await pilot.pause()
@@ -415,7 +415,7 @@ async def test_tui_renders_final_output(tmp_path):
 
 async def test_textarea_enter_inserts_newline(tmp_path):
     deps = make_deps(tmp_path)
-    app = DeverinoTUI(build_agent(deps, model="test"), deps, label="test")
+    app = CorvidHarnessTUI(build_agent(deps, model="test"), deps, label="test")
 
     async with app.run_test(size=(80, 24)) as pilot:
         await pilot.pause()
@@ -430,7 +430,7 @@ async def test_textarea_ctrl_enter_submits_exact_multiline_prompt(tmp_path):
     deps = make_deps(tmp_path)
     agent = build_agent(deps, model="test")
     prompts: list[str] = []
-    app = DeverinoTUI(agent, deps, label="test")
+    app = CorvidHarnessTUI(agent, deps, label="test")
 
     class FakeCoordinator(SessionCoordinator):
         async def run_turn(self, prompt, *, model=None, cancellation_token=None):
@@ -468,7 +468,7 @@ async def test_streamed_prose_stays_where_it_rendered(tmp_path):
         await release.wait()
 
     agent = build_agent(deps, model="test")
-    app = DeverinoTUI(agent, deps, label="test")
+    app = CorvidHarnessTUI(agent, deps, label="test")
     with agent.override(model=FunctionModel(stream_function=stream_fn)):
         async with app.run_test(size=(80, 24)) as pilot:
             await pilot.pause()
@@ -559,7 +559,7 @@ async def test_prose_finishes_before_a_tool_call_is_logged(tmp_path, monkeypatch
     ``_close_prose`` that precedes ``CallToolsNode`` the block is still partial here.
     """
     at_tool_call: list[str] = []
-    original_say = DeverinoTUI._say
+    original_say = CorvidHarnessTUI._say
 
     def spy(self, line, **kwargs) -> Widget:
         if str(line).startswith("⟡"):
@@ -567,7 +567,7 @@ async def test_prose_finishes_before_a_tool_call_is_logged(tmp_path, monkeypatch
             at_tool_call.append(block.source)
         return original_say(self, line, **kwargs)
 
-    monkeypatch.setattr(DeverinoTUI, "_say", spy)
+    monkeypatch.setattr(CorvidHarnessTUI, "_say", spy)
 
     deps = make_deps(tmp_path)
     agent = build_agent(deps, model="test")
@@ -596,7 +596,7 @@ async def test_prose_finishes_before_a_tool_call_is_logged(tmp_path, monkeypatch
 
 async def test_tui_status_shows_last_completed_turn_token_breakdown(tmp_path):
     deps = make_deps(tmp_path)
-    app = DeverinoTUI(build_agent(deps, model="test"), deps, label="test")
+    app = CorvidHarnessTUI(build_agent(deps, model="test"), deps, label="test")
 
     async with app.run_test(size=(80, 24)) as pilot:
         await pilot.pause()
@@ -614,7 +614,7 @@ async def test_tui_status_shows_last_completed_turn_token_breakdown(tmp_path):
 
 async def test_tui_status_shows_configured_total_token_limit(tmp_path):
     deps = make_deps(tmp_path)
-    app = DeverinoTUI(build_agent(deps, model="test"), deps, label="test")
+    app = CorvidHarnessTUI(build_agent(deps, model="test"), deps, label="test")
     app._coordinator = SessionCoordinator(
         app.agent, deps, session_id="s", limits=UsageLimits(total_tokens_limit=10_000)
     )
@@ -640,7 +640,7 @@ async def test_tui_shows_working_status_while_waiting_for_model(tmp_path):
         yield "done"
 
     agent = build_agent(deps, model="test")
-    app = DeverinoTUI(agent, deps, label="test")
+    app = CorvidHarnessTUI(agent, deps, label="test")
     with agent.override(model=FunctionModel(stream_function=stream_fn)):
         async with app.run_test(size=(80, 24)) as pilot:
             await pilot.pause()
@@ -668,7 +668,7 @@ async def test_tui_surfaces_a_failed_derived_refresh(tmp_path, monkeypatch):
 
     monkeypatch.setattr(deps.context_map, "refresh", fail)
     agent = build_agent(deps, model=_stream_from(["answered"]))
-    app = DeverinoTUI(agent, deps, label="test")
+    app = CorvidHarnessTUI(agent, deps, label="test")
 
     async with app.run_test(size=(80, 24)) as pilot:
         await pilot.pause()
@@ -683,7 +683,7 @@ async def test_tui_main_handles_keyboard_interrupt(monkeypatch):
     def interrupted(session: str | None = None) -> None:
         raise KeyboardInterrupt
 
-    monkeypatch.setattr(sys, "argv", ["deverino-tui"])
+    monkeypatch.setattr(sys, "argv", ["corvid-harness-tui"])
     monkeypatch.setattr(tui, "run_tui", interrupted)
 
     tui.main()
@@ -694,14 +694,14 @@ async def test_tui_names_the_conversation_when_a_session_is_given(tmp_path):
     deps = make_deps(tmp_path)
     agent = build_agent(deps, model="test")
 
-    app = DeverinoTUI(agent, deps, label="test", session="conv-a")
+    app = CorvidHarnessTUI(agent, deps, label="test", session="conv-a")
     async with app.run_test(size=(80, 24)) as pilot:
         await pilot.pause()
         assert deps.blackboard.agent_memory.session_id == "conv-a"
         assert "session: conv-a" in _transcript_text(app)
 
     unnamed = make_deps(tmp_path)
-    app = DeverinoTUI(build_agent(unnamed, model="test"), unnamed, label="test")
+    app = CorvidHarnessTUI(build_agent(unnamed, model="test"), unnamed, label="test")
     async with app.run_test(size=(80, 24)) as pilot:
         await pilot.pause()
         assert unnamed.blackboard.agent_memory.session_id not in ("", "conv-a")
@@ -766,7 +766,7 @@ async def test_tui_history_preserves_one_marked_context_map_per_turn(tmp_path):
         yield response_content(messages)
 
     agent = build_agent(deps, model="test")
-    app = DeverinoTUI(agent, deps, label="test")
+    app = CorvidHarnessTUI(agent, deps, label="test")
     with agent.override(model=FunctionModel(function, stream_function=stream_fn)):
         async with app.run_test(size=(80, 24)) as pilot:
             await pilot.pause()
@@ -783,7 +783,7 @@ async def test_tui_history_preserves_one_marked_context_map_per_turn(tmp_path):
             for part in getattr(message, "parts", [])
             if isinstance(part, UserPromptPart)
             for content in ([part.content] if isinstance(part.content, str) else part.content)
-            if isinstance(content, TextContent) and content.metadata == "deverino_v2.context_map"
+            if isinstance(content, TextContent) and content.metadata == "corvid_harness.context_map"
         ]
 
     assert calls[:3] == ["primary", "distiller", "cartographer"]
@@ -797,8 +797,8 @@ async def test_tui_history_preserves_one_marked_context_map_per_turn(tmp_path):
     second_marked = marked_history(second_history)
     assert len(first_marked) == len(second_marked) == 1
     assert [item.metadata for item in first_marked + second_marked] == [
-        "deverino_v2.context_map",
-        "deverino_v2.context_map",
+        "corvid_harness.context_map",
+        "corvid_harness.context_map",
     ]
     # The first turn carries the replayed map; the second carries what it distilled.
     assert first_marked[0].content == replayed_map
@@ -829,13 +829,13 @@ async def test_tui_compacts_history_without_starting_a_primary_turn(tmp_path, mo
         deps,
         model=FunctionModel(function=summary_fn, stream_function=stream_fn),
     )
-    app = DeverinoTUI(agent, deps, label="test")
+    app = CorvidHarnessTUI(agent, deps, label="test")
     app._coordinator._history = [
         ModelRequest(
             parts=[
                 UserPromptPart(
                     content=[
-                        TextContent("transient workspace map", metadata="deverino_v2.context_map"),
+                        TextContent("transient workspace map", metadata="corvid_harness.context_map"),
                         TextContent("old request"),
                     ]
                 )
@@ -868,7 +868,7 @@ async def test_tui_compacts_history_without_starting_a_primary_turn(tmp_path, mo
 async def test_tui_compaction_failure_preserves_history(tmp_path, monkeypatch):
     deps = make_deps(tmp_path)
     agent = build_agent(deps, model=_stream_from(["ordinary turn"]))
-    app = DeverinoTUI(agent, deps, label="test")
+    app = CorvidHarnessTUI(agent, deps, label="test")
     history = [ModelRequest(parts=[UserPromptPart(content="keep this")])]
     app._coordinator._history = list(history)
 
@@ -905,7 +905,7 @@ async def test_tui_renders_tool_call_and_result(tmp_path):
         else:
             yield "got pong"
 
-    app = DeverinoTUI(agent, deps, label="test")
+    app = CorvidHarnessTUI(agent, deps, label="test")
     with agent.override(model=FunctionModel(stream_function=stream_fn)):
         async with app.run_test(size=(80, 24)) as pilot:
             await pilot.pause()
@@ -941,7 +941,7 @@ async def _tool_call_state(tmp_path, tool_name: str, body) -> tuple[set[str], di
         else:
             yield "done"
 
-    app = DeverinoTUI(agent, deps, label="test")
+    app = CorvidHarnessTUI(agent, deps, label="test")
     with agent.override(model=FunctionModel(stream_function=stream_fn)):
         async with app.run_test(size=(100, 30)) as pilot:
             await pilot.pause()
@@ -981,7 +981,7 @@ async def test_tui_marks_a_failed_tool_call(tmp_path):
 async def test_tui_status_clock_freezes_after_the_turn(tmp_path):
     """A live turn shows ``⏱``; a finished one shows ``⏲``, so a frozen clock is legible."""
     deps = make_deps(tmp_path)
-    app = DeverinoTUI(build_agent(deps, model="test"), deps, label="test")
+    app = CorvidHarnessTUI(build_agent(deps, model="test"), deps, label="test")
 
     async with app.run_test(size=(80, 24)) as pilot:
         await pilot.pause()
@@ -998,7 +998,7 @@ async def test_tui_status_clock_freezes_after_the_turn(tmp_path):
 async def test_tui_shows_model_and_session_in_the_status_badge(tmp_path):
     """Model and session live in the header subtitle and the right-hand badge."""
     deps = make_deps(tmp_path)
-    app = DeverinoTUI(build_agent(deps, model="test"), deps, label="test", session="conv-a")
+    app = CorvidHarnessTUI(build_agent(deps, model="test"), deps, label="test", session="conv-a")
 
     async with app.run_test(size=(80, 24)) as pilot:
         await pilot.pause()
@@ -1008,7 +1008,7 @@ async def test_tui_shows_model_and_session_in_the_status_badge(tmp_path):
         assert "test" not in str(app.query_one("#status", Static).content)
 
 
-async def test_deverino_dark_base_colours_can_blend():
+async def test_corvid_harness_dark_base_colours_can_blend():
     """Textual derives inline code and every syntax colour by blending the base palette.
 
     An ANSI colour ignores alpha — ``Color(128, 128, 0, ansi=3).multiply_alpha(0.1)``
@@ -1017,7 +1017,7 @@ async def test_deverino_dark_base_colours_can_blend():
     near-black. Both are unreadable, and neither is visible from the theme definition.
     """
     for role in ("primary", "secondary", "warning", "error", "success", "accent"):
-        colour = Color.parse(getattr(DEVERINO_DARK, role))
+        colour = Color.parse(getattr(CORVID_HARNESS_DARK, role))
         assert colour.ansi is None, f"{role} is an ANSI colour"
         assert colour.multiply_alpha(0.1).a == pytest.approx(0.1), f"{role} ignores alpha"
 
@@ -1031,7 +1031,7 @@ async def test_tui_stacks_the_page_the_card_and_the_shadow(tmp_path):
     shadow is darker than the page it falls on, and its own fill is lighter.
     """
     deps = make_deps(tmp_path)
-    app = DeverinoTUI(build_agent(deps, model="test"), deps, label="test")
+    app = CorvidHarnessTUI(build_agent(deps, model="test"), deps, label="test")
 
     async with app.run_test(size=(80, 24)) as pilot:
         await pilot.pause()
@@ -1067,7 +1067,7 @@ async def test_tui_collapses_large_tool_result_with_unicode_byte_size(tmp_path):
         else:
             yield "done"
 
-    app = DeverinoTUI(agent, deps, label="test")
+    app = CorvidHarnessTUI(agent, deps, label="test")
     with agent.override(model=FunctionModel(stream_function=stream_fn)):
         async with app.run_test(size=(100, 30)) as pilot:
             await pilot.pause()
@@ -1117,7 +1117,7 @@ async def test_tui_survives_tool_result_shaped_like_markup(tmp_path):
         else:
             yield "done"
 
-    app = DeverinoTUI(agent, deps, label="test")
+    app = CorvidHarnessTUI(agent, deps, label="test")
     with agent.override(model=FunctionModel(stream_function=stream_fn)):
         async with app.run_test(size=(100, 30)) as pilot:
             await pilot.pause()
@@ -1140,7 +1140,7 @@ async def test_model_selector_offers_only_configured_providers(tmp_path, monkeyp
     agent = build_agent(deps, model=_stream_from(["unused"]))
 
     async def labels() -> list[str]:
-        app = DeverinoTUI(agent, deps, label="test")
+        app = CorvidHarnessTUI(agent, deps, label="test")
         async with app.run_test(size=(80, 24)) as pilot:
             await pilot.pause()
             # ``_options`` carries a leading blank entry because ``allow_blank`` is on.
@@ -1175,7 +1175,7 @@ async def test_selecting_a_model_routes_the_next_turn_to_it(tmp_path, monkeypatc
     deps = make_deps(tmp_path)
     agent = build_agent(deps, model=_stream_from(["from the built-in model"]))
 
-    app = DeverinoTUI(agent, deps, label="test")
+    app = CorvidHarnessTUI(agent, deps, label="test")
     async with app.run_test(size=(80, 24)) as pilot:
         await pilot.pause()
         app.query_one("#model", Select).value = "anthropic"
@@ -1237,12 +1237,12 @@ async def test_a_click_on_a_block_that_left_the_prose_stream_does_not_crash(tmp_
 
     A streaming prose block replaces and mounts block widgets on every delta, and the
     compositor map outlives the DOM by a frame, so the widget under the cursor can already
-    be detached. Without :class:`~deverino_v2.tui._SelectionSafeScreen` this raises
+    be detached. Without :class:`~corvid_harness.tui._SelectionSafeScreen` this raises
     ``AttributeError: 'NoneType' object has no attribute 'region'`` out of
     ``textual/screen.py`` and takes the whole app down.
     """
     deps = make_deps(tmp_path)
-    app = DeverinoTUI(build_agent(deps, model="test"), deps, label="test")
+    app = CorvidHarnessTUI(build_agent(deps, model="test"), deps, label="test")
 
     async with app.run_test(size=(80, 24)) as pilot:
         await pilot.pause()

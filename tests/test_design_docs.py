@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from deverino_v2.documents.design_docs import (
+from corvid_harness.documents.design_docs import (
     DOC_CHUNKING_VERSION,
     DesignDocMetadata,
     chunk_design_doc,
@@ -17,8 +17,8 @@ from deverino_v2.documents.design_docs import (
     read_design_docs,
     topic_slug,
 )
-from deverino_v2.skills.system_skills.search_docs.skill import execute
-from deverino_v2.vespa.models import DocHit, DocResult
+from corvid_harness.skills.system_skills.search_docs.skill import execute
+from corvid_harness.vespa.models import DocHit, DocResult
 
 # --- Identity derived from the filename --------------------------------------
 
@@ -100,9 +100,13 @@ def test_read_design_docs_covers_the_repository_corpus():
     assert cartographer.title == "Context-map Cartographer"
     assert cartographer.topic_slug == "context-map"
     assert cartographer.superseded is False
-    # Exactly one document in the corpus declares itself superseded today.
+    # The documents in the corpus that declare themselves superseded today.
     superseded = sorted(m.doc_id for m in by_id.values() if m.superseded)
-    assert superseded == ["20260820-context-map-fifo-evidence-cap-followup"]
+    assert superseded == [
+        "20260820-context-map-fifo-evidence-cap-followup",
+        "main--20260815-dreaming-consolidation-spec-01-dataclasses",
+        "main--20260815-dreaming-consolidation-spec-02-entity-extraction",
+    ]
     # Every document is present: a stem-keyed id silently dropped one of the two
     # 2026-08-20-context-map-eval-dataset documents.
     assert len(by_id) == len(docs)
@@ -330,7 +334,7 @@ async def test_an_unreachable_index_is_an_answer_not_a_crash():
     out = await execute(_ctx(retrieval), {"query": "x"})
 
     assert "could not be reached" in out
-    assert "deverino-ingest-docs" in out
+    assert "corvid-harness-ingest-docs" in out
 
 
 async def test_an_empty_result_says_the_corpus_lacks_coverage():

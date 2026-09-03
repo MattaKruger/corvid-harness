@@ -1,4 +1,4 @@
-"""Provider selection in :mod:`deverino_v2.agent`.
+"""Provider selection in :mod:`corvid_harness.agent`.
 
 ``azure`` and ``azure-deepseek`` share one endpoint, key, and API version and differ only
 in the deployment name, so the risk worth pinning is the dispatch sending both to the same
@@ -7,8 +7,8 @@ deployment. Constructing ``OpenAIChatModel`` does no network work.
 
 from __future__ import annotations
 
-from deverino_v2.agent import build_model
-from deverino_v2.config import settings
+from corvid_harness.agent import build_model
+from corvid_harness.config import settings
 
 
 def test_azure_providers_resolve_to_their_own_deployment(monkeypatch):

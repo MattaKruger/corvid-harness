@@ -7,7 +7,7 @@ import uuid
 import pytest
 from pydantic import ValidationError
 
-from deverino_v2.events import (
+from corvid_harness.events import (
     ContextMapDistilled,
     ContextObservation,
     EventBus,

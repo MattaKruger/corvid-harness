@@ -12,13 +12,13 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from deverino_v2.blackboard import (
+from corvid_harness.blackboard import (
     AgentMemory,
     Blackboard,
     MemorySearchRequest,
     MemoryWriteRequest,
 )
-from deverino_v2.events import (
+from corvid_harness.events import (
     EVENT_REGISTRY,
     EventBus,
     EventStore,

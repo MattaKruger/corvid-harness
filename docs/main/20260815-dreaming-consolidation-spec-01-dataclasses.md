@@ -1,6 +1,9 @@
 # Dreaming Consolidation — Spec 01: Output Schemas (Dataclasses)
 
-**Status:** ready for implementation
+**Status:** superseded 2026-08-22 — the types live in the single `consolidation.py`
+module, not a `consolidation/models.py`, and the two LLM output types are Pydantic models
+rather than dataclasses (they are validated structured output). `ConsolidationReport` is a
+frozen slotted dataclass as specified. See the parent doc §6.1 and §6.6.
 
 **Date:** 2026-08-15 (updated)
 
@@ -37,9 +40,9 @@ These are pure data types — no Pydantic validation, no event bus dependency, n
 
 ### File location
 
-New file: `src/deverino_v2/consolidation/models.py`
+New file: `src/corvid_harness/consolidation/models.py`
 
-This is a leaf module: it imports only stdlib and has no dependency on any Deverino package. Every other consolidation module will import from here.
+This is a leaf module: it imports only stdlib and has no dependency on any Corvid Harness package. Every other consolidation module will import from here.
 
 ### Types
 
@@ -128,7 +131,7 @@ class ConsolidationReport:
 | `dataclasses` | stdlib | `@dataclass(frozen=True, slots=True)` |
 | `typing.Literal` | stdlib | Typed operation/issue discriminators |
 
-Zero dependencies on the Deverino codebase.
+Zero dependencies on the Corvid Harness codebase.
 
 ---
 
@@ -153,8 +156,8 @@ All tests use stdlib only — no fixtures, no mocks, no event bus.
 
 ## Acceptance criteria
 
-1. `src/deverino_v2/consolidation/models.py` exists and exports `DetectedIssue`, `ConsolidationAction`, `ConsolidationReport`
+1. `src/corvid_harness/consolidation/models.py` exists and exports `DetectedIssue`, `ConsolidationAction`, `ConsolidationReport`
 2. All three types are frozen dataclasses with `slots=True`
 3. All tests pass with `pytest` (no live provider, no fixtures)
 4. `ruff check` passes on the new file
-5. Importing from `models` does not transitively import AgentMemory, EventBus, or any other Deverino module
+5. Importing from `models` does not transitively import AgentMemory, EventBus, or any other Corvid Harness module

@@ -6,9 +6,9 @@ from pathlib import Path
 
 import pytest
 
-from deverino_v2.config import Settings
+from corvid_harness.config import Settings
 
-DEFAULT_DATABASE_URL = "postgresql+asyncpg://deverino:deverino@localhost:55432/deverino"
+DEFAULT_DATABASE_URL = "postgresql+asyncpg://corvid_harness:corvid_harness@localhost:55432/corvid_harness"
 ENV_EXAMPLE = Path(__file__).resolve().parent.parent / ".env.example"
 
 

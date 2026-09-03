@@ -1,5 +1,5 @@
 [project]
-name = "deverino-v2"
+name = "corvid-harness"
 version = "0.1.0"
 description = "Add your description here"
 readme = "README.md"
@@ -24,14 +24,14 @@ dependencies = [
 ]
 
 [project.scripts]
-deverino-v2 = "deverino_v2:main"
-deverino-tui = "deverino_v2.tui:main"
-deverino-ingest = "deverino_v2.documents.ingest:main"
-deverino-ingest-docs = "deverino_v2.documents.ingest_docs:main"
-deverino-eval = "deverino_v2.evals.cli:main"
-deverino-retrieval-eval = "deverino_v2.retrieval_evaluation.cli:main"
-deverino-eval-context-map = "deverino_v2.evals.context_map_cli:main"
-deverino-forge-paper = "deverino_v2.documents.forge_paper:main"
+corvid-harness = "corvid_harness:main"
+corvid-harness-tui = "corvid_harness.tui:main"
+corvid-harness-ingest = "corvid_harness.documents.ingest:main"
+corvid-harness-ingest-docs = "corvid_harness.documents.ingest_docs:main"
+corvid-harness-eval = "corvid_harness.evals.cli:main"
+corvid-harness-retrieval-eval = "corvid_harness.retrieval_evaluation.cli:main"
+corvid-harness-eval-context-map = "corvid_harness.evals.context_map_cli:main"
+corvid-harness-forge-paper = "corvid_harness.documents.forge_paper:main"
 
 [build-system]
 requires = ["uv_build>=0.12.1,<0.13.0"]

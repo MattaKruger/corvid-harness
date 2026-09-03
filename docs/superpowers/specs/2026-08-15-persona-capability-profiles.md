@@ -25,8 +25,8 @@ granting writes, unrestricted shell access, memory mutation, or control-plane ac
 The current delegation path is:
 
 1. `delegate_task` resolves the persona body through
-   `src/deverino_v2/skills/personas.py`.
-2. `src/deverino_v2/skills/system_skills/delegate_task/skill.py:133-170` creates a plain
+   `src/corvid_harness/skills/personas.py`.
+2. `src/corvid_harness/skills/system_skills/delegate_task/skill.py:133-170` creates a plain
    `Agent[None, DelegatedTaskOutput]`.
 3. The agent receives the persona body as `system_prompt` and a text prompt containing the
    objective and context.
@@ -34,12 +34,12 @@ The current delegation path is:
 5. The result is returned as a JSON string and written to delegated-task memory.
 
 The primary agent receives `FileSystem(root_dir=deps.workspace)` and `Shell(cwd=deps.workspace)`
-capabilities in `src/deverino_v2/agent.py:276-296`; those capabilities are not inherited by the
+capabilities in `src/corvid_harness/agent.py:276-296`; those capabilities are not inherited by the
 subagent. This is documented as a Phase 2 limitation in
-`src/deverino_v2/skills/system_skills/delegate_task/SKILL.md:41-47`.
+`src/corvid_harness/skills/system_skills/delegate_task/SKILL.md:41-47`.
 
 `SkillContext` already carries the workspace and permitted blackboard view for the skill
-handler (`src/deverino_v2/skills/context.py:49-97`), but that context is used by
+handler (`src/corvid_harness/skills/context.py:49-97`), but that context is used by
 `delegate_task` to load the persona and persist its result. It is not currently adapted into
 subagent tools.
 

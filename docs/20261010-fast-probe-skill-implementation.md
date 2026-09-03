@@ -47,10 +47,10 @@ with a single, structured tool call.
 
 | File | Responsibility |
 |---|---|
-| `src/deverino_v2/skills/system_skills/fast_probe/SKILL.md` | Tool manifest — name, description, parameters (mode, snippet, file, test_path), type: skill |
-| `src/deverino_v2/skills/system_skills/fast_probe/skill.py` | `execute(ctx, arguments)` — dispatch by mode, temp-file lifecycle, structured result |
-| `src/deverino_v2/skills/system_skills/fast_probe/_temp.py` | Temp-file helpers: `write_temp`, `safe_restore`, `cleanup_temp_dir` |
-| `src/deverino_v2/skills/system_skills/fast_probe/_ty_check.py` | `ty` output parser: parse concise-format CLI diagnostics into structured `{file, line, col, rule, severity, message}` dicts |
+| `src/corvid_harness/skills/system_skills/fast_probe/SKILL.md` | Tool manifest — name, description, parameters (mode, snippet, file, test_path), type: skill |
+| `src/corvid_harness/skills/system_skills/fast_probe/skill.py` | `execute(ctx, arguments)` — dispatch by mode, temp-file lifecycle, structured result |
+| `src/corvid_harness/skills/system_skills/fast_probe/_temp.py` | Temp-file helpers: `write_temp`, `safe_restore`, `cleanup_temp_dir` |
+| `src/corvid_harness/skills/system_skills/fast_probe/_ty_check.py` | `ty` output parser: parse concise-format CLI diagnostics into structured `{file, line, col, rule, severity, message}` dicts |
 | `tests/test_fast_probe.py` | Unit + integration tests for all modes, temp lifecycle, `ty` parsing |
 | `evals/datasets/fast-probe.yaml` | (Deferred — Phase 4) evaluation cases |
 
@@ -427,7 +427,7 @@ import json
 import logging
 from typing import Any
 
-from deverino_v2.skills import SkillContext
+from corvid_harness.skills import SkillContext
 
 from ._temp import write_temp, cleanup_temp_file
 from ._ty_check import parse_ty_check_output
@@ -529,8 +529,8 @@ subprocess calls against the workspace.
 
 11. **`test_import_resolve_stdlib`** — `"os"` resolves to stdlib.
 12. **`test_import_resolve_stdlib_with_name`** — `"from os import path"` resolves with name.
-13. **`test_import_resolve_workspace`** — `"deverino_v2.skills"` resolves to workspace module.
-14. **`test_import_resolve_workspace_with_name`** — `"from deverino_v2.skills import
+13. **`test_import_resolve_workspace`** — `"corvid_harness.skills"` resolves to workspace module.
+14. **`test_import_resolve_workspace_with_name`** — `"from corvid_harness.skills import
     SkillContext"` resolves.
 15. **`test_import_resolve_nonexistent_module`** — `"nonexistent_module_xyz"` returns
     `valid=False`.
@@ -541,7 +541,7 @@ subprocess calls against the workspace.
     just module name) resolves.
 19. **`test_import_resolve_from_import_statement`** — `"from pathlib import Path"` resolves.
 20. **`test_import_resolve_empty_string`** — `""` returns `valid=False`.
-21. **`test_import_resolve_workspace_submodule`** — `"deverino_v2.skills.manifest"` resolves
+21. **`test_import_resolve_workspace_submodule`** — `"corvid_harness.skills.manifest"` resolves
     to a submodule file.
 
 ### Group 3: Temp-file lifecycle (pure function, temp directory)
@@ -630,9 +630,9 @@ subprocess calls against the workspace.
 
 ### Task 1: Create skill directory and SKILL.md
 
-**Files:** `src/deverino_v2/skills/system_skills/fast_probe/SKILL.md`
+**Files:** `src/corvid_harness/skills/system_skills/fast_probe/SKILL.md`
 
-- [ ] **Step 1:** Create `src/deverino_v2/skills/system_skills/fast_probe/` directory.
+- [ ] **Step 1:** Create `src/corvid_harness/skills/system_skills/fast_probe/` directory.
 - [ ] **Step 2:** Write `SKILL.md` with frontmatter: `name: fast_probe`, `type: skill`,
       `auto_invokable: true`, `parameters:` with `mode` (enum), `snippet`, `file`, `test_path`.
 - [ ] **Step 3:** Write the body (purpose, when to use, when not to use, examples).
@@ -641,7 +641,7 @@ subprocess calls against the workspace.
 
 ### Task 2: Implement temp-file helpers
 
-**Files:** `src/deverino_v2/skills/system_skills/fast_probe/_temp.py`
+**Files:** `src/corvid_harness/skills/system_skills/fast_probe/_temp.py`
 
 - [ ] **Step 1:** Implement `write_temp(workspace, snippet, suffix=".py")` — creates
       `_probe_temp/` if needed, writes snippet to a `uuid4`-named file, returns `Path`.
@@ -654,7 +654,7 @@ subprocess calls against the workspace.
 
 ### Task 3: Implement `ty` output parser
 
-**Files:** `src/deverino_v2/skills/system_skills/fast_probe/_ty_check.py`
+**Files:** `src/corvid_harness/skills/system_skills/fast_probe/_ty_check.py`
 
 - [ ] **Step 1:** Write the regex `_DIAG_LINE` matching `ty check --output-format concise`
       diagnostic format: `file:line:col: severity[rule]: message`.
@@ -664,7 +664,7 @@ subprocess calls against the workspace.
 
 ### Task 4: Implement syntax and import-resolve modes
 
-**Files:** `src/deverino_v2/skills/system_skills/fast_probe/skill.py`
+**Files:** `src/corvid_harness/skills/system_skills/fast_probe/skill.py`
 
 - [ ] **Step 1:** Implement `_probe_syntax(snippet)` — pure function using `ast.parse`.
 - [ ] **Step 2:** Implement `_probe_import_resolve(snippet, workspace)` — sys.path walk,
@@ -675,7 +675,7 @@ subprocess calls against the workspace.
 
 ### Task 5: Implement type-check mode
 
-**Files:** `src/deverino_v2/skills/system_skills/fast_probe/skill.py`
+**Files:** `src/corvid_harness/skills/system_skills/fast_probe/skill.py`
 
 - [ ] **Step 1:** Implement `_probe_type_check(snippet, file, workspace, run_command)` —
       temp-file lifecycle, `ty` execution with `--output-format concise`, output parsing.
@@ -684,7 +684,7 @@ subprocess calls against the workspace.
 
 ### Task 6: Implement test mode
 
-**Files:** `src/deverino_v2/skills/system_skills/fast_probe/skill.py`
+**Files:** `src/corvid_harness/skills/system_skills/fast_probe/skill.py`
 
 - [ ] **Step 1:** Implement `_probe_test(snippet, file, test_path, workspace, run_command)` —
       read/hash original, apply edit, run pytest, restore original.

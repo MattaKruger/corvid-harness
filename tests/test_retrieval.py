@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from deverino_v2.embeddings import FakeEmbedder
-from deverino_v2.retrieval import RetrievalService
-from deverino_v2.vespa.models import PaperResult, QueryFilters, RankProfile
+from corvid_harness.embeddings import FakeEmbedder
+from corvid_harness.retrieval import RetrievalService
+from corvid_harness.vespa.models import PaperResult, QueryFilters, RankProfile
 
 
 class RecordingIndex:

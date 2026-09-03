@@ -17,8 +17,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
 
-from deverino_v2.blackboard import Blackboard, MemorySearchRequest, MemoryWriteRequest
-from deverino_v2.events import (
+from corvid_harness.blackboard import Blackboard, MemorySearchRequest, MemoryWriteRequest
+from corvid_harness.events import (
     ContextMapDistilled,
     ContextObservation,
     EventBus,
@@ -26,9 +26,9 @@ from deverino_v2.events import (
     FactSet,
     MemoryWritten,
 )
-from deverino_v2.events.base import BaseEvent
-from deverino_v2.storage import Base, SqlEventStore
-from deverino_v2.storage.models import EventLogPositionRow
+from corvid_harness.events.base import BaseEvent
+from corvid_harness.storage import Base, SqlEventStore
+from corvid_harness.storage.models import EventLogPositionRow
 
 
 async def _sqlite_sm(tmp_path: Path) -> async_sessionmaker[AsyncSession]:

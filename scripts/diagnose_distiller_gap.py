@@ -7,8 +7,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
-from deverino_v2.deps import make_deps
-from deverino_v2.events import ContextMapDistilled, StateAppended
+from corvid_harness.deps import make_deps
+from corvid_harness.events import ContextMapDistilled, StateAppended
 
 
 async def main() -> None:

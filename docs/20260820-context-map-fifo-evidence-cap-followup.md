@@ -12,7 +12,7 @@ profile with a fixed four-successful-batch limit.
 
 ## Finding
 
-`ContextMap._select_evidence` (`src/deverino_v2/context_map.py:183`) walks pending events
+`ContextMap._select_evidence` (`src/corvid_harness/context_map.py:183`) walks pending events
 oldest-first and stops at the first cap it hits (`_MAX_EVIDENCE_EVENTS = 50` or
 `_MAX_EVIDENCE_CHARS = 20_000`, `context_map.py:37-38`). Previously, `refresh()` advanced
 `processed_through_offset` only to the last event actually *selected* and then returned, so

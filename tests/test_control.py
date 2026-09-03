@@ -19,17 +19,17 @@ from pydantic_ai import ModelResponse, TextPart
 from pydantic_ai.messages import ToolCallPart
 from pydantic_ai.models.function import DeltaToolCall, FunctionModel
 
-from deverino_v2 import run_repl
-from deverino_v2.agent import build_agent
-from deverino_v2.control import (
+from corvid_harness import run_repl
+from corvid_harness.agent import build_agent
+from corvid_harness.control import (
     PauseReason,
     RunControl,
     RunPaused,
     stop_signal_hooks,
 )
-from deverino_v2.deps import make_deps
-from deverino_v2.events import EventBus, EventStore, SessionStarted, ToolReturned
-from deverino_v2.prompts import StaticBlock
+from corvid_harness.deps import make_deps
+from corvid_harness.events import EventBus, EventStore, SessionStarted, ToolReturned
+from corvid_harness.prompts import StaticBlock
 
 # --- RunControl projection ----------------------------------------------------
 
@@ -265,7 +265,7 @@ def test_repl_surfaces_usage_limit_exceeded(tmp_path):
 
     captured = []
     out = type("_Out", (), {"write": staticmethod(captured.append)})()
-    import deverino_v2 as d2
+    import corvid_harness as d2
 
     orig = d2.usage_limits
     d2.usage_limits = lambda: UsageLimits(request_limit=1)  # type: ignore
@@ -303,4 +303,4 @@ def test_build_agent_accepts_custom_assembly(tmp_path):
                 parts.append(p.content)
     full = "\n\n".join(parts)
     assert "## Custom Identity" in full
-    assert "SOUL: Deverino Primary" not in full  # default soul was not registered
+    assert "SOUL: Corvid Harness Primary" not in full  # default soul was not registered

@@ -26,8 +26,8 @@
 ### Task 1: Define compaction settings and truthful policy text
 
 **Files:**
-- Modify: `src/deverino_v2/config.py:51-65`
-- Modify: `src/deverino_v2/prompts/blocks.py:57-61`
+- Modify: `src/corvid_harness/config.py:51-65`
+- Modify: `src/corvid_harness/prompts/blocks.py:57-61`
 - Modify: `.env.example:40-48`
 - Test: `tests/test_compaction.py`
 
@@ -40,8 +40,8 @@
 ```python
 from pydantic import ValidationError
 
-from deverino_v2.config import Settings
-from deverino_v2.prompts.blocks import TRUNCATION_POLICY
+from corvid_harness.config import Settings
+from corvid_harness.prompts.blocks import TRUNCATION_POLICY
 
 
 def test_history_compaction_settings_have_conservative_defaults():
@@ -102,14 +102,14 @@ Expected: PASS.
 - [ ] **Step 5: Commit**
 
 ```bash
-git add src/deverino_v2/config.py src/deverino_v2/prompts/blocks.py .env.example tests/test_compaction.py
+git add src/corvid_harness/config.py src/corvid_harness/prompts/blocks.py .env.example tests/test_compaction.py
 git commit -m "Configure history compaction"
 ```
 
 ### Task 2: Wire the dependency-native capability
 
 **Files:**
-- Modify: `src/deverino_v2/agent.py:322-348`
+- Modify: `src/corvid_harness/agent.py:322-348`
 - Modify: `tests/test_smoke.py:53-69`
 - Test: `tests/test_compaction.py`
 
@@ -208,7 +208,7 @@ Expected: PASS.
 - [ ] **Step 5: Commit**
 
 ```bash
-git add src/deverino_v2/agent.py tests/test_compaction.py tests/test_smoke.py
+git add src/corvid_harness/agent.py tests/test_compaction.py tests/test_smoke.py
 git commit -m "Add tiered history compaction"
 ```
 
@@ -399,7 +399,7 @@ git commit -m "Test history compaction behavior"
 **Files:**
 - Modify: `README.md:23-25`
 - Verify: `tests/test_smoke.py:148-173`
-- Verify: `src/deverino_v2/tui.py:326-365`
+- Verify: `src/corvid_harness/tui.py:326-365`
 
 **Interfaces:**
 - Consumes: compacted `result.all_messages()` produced by Task 2.
@@ -419,7 +419,7 @@ framework orchestration capabilities planning and step persistence.
 
 Run: `uv run pytest tests/test_smoke.py tests/test_tui.py -q`
 
-Expected: PASS. `test_repl_threads_history_across_turns` proves the REPL consumes returned history; `DeverinoTUI._execute` assigns `self.history = result.all_messages()` at its end node and requires no production modification.
+Expected: PASS. `test_repl_threads_history_across_turns` proves the REPL consumes returned history; `CorvidHarnessTUI._execute` assigns `self.history = result.all_messages()` at its end node and requires no production modification.
 
 - [ ] **Step 3: Commit**
 
@@ -431,9 +431,9 @@ git commit -m "Document history compaction"
 ### Task 5: Final verification and review
 
 **Files:**
-- Verify: `src/deverino_v2/config.py`
-- Verify: `src/deverino_v2/agent.py`
-- Verify: `src/deverino_v2/prompts/blocks.py`
+- Verify: `src/corvid_harness/config.py`
+- Verify: `src/corvid_harness/agent.py`
+- Verify: `src/corvid_harness/prompts/blocks.py`
 - Verify: `tests/test_compaction.py`
 
 **Interfaces:**
@@ -469,6 +469,6 @@ Provide a reviewer with the design document, plan, final diff, and focused verif
 - [ ] **Step 5: Commit**
 
 ```bash
-git add src/deverino_v2 tests README.md docs/superpowers
+git add src/corvid_harness tests README.md docs/superpowers
 git commit -m "Complete history compaction"
 ```

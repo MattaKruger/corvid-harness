@@ -31,10 +31,10 @@
 Papers only. This task must change no observable behaviour; it exists so Task 2 has somewhere to plug in.
 
 **Files:**
-- Create: `src/deverino_v2/vespa/corpus.py`
-- Modify: `src/deverino_v2/vespa/client.py` (lines 20-33, 55-66, 69-127, 130-141, 143-236)
-- Modify: `src/deverino_v2/vespa/models.py` (add `clauses()` to `QueryFilters`; add `id_field` to `PaperResult.from_group`)
-- Modify: `src/deverino_v2/vespa/__init__.py`
+- Create: `src/corvid_harness/vespa/corpus.py`
+- Modify: `src/corvid_harness/vespa/client.py` (lines 20-33, 55-66, 69-127, 130-141, 143-236)
+- Modify: `src/corvid_harness/vespa/models.py` (add `clauses()` to `QueryFilters`; add `id_field` to `PaperResult.from_group`)
+- Modify: `src/corvid_harness/vespa/__init__.py`
 - Test: `tests/test_vespa.py`
 
 **Interfaces:**
@@ -46,7 +46,7 @@ Papers only. This task must change no observable behaviour; it exists so Task 2 
 Add to `tests/test_vespa.py`:
 
 ```python
-from deverino_v2.vespa.corpus import DESIGN_DOCS, PAPERS
+from corvid_harness.vespa.corpus import DESIGN_DOCS, PAPERS
 
 
 def test_the_default_corpus_leaves_the_paper_query_unchanged():
@@ -71,7 +71,7 @@ def test_filters_render_their_own_yql_fragments():
 - [ ] **Step 2: Run it to verify it fails**
 
 Run: `uv run pytest tests/test_vespa.py -k "default_corpus or own_yql" -v`
-Expected: FAIL — `ModuleNotFoundError: No module named 'deverino_v2.vespa.corpus'`
+Expected: FAIL — `ModuleNotFoundError: No module named 'corvid_harness.vespa.corpus'`
 
 - [ ] **Step 3: Create `vespa/corpus.py`**
 
@@ -291,7 +291,7 @@ Expected: PASS, including every pre-existing test unchanged. A failure in a pre-
 
 ```bash
 uv run ruff check . && uv run ty check src
-git add src/deverino_v2/vespa/corpus.py src/deverino_v2/vespa/client.py src/deverino_v2/vespa/models.py src/deverino_v2/vespa/__init__.py src/deverino_v2/retrieval.py tests/test_vespa.py
+git add src/corvid_harness/vespa/corpus.py src/corvid_harness/vespa/client.py src/corvid_harness/vespa/models.py src/corvid_harness/vespa/__init__.py src/corvid_harness/retrieval.py tests/test_vespa.py
 git commit -m "refactor: parameterise the Vespa boundary by corpus"
 ```
 
@@ -300,7 +300,7 @@ git commit -m "refactor: parameterise the Vespa boundary by corpus"
 ### Task 2: Document-corpus models
 
 **Files:**
-- Modify: `src/deverino_v2/vespa/models.py`
+- Modify: `src/corvid_harness/vespa/models.py`
 - Test: `tests/test_vespa.py`
 
 **Interfaces:**
@@ -377,7 +377,7 @@ def test_doc_result_parses_a_grouping_node():
 
 
 def test_indexed_design_doc_derives_an_idempotent_document_id():
-    from deverino_v2.documents.design_docs import DocChunk
+    from corvid_harness.documents.design_docs import DocChunk
 
     doc = IndexedDesignDoc(
         chunk=DocChunk(
@@ -568,7 +568,7 @@ Expected: PASS
 
 ```bash
 uv run ruff check . && uv run ty check src
-git add src/deverino_v2/vespa/models.py tests/test_vespa.py
+git add src/corvid_harness/vespa/models.py tests/test_vespa.py
 git commit -m "feat: add design-doc corpus models"
 ```
 
@@ -577,8 +577,8 @@ git commit -m "feat: add design-doc corpus models"
 ### Task 3: The `design_doc` schema
 
 **Files:**
-- Create: `src/deverino_v2/vespa/app/schemas/design_doc.sd`
-- Modify: `src/deverino_v2/vespa/app/services.xml:17-19`
+- Create: `src/corvid_harness/vespa/app/schemas/design_doc.sd`
+- Modify: `src/corvid_harness/vespa/app/services.xml:17-19`
 - Test: `tests/test_vespa.py`
 
 **Interfaces:**
@@ -613,7 +613,7 @@ def test_design_doc_schema_indexes_the_section_path():
 
 
 def test_design_doc_tensor_width_matches_the_configured_dimension():
-    from deverino_v2.config import Settings
+    from corvid_harness.config import Settings
 
     schema = (APP_DIR / "schemas" / "design_doc.sd").read_text(encoding="utf-8")
     dimension = Settings(_env_file=None).embedding_dimension
@@ -779,7 +779,7 @@ Expected: PASS
 
 ```bash
 uv run ruff check . && uv run ty check src
-git add src/deverino_v2/vespa/app tests/test_vespa.py
+git add src/corvid_harness/vespa/app tests/test_vespa.py
 git commit -m "feat: add the design_doc Vespa schema"
 ```
 
@@ -788,19 +788,19 @@ git commit -m "feat: add the design_doc Vespa schema"
 ### Task 4: Fence-aware splitting
 
 **Files:**
-- Modify: `src/deverino_v2/documents/chunking.py:43-64` (rename `_split`, add `fences`)
-- Modify: `src/deverino_v2/documents/chunking.py:76` (caller)
-- Modify: `src/deverino_v2/documents/__init__.py`
+- Modify: `src/corvid_harness/documents/chunking.py:43-64` (rename `_split`, add `fences`)
+- Modify: `src/corvid_harness/documents/chunking.py:76` (caller)
+- Modify: `src/corvid_harness/documents/__init__.py`
 - Test: `tests/test_documents.py`
 
 **Interfaces:**
 - Consumes: nothing.
-- Produces: `split_text(text: str, *, fences: bool = False) -> list[str]`, exported from `deverino_v2.documents`.
+- Produces: `split_text(text: str, *, fences: bool = False) -> list[str]`, exported from `corvid_harness.documents`.
 
 - [ ] **Step 1: Write the failing tests**
 
 ```python
-from deverino_v2.documents.chunking import MAX_CHUNK_CHARS, split_text
+from corvid_harness.documents.chunking import MAX_CHUNK_CHARS, split_text
 
 
 def test_split_text_defaults_leave_paper_behaviour_unchanged():
@@ -913,7 +913,7 @@ Expected: PASS, including the pre-existing `test_chunk_document_splits_an_oversi
 
 ```bash
 uv run ruff check . && uv run ty check src
-git add src/deverino_v2/documents/chunking.py src/deverino_v2/documents/__init__.py tests/test_documents.py
+git add src/corvid_harness/documents/chunking.py src/corvid_harness/documents/__init__.py tests/test_documents.py
 git commit -m "feat: fence-aware text splitting behind a defaulted flag"
 ```
 
@@ -922,7 +922,7 @@ git commit -m "feat: fence-aware text splitting behind a defaulted flag"
 ### Task 5: Parameterise `split_sections`
 
 **Files:**
-- Modify: `src/deverino_v2/documents/parsing.py:52-82`
+- Modify: `src/corvid_harness/documents/parsing.py:52-82`
 - Test: `tests/test_documents.py`
 
 **Interfaces:**
@@ -932,7 +932,7 @@ git commit -m "feat: fence-aware text splitting behind a defaulted flag"
 - [ ] **Step 1: Write the failing tests**
 
 ```python
-from deverino_v2.documents.parsing import split_sections
+from corvid_harness.documents.parsing import split_sections
 
 
 def test_split_sections_defaults_still_drop_short_and_excluded_sections():
@@ -1001,7 +1001,7 @@ Expected: PASS, including the pre-existing `test_split_sections_tracks_heading_n
 
 ```bash
 uv run ruff check . && uv run ty check src
-git add src/deverino_v2/documents/parsing.py tests/test_documents.py
+git add src/corvid_harness/documents/parsing.py tests/test_documents.py
 git commit -m "feat: parameterise section splitting for a second corpus"
 ```
 
@@ -1010,8 +1010,8 @@ git commit -m "feat: parameterise section splitting for a second corpus"
 ### Task 6: `documents/design_docs.py`
 
 **Files:**
-- Create: `src/deverino_v2/documents/design_docs.py`
-- Modify: `src/deverino_v2/documents/__init__.py`
+- Create: `src/corvid_harness/documents/design_docs.py`
+- Modify: `src/corvid_harness/documents/__init__.py`
 - Test: `tests/test_design_docs.py`
 
 **Interfaces:**
@@ -1027,7 +1027,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from deverino_v2.documents.design_docs import (
+from corvid_harness.documents.design_docs import (
     DOC_CHUNKING_VERSION,
     DesignDocMetadata,
     chunk_design_doc,
@@ -1181,7 +1181,7 @@ def test_embedding_input_carries_title_and_section():
 - [ ] **Step 2: Run to verify failure**
 
 Run: `uv run pytest tests/test_design_docs.py -v`
-Expected: FAIL — `ModuleNotFoundError: No module named 'deverino_v2.documents.design_docs'`
+Expected: FAIL — `ModuleNotFoundError: No module named 'corvid_harness.documents.design_docs'`
 
 - [ ] **Step 3: Implement `documents/design_docs.py`**
 
@@ -1240,7 +1240,7 @@ class DesignDocMetadata(BaseModel):
     """One design document's identity and lineage.
 
     Pydantic because it is serialized onward into Vespa documents, matching
-    :class:`~deverino_v2.documents.models.PaperMetadata`.
+    :class:`~corvid_harness.documents.models.PaperMetadata`.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -1406,7 +1406,7 @@ Expected: PASS. `test_read_design_docs_covers_the_repository_corpus` asserts aga
 
 ```bash
 uv run ruff check . && uv run ty check src
-git add src/deverino_v2/documents/design_docs.py src/deverino_v2/documents/__init__.py tests/test_design_docs.py
+git add src/corvid_harness/documents/design_docs.py src/corvid_harness/documents/__init__.py tests/test_design_docs.py
 git commit -m "feat: design-doc corpus identity, lineage, and chunking"
 ```
 
@@ -1415,7 +1415,7 @@ git commit -m "feat: design-doc corpus identity, lineage, and chunking"
 ### Task 7: A corpus discriminator on the ingest events
 
 **Files:**
-- Modify: `src/deverino_v2/events/base.py:278-306`
+- Modify: `src/corvid_harness/events/base.py:278-306`
 - Test: `tests/test_events.py`
 
 **Interfaces:**
@@ -1471,7 +1471,7 @@ Expected: PASS
 
 ```bash
 uv run ruff check . && uv run ty check src
-git add src/deverino_v2/events/base.py tests/test_events.py
+git add src/corvid_harness/events/base.py tests/test_events.py
 git commit -m "feat: record which corpus an ingest event describes"
 ```
 
@@ -1480,7 +1480,7 @@ git commit -m "feat: record which corpus an ingest event describes"
 ### Task 8: A per-corpus query instruction
 
 **Files:**
-- Modify: `src/deverino_v2/embeddings/vllm.py:24-27, 36-48, 90-92`
+- Modify: `src/corvid_harness/embeddings/vllm.py:24-27, 36-48, 90-92`
 - Test: `tests/test_embeddings.py`
 
 **Interfaces:**
@@ -1490,7 +1490,7 @@ git commit -m "feat: record which corpus an ingest event describes"
 - [ ] **Step 1: Write the failing tests**
 
 ```python
-from deverino_v2.embeddings.vllm import (
+from corvid_harness.embeddings.vllm import (
     DESIGN_DOC_QUERY_INSTRUCTION,
     PAPER_QUERY_INSTRUCTION,
     VllmEmbedder,
@@ -1590,7 +1590,7 @@ Expected: PASS
 
 ```bash
 uv run ruff check . && uv run ty check src
-git add src/deverino_v2/embeddings/vllm.py tests/test_embeddings.py
+git add src/corvid_harness/embeddings/vllm.py tests/test_embeddings.py
 git commit -m "feat: per-corpus query instruction on the vLLM embedder"
 ```
 
@@ -1599,13 +1599,13 @@ git commit -m "feat: per-corpus query instruction on the vLLM embedder"
 ### Task 9: Document ingest
 
 **Files:**
-- Create: `src/deverino_v2/documents/ingest_docs.py`
+- Create: `src/corvid_harness/documents/ingest_docs.py`
 - Modify: `pyproject.toml` (`[project.scripts]`)
 - Test: `tests/test_ingest_docs.py`
 
 **Interfaces:**
 - Consumes: `read_design_docs`, `chunk_design_doc`, `doc_embedding_input` (Task 6); `IndexedDesignDoc` (Task 2); `DESIGN_DOCS` (Task 1); the four `corpus`-carrying events (Task 7).
-- Produces: `async def ingest_docs(deps, *, docs_root: Path | None = None, session_id: str = "ingest-docs") -> int` returning the number of chunks fed; `parse_args(argv) -> Namespace`; `main() -> None`; console script `deverino-ingest-docs`.
+- Produces: `async def ingest_docs(deps, *, docs_root: Path | None = None, session_id: str = "ingest-docs") -> int` returning the number of chunks fed; `parse_args(argv) -> Namespace`; `main() -> None`; console script `corvid-harness-ingest-docs`.
 
 - [ ] **Step 1: Write the failing tests** (`tests/test_ingest_docs.py`)
 
@@ -1616,11 +1616,11 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from deverino_v2.deps import make_deps
-from deverino_v2.documents.ingest_docs import ingest_docs
-from deverino_v2.embeddings import FakeEmbedder
-from deverino_v2.retrieval import RetrievalService
-from deverino_v2.vespa.models import FeedReport
+from corvid_harness.deps import make_deps
+from corvid_harness.documents.ingest_docs import ingest_docs
+from corvid_harness.embeddings import FakeEmbedder
+from corvid_harness.retrieval import RetrievalService
+from corvid_harness.vespa.models import FeedReport
 
 
 class RecordingIndex:
@@ -1723,7 +1723,7 @@ injected collaborator in a test is what that seam is for.
 - [ ] **Step 2: Run to verify failure**
 
 Run: `uv run pytest tests/test_ingest_docs.py -v`
-Expected: FAIL — `ModuleNotFoundError: No module named 'deverino_v2.documents.ingest_docs'`
+Expected: FAIL — `ModuleNotFoundError: No module named 'corvid_harness.documents.ingest_docs'`
 
 - [ ] **Step 3: Implement `documents/ingest_docs.py`**
 
@@ -1743,8 +1743,8 @@ would be scaffolding for a failure that does not happen.
 Three status events per run, carrying counts only. The documents themselves live on disk and
 in Vespa, per the event-spine rule that the log is a source of truth rather than a transport.
 
-    uv run deverino-ingest-docs
-    uv run deverino-ingest-docs --docs-root some/other/tree
+    uv run corvid-harness-ingest-docs
+    uv run corvid-harness-ingest-docs --docs-root some/other/tree
 
 See ``docs/superpowers/specs/2026-08-22-design-doc-retrieval-design.md``.
 """
@@ -1873,10 +1873,10 @@ __all__ = ["CORPUS", "PARSER", "ingest_docs", "main", "parse_args"]
 
 - [ ] **Step 4: Register the console script**
 
-In `pyproject.toml` under `[project.scripts]`, after the existing `deverino-ingest` line:
+In `pyproject.toml` under `[project.scripts]`, after the existing `corvid-harness-ingest` line:
 
 ```toml
-deverino-ingest-docs = "deverino_v2.documents.ingest_docs:main"
+corvid-harness-ingest-docs = "corvid_harness.documents.ingest_docs:main"
 ```
 
 - [ ] **Step 5: Run the tests**
@@ -1888,7 +1888,7 @@ Expected: PASS. `uv sync` is needed for the new console script to resolve.
 
 ```bash
 uv run ruff check . && uv run ty check src
-git add src/deverino_v2/documents/ingest_docs.py pyproject.toml tests/test_ingest_docs.py
+git add src/corvid_harness/documents/ingest_docs.py pyproject.toml tests/test_ingest_docs.py
 git commit -m "feat: design-doc ingestion pipeline"
 ```
 
@@ -1897,8 +1897,8 @@ git commit -m "feat: design-doc ingestion pipeline"
 ### Task 10: Wire `doc_retrieval` through the injection seam
 
 **Files:**
-- Modify: `src/deverino_v2/deps.py:28-49` (field), `:64-120` (construction)
-- Modify: `src/deverino_v2/skills/context.py:19-27` (docstring), `:65` (field), `:88-97` (`from_run`)
+- Modify: `src/corvid_harness/deps.py:28-49` (field), `:64-120` (construction)
+- Modify: `src/corvid_harness/skills/context.py:19-27` (docstring), `:65` (field), `:88-97` (`from_run`)
 - Test: `tests/test_skills.py`
 
 **Interfaces:**
@@ -1992,7 +1992,7 @@ failure here names any test building `Deps` directly rather than through `make_d
 
 ```bash
 uv run ruff check . && uv run ty check src
-git add src/deverino_v2/deps.py src/deverino_v2/skills/context.py tests/test_skills.py
+git add src/corvid_harness/deps.py src/corvid_harness/skills/context.py tests/test_skills.py
 git commit -m "feat: inject the design-doc retrieval service"
 ```
 
@@ -2001,8 +2001,8 @@ git commit -m "feat: inject the design-doc retrieval service"
 ### Task 11: The `search_docs` skill
 
 **Files:**
-- Create: `src/deverino_v2/skills/system_skills/search_docs/SKILL.md`
-- Create: `src/deverino_v2/skills/system_skills/search_docs/skill.py`
+- Create: `src/corvid_harness/skills/system_skills/search_docs/SKILL.md`
+- Create: `src/corvid_harness/skills/system_skills/search_docs/skill.py`
 - Test: `tests/test_design_docs.py` (append a skill section)
 
 **Interfaces:**
@@ -2018,8 +2018,8 @@ tells the model to read it with the framework filesystem capability.
 ```python
 from types import SimpleNamespace
 
-from deverino_v2.skills.system_skills.search_docs.skill import execute
-from deverino_v2.vespa.models import DocHit, DocResult
+from corvid_harness.skills.system_skills.search_docs.skill import execute
+from corvid_harness.vespa.models import DocHit, DocResult
 
 
 class _Retrieval:
@@ -2112,7 +2112,7 @@ async def test_an_unreachable_index_is_an_answer_not_a_crash():
     out = await execute(_ctx(retrieval), {"query": "x"})
 
     assert "could not be reached" in out
-    assert "deverino-ingest-docs" in out
+    assert "corvid-harness-ingest-docs" in out
 
 
 async def test_an_empty_result_says_the_corpus_lacks_coverage():
@@ -2124,7 +2124,7 @@ async def test_an_empty_result_says_the_corpus_lacks_coverage():
 - [ ] **Step 2: Run to verify failure**
 
 Run: `uv run pytest tests/test_design_docs.py -k search_docs -v`
-Expected: FAIL — `ModuleNotFoundError: No module named 'deverino_v2.skills.system_skills.search_docs'`
+Expected: FAIL — `ModuleNotFoundError: No module named 'corvid_harness.skills.system_skills.search_docs'`
 
 - [ ] **Step 3: Create `SKILL.md`**
 
@@ -2171,7 +2171,7 @@ permissions: {memory: read_write, state: read}
 ---
 
 Retrieval over the repository's `docs/` tree from a local Vespa index. The corpus is a
-fixed snapshot of the last `deverino-ingest-docs` run, so a document written since then is
+fixed snapshot of the last `corvid-harness-ingest-docs` run, so a document written since then is
 absent until ingest runs again.
 ```
 
@@ -2181,7 +2181,7 @@ absent until ingest runs again.
 """search_docs — retrieve from this repository's indexed design documents.
 
 A formatting adapter, and deliberately nothing more. Which rank profile a mode maps to and
-when a query gets embedded belong to :class:`deverino_v2.retrieval.RetrievalService`, the
+when a query gets embedded belong to :class:`corvid_harness.retrieval.RetrievalService`, the
 same service the arXiv corpus uses, differing only in the corpus its index addresses.
 
 Rendering carries the file path because there is no ``read_doc`` tool. ``read_paper`` exists
@@ -2198,8 +2198,8 @@ import logging
 from datetime import UTC, datetime
 from typing import Any
 
-from deverino_v2.skills import SkillContext
-from deverino_v2.vespa.models import DocFilters, DocResult, RankProfile
+from corvid_harness.skills import SkillContext
+from corvid_harness.vespa.models import DocFilters, DocResult, RankProfile
 
 _log = logging.getLogger(__name__)
 
@@ -2266,14 +2266,14 @@ async def execute(ctx: SkillContext, arguments: dict[str, Any]) -> str:
         _log.warning("search_docs failed for %r: %s", query, exc)
         return (
             f"The design-doc index could not be reached ({type(exc).__name__}: {exc}). "
-            "Run `docker compose up -d vespa` and `deverino-ingest-docs` if the corpus "
+            "Run `docker compose up -d vespa` and `corvid-harness-ingest-docs` if the corpus "
             "has not been built."
         )
 
     if not documents:
         return (
             f"No design documents match {query!r}. The corpus is a snapshot of the last "
-            "`deverino-ingest-docs` run — this means it lacks coverage, or the document "
+            "`corvid-harness-ingest-docs` run — this means it lacks coverage, or the document "
             "was written after the last ingest."
         )
 
@@ -2297,7 +2297,7 @@ Add to `tests/test_skills.py`:
 ```python
 def test_search_docs_is_discovered_as_a_tool(tmp_path: Path):
     registry = SkillRegistry(
-        roots=[Path(deverino_v2.skills.__file__).parent / "system_skills", tmp_path]
+        roots=[Path(corvid_harness.skills.__file__).parent / "system_skills", tmp_path]
     )
     registry.discover()
 
@@ -2314,7 +2314,7 @@ Expected: PASS
 
 ```bash
 uv run ruff check . && uv run ty check src
-git add src/deverino_v2/skills/system_skills/search_docs tests/test_design_docs.py tests/test_skills.py
+git add src/corvid_harness/skills/system_skills/search_docs tests/test_design_docs.py tests/test_skills.py
 git commit -m "feat: search_docs skill over the design-doc corpus"
 ```
 
@@ -2338,7 +2338,7 @@ Expected: all pass, ruff at zero findings, ty at zero errors.
 
 ```bash
 docker compose up -d vespa
-uv run python -m deverino_v2.vespa.deploy
+uv run python -m corvid_harness.vespa.deploy
 ```
 Expected: the config server returns a message naming the activated session. Activation takes
 tens of seconds. Confirm the paper corpus still answers, so the deploy did not disturb it:
@@ -2363,7 +2363,7 @@ curl -s http://localhost:8000/v1/models | head -c 200
 - [ ] **Step 4: Ingest the docs corpus**
 
 ```bash
-uv run deverino-ingest-docs
+uv run corvid-harness-ingest-docs
 ```
 Expected: `fed N design-doc chunks` with N in the 350-450 range for 67 documents. Confirm
 the index holds them and the paper corpus is untouched:
@@ -2378,7 +2378,7 @@ curl -s -X POST http://localhost:8090/search/ -H 'Content-Type: application/json
 ```bash
 uv run python -c "
 import asyncio, pathlib
-from deverino_v2.deps import make_deps
+from corvid_harness.deps import make_deps
 async def main():
     deps = make_deps(pathlib.Path.cwd())
     for mode in ('bm25', 'dense', 'hybrid'):
@@ -2403,8 +2403,8 @@ hybrid ranks worse than bm25 here, record that — it is the first real signal a
 ```bash
 uv run python -c "
 import asyncio, pathlib
-from deverino_v2.deps import make_deps
-from deverino_v2.vespa.models import DocFilters
+from corvid_harness.deps import make_deps
+from corvid_harness.vespa.models import DocFilters
 async def main():
     deps = make_deps(pathlib.Path.cwd())
     docs = await deps.doc_retrieval.search(
@@ -2427,7 +2427,7 @@ excludes it.
 - [ ] **Step 7: Drive it through the TUI**
 
 ```bash
-uv run deverino-tui
+uv run corvid-harness-tui
 ```
 Ask a question the docs answer and the code does not state plainly, for example "why is
 there only one agent-construction path in this repo, and where is that decided?". Confirm
@@ -2441,7 +2441,7 @@ Confirm the ingest run's published sequence, since the behaviour is event-source
 ```bash
 uv run python -c "
 import asyncio, pathlib
-from deverino_v2.deps import make_deps
+from corvid_harness.deps import make_deps
 async def main():
     deps = make_deps(pathlib.Path.cwd())
     for env in await deps.bus.replay():

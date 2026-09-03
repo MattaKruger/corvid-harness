@@ -28,11 +28,11 @@
 
 | File | Responsibility |
 | --- | --- |
-| `src/deverino_v2/context_map.py` | Intermediate Pydantic contracts, source validation, pure operation translation, two-stage agent orchestration, four-batch refresh bound, and durable-append recovery. |
+| `src/corvid_harness/context_map.py` | Intermediate Pydantic contracts, source validation, pure operation translation, two-stage agent orchestration, four-batch refresh bound, and durable-append recovery. |
 | `tests/test_context_map.py` | Contract, operation, refresh, retry, event-sequence, and replay regression coverage. |
-| `src/deverino_v2/evals/context_map_models.py` | Evaluation input/output models, evaluator configuration, and refresh metrics. |
-| `src/deverino_v2/evals/context_map_runner.py` | Isolated baseline and Cartographer evaluation runners plus deterministic metric collection. |
-| `src/deverino_v2/evals/context_map_cli.py` | CLI selection and reporting for either evaluation pipeline. |
+| `src/corvid_harness/evals/context_map_models.py` | Evaluation input/output models, evaluator configuration, and refresh metrics. |
+| `src/corvid_harness/evals/context_map_runner.py` | Isolated baseline and Cartographer evaluation runners plus deterministic metric collection. |
+| `src/corvid_harness/evals/context_map_cli.py` | CLI selection and reporting for either evaluation pipeline. |
 | `tests/test_evals.py` | Evaluation-runner, baseline, metric, and dataset contract coverage. |
 | `evals/datasets/context-map.yaml` | Live-provider cases for corrections, kind classification, and capped backlog resumption. Deterministic `FunctionModel` tests cover budget-pressure projection. |
 
@@ -40,7 +40,7 @@
 
 ## Contracts
 
-Define these private-to-context-map models in `src/deverino_v2/context_map.py`; do not widen the persisted event schema.
+Define these private-to-context-map models in `src/corvid_harness/context_map.py`; do not widen the persisted event schema.
 
 ```python
 class ItemTag(BaseModel):
@@ -114,7 +114,7 @@ def translate_operations(
 
 **Files:**
 - Modify: `tests/test_context_map.py`
-- Modify: `src/deverino_v2/context_map.py`
+- Modify: `src/corvid_harness/context_map.py`
 
 **Interfaces:**
 - Produces `ItemTag`, `CacheCandidate`, `DistillerResult`, discriminated `MapOperation`, `CartographerResult`, `validate_operations()`, and `translate_operations()`.
@@ -139,7 +139,7 @@ def translate_operations(
 
 **Files:**
 - Modify: `tests/test_context_map.py`
-- Modify: `src/deverino_v2/context_map.py`
+- Modify: `src/corvid_harness/context_map.py`
 
 **Interfaces:**
 - Consumes the Task 1 models.
@@ -165,7 +165,7 @@ def translate_operations(
 
 **Files:**
 - Modify: `tests/test_context_map.py`
-- Modify: `src/deverino_v2/context_map.py`
+- Modify: `src/corvid_harness/context_map.py`
 
 **Interfaces:**
 - Consumes `DistillerResult`, `CartographerResult`, and the Task 2 helpers.
@@ -221,9 +221,9 @@ def translate_operations(
 ### Task 5: Make evaluation compare both update pipelines
 
 **Files:**
-- Modify: `src/deverino_v2/evals/context_map_models.py`
-- Modify: `src/deverino_v2/evals/context_map_runner.py`
-- Modify: `src/deverino_v2/evals/context_map_cli.py`
+- Modify: `src/corvid_harness/evals/context_map_models.py`
+- Modify: `src/corvid_harness/evals/context_map_runner.py`
+- Modify: `src/corvid_harness/evals/context_map_cli.py`
 - Modify: `tests/test_evals.py`
 - Modify: `evals/datasets/context-map.yaml`
 
@@ -274,7 +274,7 @@ def translate_operations(
 
 - [ ] **Step 4: Run the context-map evaluation dataset for each pipeline with an available provider.**
 
-  Run: `uv run deverino-context-map-eval evals/datasets/context-map.yaml --provider <configured-provider>`
+  Run: `uv run corvid-harness-context-map-eval evals/datasets/context-map.yaml --provider <configured-provider>`
 
   Record map quality, stale-fact retirement, duplicate/key-churn rate, rendered token usage, request count, batch count, refresh latency, deferred backlog, and primary-run continuity. PEEK's OOLONG result remains motivation, not an acceptance threshold.
 

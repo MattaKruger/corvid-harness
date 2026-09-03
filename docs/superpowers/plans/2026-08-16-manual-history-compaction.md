@@ -24,7 +24,7 @@
 ### Task 1: Add shared manual-compaction helpers
 
 **Files:**
-- Modify: `src/deverino_v2/agent.py:16-40,235-365,390-396`
+- Modify: `src/corvid_harness/agent.py:16-40,235-365,390-396`
 - Test: `tests/test_compaction.py:1-220`
 
 **Interfaces:**
@@ -36,7 +36,7 @@
 
 - [ ] **Step 1: Write failing lower-level tests**
 
-Add tests proving command recognition and focus extraction, direct summary creation with a `FunctionModel`, focus presence in the harness summary request, retained recent tail, `usage.requests == 1`, and removal of marked context-map content from both summary input and replacement history. Build model messages with `ModelRequest`, `ModelResponse`, `UserPromptPart`, `TextPart`, and `TextContent(metadata="deverino_v2.context_map")`.
+Add tests proving command recognition and focus extraction, direct summary creation with a `FunctionModel`, focus presence in the harness summary request, retained recent tail, `usage.requests == 1`, and removal of marked context-map content from both summary input and replacement history. Build model messages with `ModelRequest`, `ModelResponse`, `UserPromptPart`, `TextPart`, and `TextContent(metadata="corvid_harness.context_map")`.
 
 - [ ] **Step 2: Run the focused lower-level tests**
 
@@ -80,11 +80,11 @@ Expected: PASS.
 ### Task 2: Route the REPL command
 
 **Files:**
-- Modify: `src/deverino_v2/__init__.py:13-90`
+- Modify: `src/corvid_harness/__init__.py:13-90`
 - Test: `tests/test_smoke.py:12-176`
 
 **Interfaces:**
-- Consumes `is_compact_command`, `compact_focus`, and `compact_history` from `deverino_v2.agent`.
+- Consumes `is_compact_command`, `compact_focus`, and `compact_history` from `corvid_harness.agent`.
 - Produces REPL status output and preserves its `history: list[ModelMessage]` invariant.
 
 - [ ] **Step 1: Write failing REPL tests**
@@ -110,7 +110,7 @@ Expected: PASS.
 ### Task 3: Route the TUI command
 
 **Files:**
-- Modify: `src/deverino_v2/tui.py:53-100,344-364`
+- Modify: `src/corvid_harness/tui.py:53-100,344-364`
 - Test: `tests/test_tui.py:98-113,672-738`
 
 **Interfaces:**
@@ -142,7 +142,7 @@ Expected: PASS.
 
 **Files:**
 - Verify: `tests/test_compaction.py`, `tests/test_smoke.py`, `tests/test_tui.py`
-- Verify: `src/deverino_v2/agent.py`, `src/deverino_v2/__init__.py`, `src/deverino_v2/tui.py`
+- Verify: `src/corvid_harness/agent.py`, `src/corvid_harness/__init__.py`, `src/corvid_harness/tui.py`
 
 - [ ] **Step 1: Run the focused integration set**
 

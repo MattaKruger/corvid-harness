@@ -6,11 +6,11 @@ from pathlib import Path
 
 import pytest
 
-from deverino_v2.deps import make_deps
-from deverino_v2.documents.ingest_docs import ingest_docs
-from deverino_v2.embeddings import FakeEmbedder
-from deverino_v2.retrieval import RetrievalService
-from deverino_v2.vespa.models import FeedReport
+from corvid_harness.deps import make_deps
+from corvid_harness.documents.ingest_docs import ingest_docs
+from corvid_harness.embeddings import FakeEmbedder
+from corvid_harness.retrieval import RetrievalService
+from corvid_harness.vespa.models import FeedReport
 
 
 class RecordingIndex:

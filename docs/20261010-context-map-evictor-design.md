@@ -20,7 +20,7 @@ The Cartographer design doc (`docs/20260820-context-map-cartographer-design.md`)
 
 ### Current budget enforcement
 
-`ContextMap._bounded_observations()` (`src/deverino_v2/context_map.py:569-577`) uses a **greedy first-fit** approach:
+`ContextMap._bounded_observations()` (`src/corvid_harness/context_map.py:569-577`) uses a **greedy first-fit** approach:
 
 ```python
 def _bounded_observations(self) -> list[ContextObservation]:
@@ -34,7 +34,7 @@ def _bounded_observations(self) -> list[ContextObservation]:
     return kept
 ```
 
-Observations are pre-sorted by `_ordered_observations()` (`src/deverino_v2/context_map.py:579-583`) using `_KIND_PRIORITY` and key:
+Observations are pre-sorted by `_ordered_observations()` (`src/corvid_harness/context_map.py:579-583`) using `_KIND_PRIORITY` and key:
 
 ```python
 _KIND_PRIORITY = {
@@ -56,11 +56,11 @@ Entries are iterated in this fixed priority order and admitted greedily — the 
 3. **No cross-kind tradeoff.** An insightful but large entry cannot displace a stale but small schema entry; kind priority is absolute.
 4. **No eviction records.** When an entry is dropped, that fact is not persisted or distinguishable from never having been added.
 
-The same `_bounded_observations` logic runs on every project state change (`src/deverino_v2/context_map.py:356-358`), so the greedy bound is always re-applied after each `ContextMapDistilled` event.
+The same `_bounded_observations` logic runs on every project state change (`src/corvid_harness/context_map.py:356-358`), so the greedy bound is always re-applied after each `ContextMapDistilled` event.
 
 ### Current pipeline integration
 
-The Cartographer prompt (`src/deverino_v2/context_map.py:547-567`) explicitly tells the model not to enforce the budget:
+The Cartographer prompt (`src/corvid_harness/context_map.py:547-567`) explicitly tells the model not to enforce the budget:
 
 ```
 Do not enforce the final token budget; deterministic projection code does that.
@@ -70,7 +70,7 @@ The Evictor is not called from `refresh()` or `apply()`. The projection is insta
 
 ### Evaluation infrastructure
 
-The evaluation pipeline (`src/deverino_v2/evals/context_map_models.py`, `context_map_runner.py`) supports `pipeline: Literal["monolithic", "cartographer"]` selection and reports `observations`, `request_count`, `batch_count`, `deferred_eligible_events`, and `refresh_latency_seconds`. It does not currently report per-entry scores, eviction decisions, or budget utilization rates.
+The evaluation pipeline (`src/corvid_harness/evals/context_map_models.py`, `context_map_runner.py`) supports `pipeline: Literal["monolithic", "cartographer"]` selection and reports `observations`, `request_count`, `batch_count`, `deferred_eligible_events`, and `refresh_latency_seconds`. It does not currently report per-entry scores, eviction decisions, or budget utilization rates.
 
 ## Reference design: PEEK's Evictor
 
@@ -78,7 +78,7 @@ PEEK defines three eviction mechanisms operating together (arXiv:2605.19932v1, �
 
 ### 1. Per-item accumulated scores
 
-Each entry carries a score accumulated by the Distiller across runs. The Distiller tags entries as `helpful`, `harmful`, `neutral`, or `stale` per run (`§3.2`). These tags feed a running score that reflects historical usefulness. (Note: PEEK's Distiller operates on execution trajectories, not Deverino's event stream, but the tagging concept maps.)
+Each entry carries a score accumulated by the Distiller across runs. The Distiller tags entries as `helpful`, `harmful`, `neutral`, or `stale` per run (`§3.2`). These tags feed a running score that reflects historical usefulness. (Note: PEEK's Distiller operates on execution trajectories, not Corvid Harness's event stream, but the tagging concept maps.)
 
 ### 2. Age-based tie-breaking
 
@@ -102,9 +102,9 @@ This inverse hierarchy is the ordering guarantee: no high-value section entry is
 
 The map has a fixed token budget `B`, configured once per context and constant across queries. The Evictor enforces `B` after every cache update by evicting items in ascending score order, with age-breaking ties, constrained by the section hierarchy.
 
-### Key differences from Deverino's approach
+### Key differences from Corvid Harness's approach
 
-| Dimension | PEEK Evictor | Deverino current (`_bounded_observations`) |
+| Dimension | PEEK Evictor | Corvid Harness current (`_bounded_observations`) |
 |---|---|---|
 | **Item ordering** | Ascending by accumulated score, then age | Fixed kind priority, then key |
 | **Budget enforcement** | Evict lowest-scored items until under budget | Greedy first-fit in priority order |

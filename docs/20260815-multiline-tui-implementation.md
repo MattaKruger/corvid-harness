@@ -2,7 +2,7 @@
 
 ## Scope
 
-Implement multiline prompt entry in `src/deverino_v2/tui.py` using Textual `TextArea`. Do not change the non-Textual REPL, agent execution, prompt history, or rendering pipeline.
+Implement multiline prompt entry in `src/corvid_harness/tui.py` using Textual `TextArea`. Do not change the non-Textual REPL, agent execution, prompt history, or rendering pipeline.
 
 ## Behavior
 
@@ -27,4 +27,4 @@ Extend `tests/test_tui.py` with headless Textual tests proving native newline in
 
 ## Validation
 
-Run the focused TUI tests, then `uv run ruff check src/deverino_v2/tui.py tests/test_tui.py` and the full test suite. Report unrelated baseline failures separately.
+Run the focused TUI tests, then `uv run ruff check src/corvid_harness/tui.py tests/test_tui.py` and the full test suite. Report unrelated baseline failures separately.

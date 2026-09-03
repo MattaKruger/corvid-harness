@@ -8,8 +8,8 @@ from pathlib import Path
 # Add src to path
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
-from deverino_v2.deps import make_deps
-from deverino_v2.events import StateAppended, ToolReturned
+from corvid_harness.deps import make_deps
+from corvid_harness.events import StateAppended, ToolReturned
 
 
 async def main() -> None:

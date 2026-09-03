@@ -39,5 +39,5 @@ This report concerns Pydantic AI 2.27.0, the locked dependency observed in this 
 - `pyproject.toml`, dependency declaration: constrains the investigation to Pydantic AI 2.27.0.
 - `.venv/lib/python3.14/site-packages/pydantic_ai/usage.py`, `RequestUsage`, `RunUsage`, `UsageLimits`: installed accounting and enforcement semantics.
 - `.venv/lib/python3.14/site-packages/pydantic_ai/_agent_graph.py`, `_prepare_request` and `_append_response`: execution order for preflight and post-response checks.
-- `src/deverino_v2/config.py`, `usage_limits`: primary-run configuration currently passed to Pydantic AI.
-- `src/deverino_v2/skills/delegation.py`, `run_delegated_agent`: child-agent output budget configuration.
+- `src/corvid_harness/config.py`, `usage_limits`: primary-run configuration currently passed to Pydantic AI.
+- `src/corvid_harness/skills/delegation.py`, `run_delegated_agent`: child-agent output budget configuration.

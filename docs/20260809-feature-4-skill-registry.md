@@ -2,16 +2,16 @@
 
 **Status:** in progress — Phases 4a + 4b + 4c landed (iteration 4)
 **Date:** 2026-08-09 (drafted) · 2026-08-09 (Phase 4a implemented) · 2026-08-09 (Phase 4b implemented) · 2026-08-09 (Phase 4c implemented)
-**Lives in:** `deverino-v2` (package `deverino_v2`), Python 3.14
+**Lives in:** `corvid-harness` (package `corvid_harness`), Python 3.14
 **Depends on:**
-- `deverino_v2/deps.py` (`Deps` — the injection seam; grows a `SkillRegistry`)
-- `deverino_v2/agent.py` (`build_agent` — the one agent-construction path; attaches the
+- `corvid_harness/deps.py` (`Deps` — the injection seam; grows a `SkillRegistry`)
+- `corvid_harness/agent.py` (`build_agent` — the one agent-construction path; attaches the
   catalog capability)
-- `deverino_v2/prompts/blocks.py` (`default_assembly` — the deferred `skill_catalog`
+- `corvid_harness/prompts/blocks.py` (`default_assembly` — the deferred `skill_catalog`
   dynamic block registers once this lands)
-- `deverino_v2/events/` (the event log — skill calls flow through the same `Hooks` path
+- `corvid_harness/events/` (the event log — skill calls flow through the same `Hooks` path
   as any tool; `ToolCalled`/`ToolReturned` already exist)
-- `deverino_v2/prompts/enforcement.py` (`ToolPolicy` — skill tools are subject to the same
+- `corvid_harness/prompts/enforcement.py` (`ToolPolicy` — skill tools are subject to the same
   dedup/budget enforcement as builtin tools)
 
 **Resolved upstream decisions (from `20260808-harness-rewrite-on-pydantic-ai.md`):**
@@ -167,7 +167,7 @@ Changes from the old schema:
 
 `SkillRegistry` lives on `Deps` (the single injection seam). `make_deps` assembles it from
 two roots: a **system** skills dir (shipped in the package) and a **project** skills dir
-(`<workspace>/deverino/skills/`). On a `name` collision, **first-wins** (system takes
+(`<workspace>/corvid-harness/skills/`). On a `name` collision, **first-wins** (system takes
 precedence); the collision is recorded, not silently picked.
 
 ```python
@@ -220,7 +220,7 @@ Two options (decision pending — see [Open questions](#open-questions)):
 
 - **Option A — thin adapter:** the tool closure constructs a `SkillContext` from
   `ctx.deps` (workspace, bus, state, …) and calls `execute(skill_ctx, args)`. Existing
-  `skill.py` files port with a one-line import change (`SkillContext` from `deverino_v2`).
+  `skill.py` files port with a one-line import change (`SkillContext` from `corvid_harness`).
   Preserves the `execute` signature while keeping framework types out of skill modules.
 - **Option B — pass `RunContext[Deps]` directly:** `execute(ctx: RunContext[Deps],
   arguments)`. No adapter, one context type — but every `skill.py` must learn pydantic-ai's
@@ -405,10 +405,10 @@ plane treats it uniformly.
 
 ## Package / layout
 
-New package `deverino_v2/skills/`:
+New package `corvid_harness/skills/`:
 
 ```
-deverino_v2/skills/
+corvid_harness/skills/
   __init__.py          # public surface: SkillRegistry, SkillManifest, SkillContext
   manifest.py          # SkillManifest, parse_skill_frontmatter (the one parser)
   registry.py          # SkillRegistry: discover, build_tools, catalog_text, resolve
@@ -420,7 +420,7 @@ deverino_v2/skills/
 
 Wiring:
 - `Deps` gains `skills: SkillRegistry`. `make_deps` constructs it from the system skills
-  dir + `<workspace>/deverino/skills/` and calls `await skills.discover()`.
+  dir + `<workspace>/corvid-harness/skills/` and calls `await skills.discover()`.
 - `build_agent` adds `SkillCatalog(deps.skills)` to `capabilities`.
 - `default_assembly()`'s deferred `skill_catalog` dynamic block is **removed** from the
   to-do list — the catalog is the capability `description`, not a prompt block. (The
@@ -476,7 +476,7 @@ no provider):
   `SKILL_USAGE_INSTRUCTIONS`, `tools=registry.build_tools()`) + `catalog.py`
   (`SKILL_USAGE_INSTRUCTIONS`, the shared calling convention). `Deps` gained
   `skills: SkillRegistry`; `make_deps` constructs from system (`skills/system_skills/`)
-  + `<workspace>/deverino/skills/` roots and calls `discover()` synchronously.
+  + `<workspace>/corvid-harness/skills/` roots and calls `discover()` synchronously.
   `build_agent` appends `SkillCatalog` **only when the registry is
   non-empty** (an empty workspace advertises no pointless `load_capability`). Circular
   imports are contained in the `make_deps()` composition root. Test 5 pins progressive disclosure (catalog
@@ -494,7 +494,7 @@ no provider):
   **`delegate_task` ported** from the old harness against `SkillContext`: persona +
   objective + context, `DelegatedTaskOutput` structured output
   (`model_rebuild` for the dynamic-import namespace), persona loaded from
-  `<workspace>/deverino/personas/` (default inline fallback), a minimal sub-agent
+  `<workspace>/corvid-harness/personas/` (default inline fallback), a minimal sub-agent
   (`Agent(output_type=..., retries={"output": 2})`, no full `build_agent`), `execute` is
   **async** (`await agent.run`) — cutting the old sync-over-async `run_sync` inside a tool
   handler (a rewrite Non-Goal/findings item). Blackboard memory write deferred (Feature 2).
@@ -529,8 +529,8 @@ no provider):
 2. ~~**System-vs-project precedence on `name` collision:**~~ → **resolved: first-wins**
    (system skills take precedence; a later `name` in the project dir does not shadow).
    The collision is *recorded* (logged), not silently picked.
-3. ~~**Skills dir location:**~~ → **resolved: `<workspace>/deverino/skills/`**
-   (a `deverino/skills/` dir at the workspace root; system skills ship in the package).
+3. ~~**Skills dir location:**~~ → **resolved: `<workspace>/corvid-harness/skills/`**
+   (a `corvid-harness/skills/` dir at the workspace root; system skills ship in the package).
 4. ~~**`auto_invokable` default:**~~ → **resolved: `True`** — register by default;
    `auto_invokable: false` opts out. Explicit opt-out over silent non-registration.
 5. ~~**`read_skill` ownership:**~~ → **resolved: owned-by-catalog** — the `read_skill`

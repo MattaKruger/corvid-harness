@@ -10,7 +10,7 @@
 
 ## Executive Summary
 
-Deverino's memory layer has two of nine planned features built (Phases 1 & 2 in the spec). Seven remain deferred or blocked. The next highest-impact feature by measured gain is **consolidation (dreaming)** — offline conflict detection and memory compaction — which the paper measures at +8pp accuracy and ~20% active memory compression.
+Corvid Harness's memory layer has two of nine planned features built (Phases 1 & 2 in the spec). Seven remain deferred or blocked. The next highest-impact feature by measured gain is **consolidation (dreaming)** — offline conflict detection and memory compaction — which the paper measures at +8pp accuracy and ~20% active memory compression.
 
 This document records what exists, what is missing, and what must be true before each deferred piece can be built. Every claim about something "new" has been checked against the codebase with `semble_search` to confirm it doesn't already exist.
 
@@ -20,7 +20,7 @@ This document records what exists, what is missing, and what must be true before
 
 ### Phase 1 — Records & Projection
 
-Built 2026-08-15. Source: `src/deverino_v2/blackboard/agent_memory.py`, `src/deverino_v2/events/base.py`.
+Built 2026-08-15. Source: `src/corvid_harness/blackboard/agent_memory.py`, `src/corvid_harness/events/base.py`.
 
 - `MemoryRecord` and `MemoryHit` frozen dataclasses with kind, scope, stable-key, validity window, provenance
 - `MemoryRecorded` and `MemorySuperseded` events registered in the event hierarchy
@@ -36,7 +36,7 @@ Built 2026-08-15. Source: `src/deverino_v2/blackboard/agent_memory.py`, `src/dev
 
 ### Phase 2 — Skill-Facing Read & Write
 
-Built 2026-08-15. Source: `src/deverino_v2/blackboard/permissions.py`.
+Built 2026-08-15. Source: `src/corvid_harness/blackboard/permissions.py`.
 
 - `agent_memory` permission key in `_KNOWN_REPOS`
 - `SkillBlackboard._view` exposes `ctx.blackboard.agent_memory` through the same gate pattern as `memory` and `state`
@@ -107,7 +107,7 @@ Built 2026-08-15. Source: `src/deverino_v2/blackboard/permissions.py`.
 - Fail-open semantics
 
 **Already exists or can be reused:**
-- **Pattern to copy:** The context-map distiller (`src/deverino_v2/context_map.py`) — selected evidence, structured output, cited source event IDs, independent limits, fail open, high-water mark
+- **Pattern to copy:** The context-map distiller (`src/corvid_harness/context_map.py`) — selected evidence, structured output, cited source event IDs, independent limits, fail open, high-water mark
 - **`source_event_ids` on `MemoryRecorded`** — field exists (always empty); extraction would populate it
 - **`method` on `MemoryRecorded`** — field exists (default `"explicit"`); extraction sets it to `"extracted"`
 - **`MemoryWriteRequest`** — does NOT carry `source_event_ids` or `method`; these must be added

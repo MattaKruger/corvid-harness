@@ -8,16 +8,16 @@ from pathlib import Path
 import httpx
 import pytest
 
-from deverino_v2.documents.arxiv import download_pdf, fetch_metadata, parse_feed
-from deverino_v2.documents.chunking import (
+from corvid_harness.documents.arxiv import download_pdf, fetch_metadata, parse_feed
+from corvid_harness.documents.chunking import (
     MAX_CHUNK_CHARS,
     chunk_document,
     embedding_input,
     split_text,
 )
-from deverino_v2.documents.manifest import CorpusManifest
-from deverino_v2.documents.models import PaperMetadata, ParsedDocument, Section
-from deverino_v2.documents.parsing import (
+from corvid_harness.documents.manifest import CorpusManifest
+from corvid_harness.documents.models import PaperMetadata, ParsedDocument, Section
+from corvid_harness.documents.parsing import (
     PARSER_VERSION,
     drop_shared_root,
     parse_pdf,

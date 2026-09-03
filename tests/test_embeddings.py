@@ -7,8 +7,8 @@ import json
 import httpx
 import pytest
 
-from deverino_v2.embeddings import Embedder, FakeEmbedder, VllmEmbedder
-from deverino_v2.embeddings.vllm import (
+from corvid_harness.embeddings import Embedder, FakeEmbedder, VllmEmbedder
+from corvid_harness.embeddings.vllm import (
     DESIGN_DOC_QUERY_INSTRUCTION,
     PAPER_QUERY_INSTRUCTION,
 )

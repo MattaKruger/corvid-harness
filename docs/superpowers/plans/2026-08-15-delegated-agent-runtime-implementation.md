@@ -35,19 +35,19 @@
 
 | File | Responsibility |
 |---|---|
-| `src/deverino_v2/skills/delegation.py` | Profile/domain models, trusted policy lookup, limit resolution, child agent construction, timeout/cancellation/failure translation, structured logging. |
-| `src/deverino_v2/skills/delegated_repo.py` | Canonical path checks and the four bounded read-only PydanticAI tools. |
-| `src/deverino_v2/skills/personas.py` | Parse and resolve the optional persona `capability_profile` and `max_tool_calls` metadata with workspace-first precedence. |
-| `src/deverino_v2/skills/system_skills/delegate_task/skill.py` | Construct the request and trusted policy, invoke the runtime, and preserve outer result persistence. |
-| `src/deverino_v2/skills/system_skills/delegate_task/SKILL.md` | Advertise the optional `access` narrowing parameter and the two first-version profiles. |
-| `src/deverino_v2/skills/__init__.py` | Export the persona resolver needed by the capability and tests. |
+| `src/corvid_harness/skills/delegation.py` | Profile/domain models, trusted policy lookup, limit resolution, child agent construction, timeout/cancellation/failure translation, structured logging. |
+| `src/corvid_harness/skills/delegated_repo.py` | Canonical path checks and the four bounded read-only PydanticAI tools. |
+| `src/corvid_harness/skills/personas.py` | Parse and resolve the optional persona `capability_profile` and `max_tool_calls` metadata with workspace-first precedence. |
+| `src/corvid_harness/skills/system_skills/delegate_task/skill.py` | Construct the request and trusted policy, invoke the runtime, and preserve outer result persistence. |
+| `src/corvid_harness/skills/system_skills/delegate_task/SKILL.md` | Advertise the optional `access` narrowing parameter and the two first-version profiles. |
+| `src/corvid_harness/skills/__init__.py` | Export the persona resolver needed by the capability and tests. |
 | `tests/test_delegation.py` | Runtime, tool confinement, policy, failure, usage, timeout, cancellation, and structured-output tests. |
 | `tests/test_skills.py` | Preserve and extend public `delegate_task` and persona-resolution coverage. |
 
 ### Task 1: Define delegation models and deterministic policy resolution
 
 **Files:**
-- Create: `src/deverino_v2/skills/delegation.py`
+- Create: `src/corvid_harness/skills/delegation.py`
 - Create: `tests/test_delegation.py`
 
 **Interfaces:**
@@ -57,7 +57,7 @@
 - [ ] **Step 1: Write policy-resolution tests**
 
 ```python
-from deverino_v2.skills.delegation import (
+from corvid_harness.skills.delegation import (
     CapabilityProfile,
     DelegationPolicy,
     DelegationRequest,
@@ -95,7 +95,7 @@ def test_caller_escalation_is_denied():
 
 Run: `uv run pytest tests/test_delegation.py -q`
 
-Expected: FAIL because `deverino_v2.skills.delegation` does not exist.
+Expected: FAIL because `corvid_harness.skills.delegation` does not exist.
 
 - [ ] **Step 3: Add the policy models and resolver**
 
@@ -172,15 +172,15 @@ Expected: PASS for four-way minimum, absent-request identity, caller escalation,
 - [ ] **Step 5: Commit the domain boundary**
 
 ```bash
-git add src/deverino_v2/skills/delegation.py tests/test_delegation.py
+git add src/corvid_harness/skills/delegation.py tests/test_delegation.py
 git commit -m "Add delegated runtime policy models"
 ```
 
 ### Task 2: Resolve structured persona narrowing metadata
 
 **Files:**
-- Modify: `src/deverino_v2/skills/personas.py:33-120`
-- Modify: `src/deverino_v2/skills/__init__.py:24-41`
+- Modify: `src/corvid_harness/skills/personas.py:33-120`
+- Modify: `src/corvid_harness/skills/__init__.py:24-41`
 - Modify: `tests/test_skills.py:716-825`
 
 **Interfaces:**
@@ -192,9 +192,9 @@ git commit -m "Add delegated runtime policy models"
 
 ```python
 def test_resolve_persona_exposes_a_context_only_narrowing_request(tmp_path):
-    from deverino_v2.skills.personas import resolve_persona
+    from corvid_harness.skills.personas import resolve_persona
 
-    root = tmp_path / "deverino" / "personas"
+    root = tmp_path / "corvid-harness" / "personas"
     root.mkdir(parents=True)
     (root / "planner.md").write_text(
         "---\nname: planner\ndescription: p\nwhen_to_use: p\n"
@@ -209,9 +209,9 @@ def test_resolve_persona_exposes_a_context_only_narrowing_request(tmp_path):
 
 
 def test_resolve_persona_rejects_unknown_capability_profile(tmp_path):
-    from deverino_v2.skills.personas import resolve_persona
+    from corvid_harness.skills.personas import resolve_persona
 
-    root = tmp_path / "deverino" / "personas"
+    root = tmp_path / "corvid-harness" / "personas"
     root.mkdir(parents=True)
     (root / "planner.md").write_text("---\ncapability_profile: repo_write\n---\nbody\n")
 
@@ -254,14 +254,14 @@ Expected: PASS, including workspace-first override, plain-text persona compatibi
 - [ ] **Step 5: Commit persona metadata resolution**
 
 ```bash
-git add src/deverino_v2/skills/personas.py src/deverino_v2/skills/__init__.py tests/test_skills.py
+git add src/corvid_harness/skills/personas.py src/corvid_harness/skills/__init__.py tests/test_skills.py
 git commit -m "Parse delegated persona metadata"
 ```
 
 ### Task 3: Implement the isolated repository toolset
 
 **Files:**
-- Create: `src/deverino_v2/skills/delegated_repo.py`
+- Create: `src/corvid_harness/skills/delegated_repo.py`
 - Modify: `tests/test_delegation.py`
 
 **Interfaces:**
@@ -334,7 +334,7 @@ async def test_read_file_marks_character_or_line_truncation(tmp_path):
 
 Run: `uv run pytest tests/test_delegation.py -q -k 'repo or read_file or secret'`
 
-Expected: FAIL because `deverino_v2.skills.delegated_repo` does not exist.
+Expected: FAIL because `corvid_harness.skills.delegated_repo` does not exist.
 
 - [ ] **Step 3: Implement canonical, bounded operations**
 
@@ -388,14 +388,14 @@ Expected: PASS for four-tool inventory, relative-only paths, `..`, absolute esca
 - [ ] **Step 5: Commit the read-only boundary**
 
 ```bash
-git add src/deverino_v2/skills/delegated_repo.py tests/test_delegation.py
+git add src/corvid_harness/skills/delegated_repo.py tests/test_delegation.py
 git commit -m "Add bounded delegated repository tools"
 ```
 
 ### Task 4: Run a bounded child agent with isolated dependencies
 
 **Files:**
-- Modify: `src/deverino_v2/skills/delegation.py`
+- Modify: `src/corvid_harness/skills/delegation.py`
 - Modify: `tests/test_delegation.py`
 
 **Interfaces:**
@@ -531,15 +531,15 @@ Expected: PASS for isolated deps/tool inventory, profile denials, limits, output
 - [ ] **Step 5: Commit bounded child execution**
 
 ```bash
-git add src/deverino_v2/skills/delegation.py tests/test_delegation.py
+git add src/corvid_harness/skills/delegation.py tests/test_delegation.py
 git commit -m "Run isolated delegated agents"
 ```
 
 ### Task 5: Wire the public skill and preserve compatibility
 
 **Files:**
-- Modify: `src/deverino_v2/skills/system_skills/delegate_task/skill.py:1-180`
-- Modify: `src/deverino_v2/skills/system_skills/delegate_task/SKILL.md:1-47`
+- Modify: `src/corvid_harness/skills/system_skills/delegate_task/skill.py:1-180`
+- Modify: `src/corvid_harness/skills/system_skills/delegate_task/SKILL.md:1-47`
 - Modify: `tests/test_skills.py:637-773`
 
 **Interfaces:**
@@ -549,11 +549,11 @@ git commit -m "Run isolated delegated agents"
 - [ ] **Step 1: Add public-entrypoint tests**
 
 ```python
-from deverino_v2.config import settings
+from corvid_harness.config import settings
 
 
 async def test_delegate_task_rejects_escalating_access_without_model_call(tmp_path, monkeypatch):
-    from deverino_v2.skills.system_skills.delegate_task.skill import execute
+    from corvid_harness.skills.system_skills.delegate_task.skill import execute
 
     called = False
 
@@ -563,7 +563,7 @@ async def test_delegate_task_rejects_escalating_access_without_model_call(tmp_pa
         raise AssertionError("a denied delegation must not create a child")
 
     monkeypatch.setattr(
-        "deverino_v2.skills.system_skills.delegate_task.skill.run_delegated_agent", unexpected_run
+        "corvid_harness.skills.system_skills.delegate_task.skill.run_delegated_agent", unexpected_run
     )
     result = await execute(
         _delegate_ctx(make_deps(tmp_path)),
@@ -629,15 +629,15 @@ Expected: PASS, including old mock mode, persona loading, permission denial, mem
 - [ ] **Step 5: Commit public integration**
 
 ```bash
-git add src/deverino_v2/skills/system_skills/delegate_task/skill.py \
-  src/deverino_v2/skills/system_skills/delegate_task/SKILL.md tests/test_skills.py
+git add src/corvid_harness/skills/system_skills/delegate_task/skill.py \
+  src/corvid_harness/skills/system_skills/delegate_task/SKILL.md tests/test_skills.py
 git commit -m "Wire delegated agent runtime"
 ```
 
 ### Task 6: Run the regression sweep and update implementation-facing documentation
 
 **Files:**
-- Modify: `src/deverino_v2/skills/system_skills/delegate_task/SKILL.md:26-47`
+- Modify: `src/corvid_harness/skills/system_skills/delegate_task/SKILL.md:26-47`
 - Modify: `docs/superpowers/specs/2026-08-15-delegated-agent-runtime.md` only if implementation reveals a contract mismatch
 - Modify: `docs/superpowers/specs/2026-08-15-persona-capability-profiles.md` only if implementation reveals a contract mismatch
 
@@ -687,7 +687,7 @@ Expected: no output and exit code 0.
 - [ ] **Step 4: Commit verification adjustments**
 
 ```bash
-git add docs/superpowers/specs src/deverino_v2 tests
+git add docs/superpowers/specs src/corvid_harness tests
 git commit -m "Verify delegated agent runtime"
 ```
 

@@ -26,7 +26,7 @@ The editor remains disabled while a turn executes, as the current `Input` is. Th
 
 ## Implementation shape
 
-Changes are limited to `src/deverino_v2/tui.py`:
+Changes are limited to `src/corvid_harness/tui.py`:
 
 1. Import `TextArea` instead of `Input` for the prompt widget.
 2. Keep the prompt widget ID as `prompt` so focus and CSS selectors remain stable.

@@ -63,7 +63,7 @@ Both Capability and AbstractCapability are used correctly.
 - SkillCatalog returns Capability[Deps] (line 26 of capability.py)
 - build_agent types as list[AbstractCapability[Deps]] (line 276 of agent.py)
 - This is correct polymorphism: Capability inherits from AbstractCapability
-Verified via: src/deverino_v2/skills/capability.py:26, src/deverino_v2/agent.py:276
+Verified via: src/corvid_harness/skills/capability.py:26, src/corvid_harness/agent.py:276
 """
 
 await ctx.deps.blackboard.state.append("notes", findings)

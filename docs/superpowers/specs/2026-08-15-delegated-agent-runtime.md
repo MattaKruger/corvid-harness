@@ -25,7 +25,7 @@ security decision.
 ## Current implementation
 
 The active delegation path is in
-`src/deverino_v2/skills/system_skills/delegate_task/skill.py`:
+`src/corvid_harness/skills/system_skills/delegate_task/skill.py`:
 
 - `execute()` validates `persona` and `objective` at lines 62-89.
 - `_load_persona()` resolves the persona body at lines 121-130.
@@ -48,12 +48,12 @@ Agent(
 It has no `tools`, no `deps_type`, and no delegated dependency instance.
 
 The primary agent's capabilities are assembled separately in
-`src/deverino_v2/agent.py:276-299`. That assembly includes filesystem and shell capabilities,
+`src/corvid_harness/agent.py:276-299`. That assembly includes filesystem and shell capabilities,
 plus lifecycle, enforcement, stop-signal, circuit-breaker, and skill-catalog behavior. Those
 capabilities must not be implicitly inherited by a child agent.
 
 `SkillContext` is the skill-handler adapter over primary `Deps` at
-`src/deverino_v2/skills/context.py:49-97`. It gives the `delegate_task` handler access to the
+`src/corvid_harness/skills/context.py:49-97`. It gives the `delegate_task` handler access to the
 workspace and permitted blackboard view, but it is not itself a safe dependency object for an
 unrestricted nested agent.
 

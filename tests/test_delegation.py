@@ -24,15 +24,15 @@ from pydantic_ai.models.function import FunctionModel
 from pydantic_ai.usage import RunUsage
 from pydantic_ai_harness.filesystem import FileSystem
 
-from deverino_v2.agent import build_agent
-from deverino_v2.delegation import (
+from corvid_harness.agent import build_agent
+from corvid_harness.delegation import (
     DelegatedTaskOutput,
     _bound_output,
     _personas,
     read_only_repo,
 )
-from deverino_v2.deps import make_deps
-from deverino_v2.events import EventStore, ToolCalled, ToolReturned
+from corvid_harness.deps import make_deps
+from corvid_harness.events import EventStore, ToolCalled, ToolReturned
 
 
 def _run_context() -> RunContext[object]:
@@ -93,7 +93,7 @@ def test_every_bundled_persona_becomes_a_budgeted_delegate(tmp_path: Path):
 
 
 def test_a_workspace_persona_shadows_a_bundled_one(tmp_path: Path):
-    personas = tmp_path / "deverino" / "personas"
+    personas = tmp_path / "corvid-harness" / "personas"
     personas.mkdir(parents=True)
     (personas / "planner.md").write_text(
         "---\nname: planner\ndescription: local\n---\nLocal body.\n", encoding="utf-8"

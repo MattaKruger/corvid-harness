@@ -215,7 +215,7 @@ which is what decision 3 buys and the only thing that catches a stray `usage_lim
 Convert the five bundled files to the harness format and point `agent_folders` at both roots:
 
 ```python
-agent_folders=[workspace / 'deverino' / 'personas', _BUNDLED_PERSONAS]
+agent_folders=[workspace / 'corvid-harness' / 'personas', _BUNDLED_PERSONAS]
 ```
 
 A path sequence loads in order, so the workspace root shadows the bundled one, preserving
@@ -239,13 +239,13 @@ Verification: a test asserting the rendered instruction lists every persona once
 
 ## Migration status
 
-Implemented (`src/deverino_v2/delegation.py`, commits on `session-coordinator`):
+Implemented (`src/corvid_harness/delegation.py`, commits on `session-coordinator`):
 
 1. The read-only profile is a `FilteredToolset` over `FileSystemToolset`, with the secret
    patterns in `denied_patterns` rather than `protected_patterns`.
 2. `delegate_task` is the harness `SubAgents` capability, appended in `build_agent`. The
    roster renders as a static instruction; delegated spend shares the parent's `usage`.
-3. Personas live in `src/deverino_v2/personas/`, workspace definitions shadowing them.
+3. Personas live in `src/corvid_harness/personas/`, workspace definitions shadowing them.
 4. The skills layer no longer knows about personas: `personas.py`, `list_personas`, and the
    catalog's persona listing are gone.
 
@@ -309,10 +309,10 @@ directly instead.
 
 ## Sources
 
-- [`src/deverino_v2/agent.py`](../src/deverino_v2/agent.py)
-- [`src/deverino_v2/skills/delegation.py`](../src/deverino_v2/skills/delegation.py)
-- [`src/deverino_v2/skills/delegated_repo.py`](../src/deverino_v2/skills/delegated_repo.py)
-- [`src/deverino_v2/skills/personas.py`](../src/deverino_v2/skills/personas.py)
+- [`src/corvid_harness/agent.py`](../src/corvid_harness/agent.py)
+- [`src/corvid_harness/skills/delegation.py`](../src/corvid_harness/skills/delegation.py)
+- [`src/corvid_harness/skills/delegated_repo.py`](../src/corvid_harness/skills/delegated_repo.py)
+- [`src/corvid_harness/skills/personas.py`](../src/corvid_harness/skills/personas.py)
 - [`docs/20260821-session-coordinator-design.md`](20260821-session-coordinator-design.md)
 - [`docs/20260815-paper-to-implementation-workflow.md`](20260815-paper-to-implementation-workflow.md)
 - `pydantic_ai_harness/subagents/README.md` (0.18.1, installed)

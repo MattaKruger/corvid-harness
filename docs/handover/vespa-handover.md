@@ -2,7 +2,7 @@
 
 ## Purpose
 
-This document hands off the current design boundary for adding an arXiv-to-Vespa semantic retrieval pipeline to `deverino-v2`.
+This document hands off the current design boundary for adding an arXiv-to-Vespa semantic retrieval pipeline to `corvid-harness`.
 
 The repository currently provides the agent runtime. It does **not** yet provide arXiv acquisition, document parsing, embeddings, Vespa indexing, retrieval, or evaluation.
 
@@ -49,7 +49,7 @@ build_agent(deps)
 Agent[Deps, str]
 ```
 
-`Deps` is the single dependency-injection seam at `src/deverino_v2/deps.py:27-47`. New document, embedding, and Vespa services should be assembled there rather than constructed inside tools or skills.
+`Deps` is the single dependency-injection seam at `src/corvid_harness/deps.py:27-47`. New document, embedding, and Vespa services should be assembled there rather than constructed inside tools or skills.
 
 A likely future shape is:
 
@@ -97,7 +97,7 @@ Use stable versioned identifiers such as `2301.01234v2`. A corpus manifest can i
 Suggested future module:
 
 ```text
-src/deverino_v2/documents/manifest.py
+src/corvid_harness/documents/manifest.py
 ```
 
 ### 2. Document source repository
@@ -155,9 +155,9 @@ Record parsing failures as structured diagnostics rather than silently omitting 
 Suggested modules:
 
 ```text
-src/deverino_v2/documents/models.py
-src/deverino_v2/documents/parsers/
-src/deverino_v2/documents/normalization.py
+src/corvid_harness/documents/models.py
+src/corvid_harness/documents/parsers/
+src/corvid_harness/documents/normalization.py
 ```
 
 ### 4. Chunk repository and chunker
@@ -191,7 +191,7 @@ Version chunking configuration because changing boundaries invalidates embedding
 Suggested module:
 
 ```text
-src/deverino_v2/documents/chunking.py
+src/corvid_harness/documents/chunking.py
 ```
 
 ## Embedding service
@@ -224,9 +224,9 @@ Do not store vectors in `MemoryRepo`, durable agent state, or ordinary event pay
 Suggested modules:
 
 ```text
-src/deverino_v2/embeddings/base.py
-src/deverino_v2/embeddings/providers.py
-src/deverino_v2/embeddings/repository.py
+src/corvid_harness/embeddings/base.py
+src/corvid_harness/embeddings/providers.py
+src/corvid_harness/embeddings/repository.py
 ```
 
 ## Vespa integration
@@ -250,7 +250,7 @@ class VespaIndex(Protocol):
 Implemented layout:
 
 ```text
-src/deverino_v2/vespa/
+src/corvid_harness/vespa/
     client.py           VespaIndex protocol + HttpVespaIndex (feed + query)
     models.py           IndexedChunk / SearchHit / PaperResult / FeedReport
     deploy.py           zips app/ and POSTs it to the config server
@@ -313,7 +313,7 @@ error summary
 artifact location
 ```
 
-`EventBus.publish` is the only event write path. It appends to the store and dispatches the envelope to projections under a lock, as implemented in `src/deverino_v2/events/bus.py:49-65`.
+`EventBus.publish` is the only event write path. It appends to the store and dispatches the envelope to projections under a lock, as implemented in `src/corvid_harness/events/bus.py:49-65`.
 
 Bulk document content and embeddings must remain in their focused repositories. Publish only small signals through the event log so ingestion remains observable and resumable without making the log a bulk data store.
 
@@ -322,10 +322,10 @@ Bulk document content and embeddings must remain in their focused repositories. 
 Project-local skills are discovered under:
 
 ```text
-<workspace>/deverino/skills/
+<workspace>/corvid-harness/skills/
 ```
 
-`SkillRegistry` discovers `*/SKILL.md` deterministically with system-first, project-second precedence at `src/deverino_v2/skills/registry.py:70-111`.
+`SkillRegistry` discovers `*/SKILL.md` deterministically with system-first, project-second precedence at `src/corvid_harness/skills/registry.py:70-111`.
 
 The skill catalog is deferred until the model calls:
 
@@ -333,23 +333,23 @@ The skill catalog is deferred until the model calls:
 load_capability("skills")
 ```
 
-This is implemented by `src/deverino_v2/skills/capability.py:73-92`.
+This is implemented by `src/corvid_harness/skills/capability.py:73-92`.
 
 `search_papers` ships as a **system** skill rather than a project-local one, because it is
 wired to a service on `Deps` and travels with the code that owns it:
 
 ```text
-src/deverino_v2/skills/system_skills/search_papers/
+src/corvid_harness/skills/system_skills/search_papers/
     SKILL.md
     skill.py
 ```
 
-Project-local skills still live under `<workspace>/deverino/skills/`. An earlier draft of
+Project-local skills still live under `<workspace>/corvid-harness/skills/`. An earlier draft of
 this document printed that path with stray spaces (`de v erino/`) and then a second broken
 variant while trying to correct itself; neither is a path.
 
 `ingest_arxiv` was considered and left out: ingestion is a terminal command
-(`deverino-ingest`), and giving the model a tool that downloads a few hundred PDFs is a
+(`corvid-harness-ingest`), and giving the model a tool that downloads a few hundred PDFs is a
 budget hazard with no matching benefit. `evaluate_retrieval` is likewise a script
 (`evaluation/run.py`), not a tool.
 
@@ -359,7 +359,7 @@ Skills should be thin agent-facing adapters. Deterministic ingestion, parsing, e
 
 The bundled `delegate_task` skill can delegate isolated analysis to personas such as `researcher`, `planner`, `code-reviewer`, `diagnoser`, and `summarizer`.
 
-It runs a separate minimal PydanticAI agent and returns structured `status`, `summary`, and `artifacts`; see `src/deverino_v2/skills/system_skills/delegate_task/skill.py:49-52` and `:162-170`.
+It runs a separate minimal PydanticAI agent and returns structured `status`, `summary`, and `artifacts`; see `src/corvid_harness/skills/system_skills/delegate_task/skill.py:49-52` and `:162-170`.
 
 Good delegation boundaries:
 
@@ -375,7 +375,7 @@ The delegated agent does not currently receive the primary agent's full harness 
 
 `ContextMap` is a workspace-orientation mechanism, not a paper retrieval system. It selects bounded evidence from the event log, distills observations, persists `ContextMapDistilled`, and reinjects a bounded `<context-map>` block before a primary run.
 
-Its evidence is capped at 50 events and 20,000 characters in `src/deverino_v2/context_map.py:37-39`, and its output is capped at 32 unique observations in `src/deverino_v2/context_map.py:51-61`.
+Its evidence is capped at 50 events and 20,000 characters in `src/corvid_harness/context_map.py:37-39`, and its output is capped at 32 unique observations in `src/corvid_harness/context_map.py:51-61`.
 
 Do not use it for:
 
@@ -433,11 +433,11 @@ Every lifecycle transition publishes small status events through EventBus.
 Add document, embedding, and Vespa interfaces without adding agent tools:
 
 ```text
-src/deverino_v2/documents/models.py
-src/deverino_v2/documents/manifest.py
-src/deverino_v2/documents/repository.py
-src/deverino_v2/embeddings/base.py
-src/deverino_v2/vespa/client.py
+src/corvid_harness/documents/models.py
+src/corvid_harness/documents/manifest.py
+src/corvid_harness/documents/repository.py
+src/corvid_harness/embeddings/base.py
+src/corvid_harness/vespa/client.py
 ```
 
 Use in-memory implementations and focused tests first.
@@ -533,4 +533,4 @@ This avoids prematurely solving PDF parsing, full-text chunking, background orch
 
 ## Suggested next-session objective
 
-> Design and implement the domain seams for an arXiv abstract-to-Vespa pipeline in `src/deverino_v2`, using `Deps` for injection, separate repositories for documents and embeddings, a Vespa client abstraction, and small event-log status signals without modifying the existing context-map semantics.
+> Design and implement the domain seams for an arXiv abstract-to-Vespa pipeline in `src/corvid_harness`, using `Deps` for injection, separate repositories for documents and embeddings, a Vespa client abstraction, and small event-log status signals without modifying the existing context-map semantics.

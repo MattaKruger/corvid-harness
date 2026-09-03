@@ -7,14 +7,14 @@ from pathlib import Path
 
 import pytest
 
-from deverino_v2.deps import make_deps
-from deverino_v2.documents import ingest as ingest_module
-from deverino_v2.documents.ingest import corpus_root, ingest, local_pdf_ids, rebuild_index
-from deverino_v2.documents.manifest import CorpusManifest
-from deverino_v2.documents.models import PaperMetadata
-from deverino_v2.embeddings import FakeEmbedder
-from deverino_v2.retrieval import RetrievalService
-from deverino_v2.vespa.models import FeedReport
+from corvid_harness.deps import make_deps
+from corvid_harness.documents import ingest as ingest_module
+from corvid_harness.documents.ingest import corpus_root, ingest, local_pdf_ids, rebuild_index
+from corvid_harness.documents.manifest import CorpusManifest
+from corvid_harness.documents.models import PaperMetadata
+from corvid_harness.embeddings import FakeEmbedder
+from corvid_harness.retrieval import RetrievalService
+from corvid_harness.vespa.models import FeedReport
 
 FIXTURE_PDF = Path(__file__).parent / "fixtures" / "sample_paper.pdf"
 
@@ -223,7 +223,7 @@ async def test_corpus_lives_under_the_workspace(tmp_path, monkeypatch):
     await ingest(deps, query="cat:cs.IR", limit=1)
 
     root = corpus_root(tmp_path)
-    assert root == tmp_path / "deverino" / "corpus"
+    assert root == tmp_path / "corvid-harness" / "corpus"
     assert (root / "manifest.jsonl").exists()
     assert (root / "pdf" / "2301.01234v2.pdf").exists()
     assert (root / "parsed" / "2301.01234v2.json").exists()

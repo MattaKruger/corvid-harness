@@ -2,15 +2,15 @@ services:
   postgres:
     image: postgres:18-alpine
     environment:
-      POSTGRES_DB: deverino
-      POSTGRES_USER: deverino
-      POSTGRES_PASSWORD: deverino
+      POSTGRES_DB: corvid_harness
+      POSTGRES_USER: corvid_harness
+      POSTGRES_PASSWORD: corvid_harness
     ports:
       - "${POSTGRES_PORT:-55432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U deverino -d deverino"]
+      test: ["CMD-SHELL", "pg_isready -U corvid_harness -d corvid_harness"]
       interval: 5s
       timeout: 5s
       retries: 5
